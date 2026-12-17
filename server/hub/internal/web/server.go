@@ -56,11 +56,12 @@ func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 
 	// Subscription endpoints (token authenticated).
-	mux.HandleFunc("GET /s/{token}", s.handleSub)
-	mux.HandleFunc("GET /s/{token}/info", s.handleSubInfo)
-	mux.HandleFunc("GET /s/{token}/wireguard.conf", s.handleSubWG)
-	mux.HandleFunc("GET /s/{token}/openvpn.ovpn", s.handleSubOVPN)
-	mux.HandleFunc("POST /s/{token}/report", s.handleSubReport)
+	// no-store everywhere: a CDN must never cache per-user secrets.
+	mux.Handle("GET /s/{token}", noCache(http.HandlerFunc(s.handleSub)))
+	mux.Handle("GET /s/{token}/info", noCache(http.HandlerFunc(s.handleSubInfo)))
+	mux.Handle("GET /s/{token}/wireguard.conf", noCache(http.HandlerFunc(s.handleSubWG)))
+	mux.Handle("GET /s/{token}/openvpn.ovpn", noCache(http.HandlerFunc(s.handleSubOVPN)))
+	mux.Handle("POST /s/{token}/report", noCache(http.HandlerFunc(s.handleSubReport)))
 
 	// Admin API.
 	api := http.NewServeMux()
@@ -70,7 +71,7 @@ func (s *Server) Handler() http.Handler {
 
 	sub, _ := fs.Sub(staticFS, "static")
 	files := http.FileServer(http.FS(sub))
-	mux.Handle(base+"/api/", http.StripPrefix(base, api))
+	mux.Handle(base+"/api/", http.StripPrefix(base, noCache(api)))
 	mux.Handle(base+"/", http.StripPrefix(base, noCache(files)))
 	mux.HandleFunc("GET "+base, func(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, base+"/", http.StatusFound)
@@ -161,6 +162,29 @@ func (s *Server) ListenAndServe(ctx context.Context) error {
 		_ = srv.Shutdown(c)
 	}()
 
+	// TLS modes share the port with plain HTTP from trusted proxies
+	// (Cloudflare "Flexible", nginx proxy_pass http://...).
+	serveTLS := func(certFile, keyFile string) error {
+		ln, err := net.Listen("tcp", srv.Addr)
+		if err != nil {
+			return err
+		}
+		split := newSplitListener(ln)
+		plain := &http.Server{
+			Handler:           s.plainHandler(srv.Handler),
+			ReadHeaderTimeout: srv.ReadHeaderTimeout,
+			IdleTimeout:       srv.IdleTimeout,
+			ErrorLog:          srv.ErrorLog,
+		}
+		go func() { _ = plain.Serve(split.plain) }()
+		go func() {
+			<-ctx.Done()
+			_ = plain.Close()
+			_ = split.Close()
+		}()
+		return srv.ServeTLS(split.tls, certFile, keyFile)
+	}
+
 	var err error
 	switch set.Panel.TLS {
 	case "off", "none", "":
@@ -168,7 +192,7 @@ func (s *Server) ListenAndServe(ctx context.Context) error {
 		err = srv.ListenAndServe()
 	case "file":
 		log.Printf("panel: https://%s%s/", hostForLog(set), set.Panel.Path)
-		err = srv.ListenAndServeTLS(set.Panel.CertFile, set.Panel.KeyFile)
+		err = serveTLS(set.Panel.CertFile, set.Panel.KeyFile)
 	case "acme":
 		if set.Panel.Domain == "" {
 			return errors.New("panel.tls=acme requires panel.domain")
@@ -187,7 +211,7 @@ func (s *Server) ListenAndServe(ctx context.Context) error {
 		}()
 		srv.TLSConfig = m.TLSConfig()
 		log.Printf("panel: https://%s%s/", set.Panel.Domain, set.Panel.Path)
-		err = srv.ListenAndServeTLS("", "")
+		err = serveTLS("", "")
 	default: // self-signed
 		var keys core.ServerKeys
 		s.Hub.Store.Read(func(_ *core.Settings, st *core.State) { keys = st.Keys })
@@ -197,7 +221,7 @@ func (s *Server) ListenAndServe(ctx context.Context) error {
 		}
 		srv.TLSConfig = &tls.Config{Certificates: []tls.Certificate{cert}, MinVersion: tls.VersionTLS12}
 		log.Printf("panel: https://%s%s/ (self-signed, sha256 %s)", hostForLog(set), set.Panel.Path, keys.PanelCertSHA256)
-		err = srv.ListenAndServeTLS("", "")
+		err = serveTLS("", "")
 	}
 	if errors.Is(err, http.ErrServerClosed) {
 		return nil
@@ -240,14 +264,6 @@ func writeJSON(w http.ResponseWriter, code int, v any) {
 
 func writeErr(w http.ResponseWriter, code int, err error) {
 	writeJSON(w, code, map[string]string{"error": err.Error()})
-}
-
-func clientIP(r *http.Request) string {
-	h, _, err := net.SplitHostPort(r.RemoteAddr)
-	if err != nil {
-		return r.RemoteAddr
-	}
-	return h
 }
 
 // ---- auth ----
@@ -336,7 +352,7 @@ func (s *Server) recordFail(ip string) {
 }
 
 func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
-	ip := clientIP(r)
+	ip := s.clientIP(r)
 	if s.limited(ip) {
 		writeErr(w, http.StatusTooManyRequests, errors.New("too many attempts, try later"))
 		return
@@ -361,7 +377,7 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	set := s.settings()
 	http.SetCookie(w, &http.Cookie{
 		Name: cookieName, Value: tok, Path: set.Panel.Path, Expires: exp,
-		HttpOnly: true, SameSite: http.SameSiteStrictMode, Secure: set.Panel.TLS != "off",
+		HttpOnly: true, SameSite: http.SameSiteStrictMode, Secure: s.secureRequest(r),
 	})
 	writeJSON(w, http.StatusOK, map[string]any{"token": tok, "expires": exp})
 }

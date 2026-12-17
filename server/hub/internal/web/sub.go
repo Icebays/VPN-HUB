@@ -199,7 +199,7 @@ func (s *Server) handleSubReport(w http.ResponseWriter, r *http.Request) {
 	if !decode(w, r, &req) {
 		return
 	}
-	rep := core.Report{Kind: req.Kind, Proto: req.Proto, Port: req.Port, IP: clientIP(r),
+	rep := core.Report{Kind: req.Kind, Proto: req.Proto, Port: req.Port, IP: s.clientIP(r),
 		Network: clip(req.Network, 32), Detail: clip(req.Detail, 120)}
 	switch rep.KindOrPort() {
 	case core.ReportPort:

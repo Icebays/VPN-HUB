@@ -105,6 +105,7 @@ sh -c "$(wget -qO- https://raw.githubusercontent.com/icebays/vpn-hub/main/server
 ### 管理
 
 - **網頁面板**：`https://<伺服器>:8443/<隨機路徑>/`（安裝時顯示；未知路徑一律回應 404，避免被掃描識別）。
+- **CDN / 反向代理**：面板可放在 Cloudflare、nginx 或 Caddy 後面，設定方法見 [docs/reverse-proxy.md](docs/reverse-proxy.md)。
 - **命令列**（在伺服器上）：
 
 ```bash

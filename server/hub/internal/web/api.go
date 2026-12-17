@@ -390,7 +390,9 @@ func (s *Server) handleSettingsPut(w http.ResponseWriter, r *http.Request) {
 	err := s.Hub.Store.Update(func(set *core.Settings, st *core.State) error {
 		old := *set
 		// The panel listener and path cannot change on the fly.
-		if next.Panel != old.Panel {
+		a, b := next.Panel, old.Panel
+		a.PublicURL, b.PublicURL, a.TrustedProxies, b.TrustedProxies = "", "", "", ""
+		if a != b {
 			restartNeeded = true
 		}
 		*set = next

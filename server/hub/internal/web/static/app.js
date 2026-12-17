@@ -13,8 +13,16 @@ const PROTO_LABEL = {
 const label = (p) => PROTO_LABEL[p] || p;
 
 // ---------- api / helpers ----------
+// The session also travels as a bearer token, so logging in still works
+// when a CDN or reverse proxy drops or rewrites the cookie (path prefix,
+// Secure flag on an http hop).
+const TOKEN_KEY = "vh_token";
+const authHeaders = () => {
+  const t = sessionStorage.getItem(TOKEN_KEY);
+  return t ? { Authorization: "Bearer " + t } : {};
+};
 async function api(method, path, body) {
-  const opt = { method, headers: {}, credentials: "same-origin" };
+  const opt = { method, headers: authHeaders(), credentials: "same-origin" };
   // The server requires a JSON content type on every state-changing request.
   if (method !== "GET" && body === undefined) body = {};
   if (body !== undefined) {
@@ -22,7 +30,7 @@ async function api(method, path, body) {
     opt.body = JSON.stringify(body);
   }
   const r = await fetch("api/" + path, opt);
-  if (r.status === 401) { showLogin(); throw new Error("請重新登入"); }
+  if (r.status === 401) { sessionStorage.removeItem(TOKEN_KEY); showLogin(); throw new Error("請重新登入"); }
   const text = await r.text();
   let data = null;
   try { data = text ? JSON.parse(text) : null; } catch { data = text; }
@@ -112,14 +120,19 @@ $("#login-form").addEventListener("submit", async (e) => {
       body: JSON.stringify({ username: f.get("username"), password: f.get("password") }),
     });
     const d = await r.json().catch(() => ({}));
-    if (!r.ok) throw new Error(d.error || "帳號或密碼不正確");
+    if (!r.ok) throw new Error(d.error || (r.status >= 500 ? "伺服器錯誤 " + r.status : "帳號或密碼不正確"));
+    if (d.token) sessionStorage.setItem(TOKEN_KEY, d.token);
     e.target.reset();
     showApp();
     go(viewFromHash(), false);
   } catch (err) { $("#login-error").textContent = err.message; }
   finally { btn.disabled = false; }
 });
-$("#logout").addEventListener("click", async () => { await api("POST", "logout", {}).catch(() => {}); showLogin(); });
+$("#logout").addEventListener("click", async () => {
+  await api("POST", "logout", {}).catch(() => {});
+  sessionStorage.removeItem(TOKEN_KEY);
+  showLogin();
+});
 
 // ---------- navigation with view transitions ----------
 const VIEWS = ["dashboard", "users", "reports", "settings"];
@@ -461,7 +474,11 @@ async function showUser(id) {
     const img = $("#qr-img");
     img.style.opacity = ".2";
     img.onload = () => { img.style.transition = "opacity .25s"; img.style.opacity = "1"; };
-    img.src = `api/users/${encodeURIComponent(id)}/qr?kind=${k}&t=${Date.now()}`;
+    // fetch (not <img src>) so the bearer token is sent too
+    fetch(`api/users/${encodeURIComponent(id)}/qr?kind=${k}`, { headers: authHeaders(), credentials: "same-origin" })
+      .then((r) => (r.ok ? r.blob() : Promise.reject(new Error(r.statusText))))
+      .then((b) => { if (img.src.startsWith("blob:")) URL.revokeObjectURL(img.src); img.src = URL.createObjectURL(b); })
+      .catch((e) => toast("無法載入二維碼：" + e.message, true));
     $("#qr-text").innerHTML = `<b>${esc(t)}</b>${esc(d)}`;
   };
   $$("[data-qr]").forEach((b) => b.addEventListener("click", () => setQR(b.dataset.qr)));
@@ -555,7 +572,8 @@ async function loadSettings() {
         ${inp("pn_path", s.panel.path, "面板路徑")}
         ${sel("pn_tls", s.panel.tls, "TLS", ["self-signed", "acme", "file", "off"])}
         ${inp("pn_domain", s.panel.domain || "", "域名（acme 用）")}
-        ${inp("pn_public", s.panel.public_url || "", "對外訂閱網址", "text", "使用 CDN 或反向代理時填寫")}
+        ${inp("pn_public", s.panel.public_url || "", "對外訂閱網址", "text", "使用 CDN 或反向代理時填寫，例如 https://vpn.example.com")}
+        ${inp("pn_proxies", s.panel.trusted_proxies || "", "信任的反向代理", "text", "IP 或網段，逗號分隔。本機、內網和 Cloudflare 已自動信任")}
         ${sel("fw_backend", s.firewall.backend, "防火牆後端", ["auto", "nft", "iptables", "none"])}</div>
       ${sw("fw_hide", s.firewall.hide_internal_ports, "隱藏內部端口（防掃描）")}`) +
     `<div class="save-bar"><span>端口與協議的修改會即時套用。</span><button class="btn primary" type="submit">儲存並套用</button></div>`;
@@ -582,7 +600,7 @@ $("#settings-form").addEventListener("submit", async (e) => {
   Object.assign(p.wireguard, { enabled: on("wg_on"), port: num(g("wg_port")), subnet: g("wg_subnet"), dns: g("wg_dns") });
   Object.assign(p.openvpn, { enabled: on("ov_on"), port: num(g("ov_port")), network: g("ov_net"), subnet: g("ov_subnet") });
   Object.assign(s.client, { bypass_cn: on("cl_bypass"), remote_dns: g("cl_remote"), local_dns: g("cl_local"), update_interval_hours: num(g("cl_update")) });
-  Object.assign(s.panel, { listen: g("pn_listen"), path: g("pn_path"), tls: g("pn_tls"), domain: g("pn_domain"), public_url: g("pn_public") });
+  Object.assign(s.panel, { listen: g("pn_listen"), path: g("pn_path"), tls: g("pn_tls"), domain: g("pn_domain"), public_url: g("pn_public").trim(), trusted_proxies: g("pn_proxies").trim() });
   Object.assign(s.firewall, { backend: g("fw_backend"), hide_internal_ports: on("fw_hide") });
   const btn = $(".save-bar button", e.target);
   btn.disabled = true;

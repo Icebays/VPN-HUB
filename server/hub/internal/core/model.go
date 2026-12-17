@@ -96,6 +96,10 @@ type PanelSettings struct {
 	// PublicURL overrides the base URL printed in subscription links,
 	// e.g. "https://sub.example.com" when the panel sits behind a CDN.
 	PublicURL string `json:"public_url,omitempty"`
+	// TrustedProxies lists extra reverse proxies (IPs or CIDRs, comma
+	// separated) whose X-Forwarded-For / X-Forwarded-Proto are believed.
+	// Loopback, private addresses and Cloudflare are always trusted.
+	TrustedProxies string `json:"trusted_proxies,omitempty"`
 }
 
 type FirewallSettings struct {
