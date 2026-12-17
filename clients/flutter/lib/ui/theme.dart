@@ -55,7 +55,7 @@ class Palette {
     ok: Color(0xFF12935F),
     amber: Color(0xFFC07A00),
     coral: Color(0xFFD63F48),
-    brick: Color(0xFFB0563E),
+    brick: Color(0xFFE0663F),
     steel: Color(0xFF26304A),
   );
 
@@ -72,7 +72,7 @@ class Palette {
     ok: Color(0xFF35D49A),
     amber: Color(0xFFF2B84B),
     coral: Color(0xFFFF6B6B),
-    brick: Color(0xFF9A4632),
+    brick: Color(0xFFD45A36),
     steel: Color(0xFF4A5675),
   );
 

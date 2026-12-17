@@ -277,7 +277,7 @@ class _Hero extends StatelessWidget {
                 cursor: working ? SystemMouseCursors.basic : SystemMouseCursors.click,
                 child: ConstrainedBox(
                   constraints: const BoxConstraints(maxWidth: 420),
-                  child: WreckingScene(siege: siege, height: 214),
+                  child: WreckingScene(siege: siege, height: 176),
                 ),
               ),
             ),

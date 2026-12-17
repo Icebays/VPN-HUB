@@ -58,7 +58,7 @@ void main() {
       for (var i = 0; i < 300 && !state(t).debugState.resting; i++) {
         await t.pump(const Duration(milliseconds: 50));
       }
-      expect(state(t).debugState.down, greaterThan(12));
+      expect(state(t).debugState.down, greaterThan(6));
       expect(state(t).debugState.resting, isTrue);
       await save(t, 'wall-down-$m');
 
@@ -86,7 +86,7 @@ void main() {
 
   testWidgets('opening the app while connected starts with the wall down', (t) async {
     await t.pumpWidget(scene(Siege.breach));
-    expect(state(t).debugState.down, greaterThan(12));
+    expect(state(t).debugState.down, greaterThan(6));
     expect(state(t).debugState.resting, isTrue);
   });
 }

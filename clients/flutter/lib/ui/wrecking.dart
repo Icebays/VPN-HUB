@@ -117,15 +117,15 @@ class WreckingSceneState extends State<WreckingScene> with SingleTickerProviderS
 
 // ---------- simulation (front view, in a 340 × 220 design box) ----------
 
-const _w = 340.0, _h = 220.0;
-const _ground = 198.0;
-const _cols = 10, _rows = 7;
-const _bw = 26.0, _bh = 16.0;
+const _w = 340.0, _h = 180.0;
+const _ground = 168.0;
+const _cols = 8, _rows = 4;
+const _bw = 30.0, _bh = 17.0;
 const _wallL = (_w - _cols * _bw) / 2;
 const _wallTop = _ground - _rows * _bh;
-const _pivot = Offset(158, 0);
-const _chain = 102.0;
-const _r = 25.0;
+const _pivot = Offset(158, 22);
+const _chain = 100.0;
+const _r = 24.0;
 
 /// Depth of the wall's back face from the ball's resting point.
 const _wallZ = 30.0;
@@ -249,7 +249,7 @@ class _Yard extends ChangeNotifier {
     impact = at;
     for (final b in bricks) {
       final d = b.home - at;
-      final inHole = (d.dx / 64) * (d.dx / 64) + (d.dy / 56) * (d.dy / 56) < 1 || (d.dy < 0 && d.dx.abs() < 70);
+      final inHole = b.row > 0 && ((d.dx / 66) * (d.dx / 66) + (d.dy / 40) * (d.dy / 40) < 1 || (d.dy < 0 && d.dx.abs() < 72));
       if (!inHole) continue;
       final f = 1 - (d.distance / 90).clamp(0.0, 1.0);
       final dir = d.distance < 1 ? const Offset(0, -1) : d / d.distance;
@@ -361,7 +361,7 @@ class _Yard extends ChangeNotifier {
             b.v = Offset.zero;
             b.vz = 0;
             b.spin = 0;
-            b.angle = (b.angle / math.pi).roundToDouble() * math.pi + b.tone * .15;
+            b.angle = (b.angle / math.pi).roundToDouble() * math.pi + b.tone * .12;
           }
         }
       }
@@ -399,23 +399,20 @@ class _Yard extends ChangeNotifier {
   }
 }
 
-// ---------- drawing: flat colours, bold outlines ----------
+// ---------- drawing: flat, solid colours, no outlines ----------
 
 class _ScenePainter extends CustomPainter {
   _ScenePainter(this.y, this.p) : super(repaint: y);
   final _Yard y;
   final Palette p;
 
-  Color get ink => p.dark ? const Color(0xFF05070D) : const Color(0xFF0B1430);
+  Paint _fill(Color c) => Paint()..color = c;
 
-  Paint _line(double w, [Color? c]) => Paint()
-    ..color = c ?? ink
+  Paint _stroke(double w, Color c) => Paint()
+    ..color = c
     ..style = PaintingStyle.stroke
     ..strokeWidth = w
-    ..strokeCap = StrokeCap.round
-    ..strokeJoin = StrokeJoin.round;
-
-  Paint _fill(Color c) => Paint()..color = c;
+    ..strokeCap = StrokeCap.round;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -424,27 +421,24 @@ class _ScenePainter extends CustomPainter {
     canvas.translate((size.width - _w * k) / 2, (size.height - _h * k) / 2);
     canvas.scale(k);
 
-    // Daylight on the far side, seen through the hole.
+    // Open sky through the hole.
     if (y.glow > .01) {
-      final c = y.impact;
-      canvas.drawCircle(c, 74, _fill(p.ok.withValues(alpha: .20 * y.glow)));
-      canvas.drawCircle(c, 46, _fill(p.ok.withValues(alpha: .28 * y.glow)));
-      final ray = _line(5, p.ok.withValues(alpha: .35 * y.glow));
-      for (var i = 0; i < 8; i++) {
-        final a = i * math.pi / 4 + .3;
-        final d = Offset(math.cos(a), math.sin(a));
-        canvas.drawLine(c + d * 54, c + d * 68, ray);
-      }
+      canvas.drawCircle(y.impact, 64, _fill(p.ok.withValues(alpha: .16 * y.glow)));
+      canvas.drawCircle(y.impact, 40, _fill(p.ok.withValues(alpha: .22 * y.glow)));
     }
 
-    _crane(canvas);
+    // Crane: one rounded bar from behind the wall to the hook.
+    final arm = p.muted.withValues(alpha: p.dark ? .45 : .4);
+    canvas.drawLine(const Offset(_w + 6, _wallTop + 20), _pivot, _stroke(7, arm));
+    canvas.drawCircle(_pivot, 5, _fill(arm));
+
     if (!y.ballInFront) _ball(canvas);
 
-    // Ground strip in front of the wall.
-    canvas.drawLine(const Offset(8, _ground + 1), const Offset(_w - 8, _ground + 1), _line(3, p.line));
+    // Ground.
+    canvas.drawLine(const Offset(_wallL - 30, _ground + 1.5), const Offset(_wallL + _cols * _bw + 30, _ground + 1.5), _stroke(3, p.line));
 
-    // Standing bricks, bulging where a failed hit landed.
-    final shake = y.shake > 0 ? math.sin(y.clock * 70) * 3 * y.shake : 0.0;
+    // Wall, bulging a little where a failed hit landed.
+    final shake = y.shake > 0 ? math.sin(y.clock * 70) * 2.5 * y.shake : 0.0;
     for (final b in y.bricks) {
       if (b.loose || b.z > .5) continue;
       var at = b.pos + Offset(shake, 0);
@@ -454,25 +448,25 @@ class _ScenePainter extends CustomPainter {
         final f = (1 - d.distance / 46).clamp(0.0, 1.0) * y.shake;
         if (f > 0) {
           at += (d.distance < 1 ? Offset.zero : d / d.distance) * 3 * f;
-          s += .10 * f;
+          s += .08 * f;
         }
       }
       _brick(canvas, b, at, s);
     }
 
-    // Cracks from a hit that did not get through.
+    // Cracks: thin gaps cut into the bricks.
     if (y.crack > 0 && !y.broken) {
       final c = y.impact + Offset(shake, 0);
-      final crack = _line(2.4);
-      for (final (a, len) in [(-2.6, 26.0), (-1.2, 22.0), (.1, 28.0), (1.4, 20.0), (2.5, 24.0)]) {
+      final cut = _stroke(2.2, p.bg)..strokeJoin = StrokeJoin.round;
+      for (final (a, len) in [(-2.6, 24.0), (-1.3, 18.0), (.15, 26.0), (1.5, 16.0), (2.6, 22.0)]) {
         final path = Path()..moveTo(c.dx, c.dy);
         var q = c;
         for (var i = 1; i <= 3; i++) {
-          final jag = (i.isEven ? .35 : -.35);
+          final jag = i.isEven ? .35 : -.35;
           q += Offset(math.cos(a + jag), math.sin(a + jag)) * len / 3;
           path.lineTo(q.dx, q.dy);
         }
-        canvas.drawPath(path, crack);
+        canvas.drawPath(path, cut);
       }
     }
 
@@ -484,101 +478,35 @@ class _ScenePainter extends CustomPainter {
       _brick(canvas, b, b.pos, _scale(b.z));
     }
 
-    // Dust puffs.
+    // Dust.
     for (final d in y.dust) {
       final a = (1 - d.age / .7).clamp(0.0, 1.0);
-      final r = d.size * (1 + d.age * 1.4);
-      canvas.drawCircle(d.p, r, _fill(p.card.withValues(alpha: a)));
-      canvas.drawCircle(d.p, r, _line(1.6, ink.withValues(alpha: a)));
+      canvas.drawCircle(d.p, d.size * (.6 + d.age), _fill(p.muted.withValues(alpha: .3 * a)));
     }
 
-    // "Pow!"
+    // Impact: a ring that spreads and fades.
     if (y.burst > 0) {
-      final t = 1 - y.burst;
-      final r = 18 + 26 * Curves.easeOutBack.transform(math.min(1, t * 2.2));
-      final star = Path();
-      for (var i = 0; i < 20; i++) {
-        final a = i * math.pi / 10 - math.pi / 2;
-        final rr = i.isEven ? r : r * .55;
-        final q = y.impact + Offset(math.cos(a) * rr, math.sin(a) * rr);
-        i == 0 ? star.moveTo(q.dx, q.dy) : star.lineTo(q.dx, q.dy);
-      }
-      star.close();
-      final alpha = math.min(1.0, y.burst * 2.5);
-      canvas.drawPath(star, _fill((y.broken ? p.amber : p.coral).withValues(alpha: alpha)));
-      canvas.drawPath(star, _line(2.6, ink.withValues(alpha: alpha)));
+      final t = Curves.easeOutCubic.transform(1 - y.burst);
+      canvas.drawCircle(y.impact, 10 + 40 * t, _stroke(4 * y.burst + 1, (y.broken ? p.ok : p.coral).withValues(alpha: y.burst)));
     }
     canvas.restore();
-  }
-
-  /// The crane's boom rises from behind the wall; only its top shows.
-  void _crane(Canvas canvas) {
-    const foot = Offset(_w + 10, _wallTop + 40);
-    final tip = _pivot;
-    final along = (tip - foot) / (tip - foot).distance;
-    final side = Offset(-along.dy, along.dx) * 6;
-    final boom = Path()
-      ..moveTo((foot + side).dx, (foot + side).dy)
-      ..lineTo((tip + side).dx, (tip + side).dy)
-      ..lineTo((tip - side).dx, (tip - side).dy)
-      ..lineTo((foot - side).dx, (foot - side).dy)
-      ..close();
-    canvas.drawPath(boom, _fill(p.amber));
-    canvas.drawPath(boom, _line(2.6));
-    final len = (tip - foot).distance;
-    final lace = Path()..moveTo((foot + side).dx, (foot + side).dy);
-    for (var d = 12.0, i = 0; d < len - 4; d += 12, i++) {
-      final q = foot + along * d + (i.isEven ? -side : side) * .8;
-      lace.lineTo(q.dx, q.dy);
-    }
-    canvas.drawPath(lace, _line(1.6));
-    canvas.drawCircle(tip, 6, _fill(p.amber));
-    canvas.drawCircle(tip, 6, _line(2.4));
-    canvas.drawCircle(tip, 1.8, _fill(ink));
   }
 
   void _ball(Canvas canvas) {
     final b = y.ball;
     final s = _scale(y.ballZ);
     final r = _r * s;
-    // Chain: outlined links from the hook to the ball.
-    final dir = (b - _pivot) / (b - _pivot).distance;
-    final end = (b - _pivot).distance - r;
-    final link = _line(2.2);
-    for (var d = 4.0, i = 0; d < end; d += 8, i++) {
-      final c = _pivot + dir * (d + 4);
-      if (i.isEven) {
-        canvas.save();
-        canvas.translate(c.dx, c.dy);
-        canvas.rotate(math.atan2(dir.dy, dir.dx));
-        canvas.drawOval(Rect.fromCenter(center: Offset.zero, width: 10, height: 6), link);
-        canvas.restore();
-      } else {
-        canvas.drawLine(c - dir * 4, c + dir * 4, link);
-      }
-    }
-    // Ball: flat with a shine and a bold outline.
-    canvas.drawCircle(b - dir * (r + 1), 4.5 * s, _fill(p.steel));
-    canvas.drawCircle(b - dir * (r + 1), 4.5 * s, _line(2.2));
-    canvas.drawCircle(b, r, _fill(p.steel));
-    canvas.drawArc(Rect.fromCircle(center: b, radius: r * .7), math.pi * 1.05, math.pi * .45, false, _line(3.2 * s, Colors.white.withValues(alpha: .45)));
-    canvas.drawCircle(b + Offset(-r * .2, -r * .62), 2.6 * s, _fill(Colors.white.withValues(alpha: .6)));
-    canvas.drawCircle(b, r, _line(3));
+    canvas.drawLine(_pivot, b, _stroke(2.4, p.muted.withValues(alpha: .7)));
+    canvas.drawCircle(b, r, _fill(p.dark ? const Color(0xFF3A5BB8) : p.fill));
   }
 
   void _brick(Canvas canvas, _Brick b, Offset at, double s) {
-    final face = Color.lerp(p.brick, b.tone > 0 ? Colors.white : Colors.black, b.tone.abs() * .08)!;
     canvas.save();
     canvas.translate(at.dx, at.dy);
     canvas.rotate(b.angle);
     canvas.scale(s);
-    final r = RRect.fromRectAndRadius(Rect.fromCenter(center: Offset.zero, width: b.width, height: _bh), const Radius.circular(3));
-    canvas.drawRRect(r, _fill(face));
-    // A flat cartoon shine along the top.
-    if (b.width > _bw * .75) {
-      canvas.drawLine(Offset(-b.width / 2 + 5, -_bh / 2 + 4), Offset(-b.width / 2 + 11, -_bh / 2 + 4), _line(2, Colors.white.withValues(alpha: .35)));
-    }
-    canvas.drawRRect(r, _line(2));
+    final r = RRect.fromRectAndRadius(Rect.fromCenter(center: Offset.zero, width: b.width - 3, height: _bh - 3), const Radius.circular(4));
+    canvas.drawRRect(r, _fill(p.brick));
     canvas.restore();
   }
 
