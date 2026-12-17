@@ -159,7 +159,7 @@ func (h *Hub) tick(now time.Time) error {
 		if _, err := core.EnsurePorts(s, st, now); err != nil {
 			return err
 		}
-		if s.Rotation.Enabled && !st.NextRotation.IsZero() && !now.Before(st.NextRotation) {
+		if s.Rotation.Enabled && !s.DirectMode() && !st.NextRotation.IsZero() && !now.Before(st.NextRotation) {
 			if err := rotateAll(s, st, now); err != nil {
 				return err
 			}

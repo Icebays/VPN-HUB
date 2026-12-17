@@ -307,6 +307,7 @@ type ServerKeys struct {
 	PanelCertPEM    string `json:"panel_cert_pem"`
 	PanelKeyPEM     string `json:"panel_key_pem"`
 	PanelCertSHA256 string `json:"panel_cert_sha256"`
+	PanelPinSHA256  string `json:"panel_pin_sha256"` // base64 SPKI sha256 (curl --pinnedpubkey)
 }
 
 // State is everything the hub persists besides Settings (state.json).

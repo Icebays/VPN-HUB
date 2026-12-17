@@ -56,6 +56,12 @@ func DefaultSettings() *Settings {
 	}
 }
 
+// DirectMode is true when no firewall redirect is available: clients then
+// connect straight to the internal ports and rotation is impossible.
+func (s *Settings) DirectMode() bool {
+	return s.Firewall.Backend == "none" || s.Firewall.Backend == "off"
+}
+
 // ProtoInfo describes how a protocol is exposed.
 type ProtoInfo struct {
 	Proto    Proto

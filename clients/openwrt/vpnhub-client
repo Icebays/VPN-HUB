@@ -1,0 +1,155 @@
+#!/bin/sh
+# VPN-HUB OpenWrt client: keeps a sing-box TUN profile in sync with the
+# hub subscription, fails over between nodes and reports blocked ports so
+# the hub rotates them.
+#
+#   vpnhub-client update   fetch the subscription, restart sing-box if changed
+#   vpnhub-client check    probe every node, report blocked ports, refresh if all fail
+#   vpnhub-client status   show nodes and their latency
+#   vpnhub-client import '<vpnhub://import?... link | https://.../s/TOKEN>'
+
+CONF_DIR=/etc/vpnhub-client
+CONF=$CONF_DIR/config
+PROFILE=$CONF_DIR/sing-box.json
+API=http://127.0.0.1:9090
+TEST_URL=https://www.gstatic.com/generate_204
+LOG_TAG=vpnhub-client
+
+SUB_URL=""
+PIN=""
+BYPASS_CN=1
+[ -f "$CONF" ] && . "$CONF"
+
+log() { logger -t "$LOG_TAG" "$*"; echo "$*"; }
+
+urldecode() {
+	echo "$1" | awk '
+		function hex(h,  v, i) { v = 0; h = toupper(h); for (i = 1; i <= 2; i++) v = v * 16 + index("0123456789ABCDEF", substr(h, i, 1)) - 1; return v }
+		{ gsub(/\+/, " "); out = ""; i = 1
+		  while (i <= length($0)) { c = substr($0, i, 1)
+		    if (c == "%") { out = out sprintf("%c", hex(substr($0, i + 1, 2))); i += 3 } else { out = out c; i++ } }
+		  print out }'
+}
+query_param() { echo "$1" | sed -n "s/.*[?&]$2=\([^&]*\).*/\1/p"; }
+
+secret() {
+	[ -f "$CONF_DIR/api_secret" ] || head -c 32 /dev/urandom | md5sum | cut -c1-32 > "$CONF_DIR/api_secret"
+	cat "$CONF_DIR/api_secret"
+}
+
+fetch() { # fetch <url> <out>
+	if [ -n "$PIN" ]; then
+		curl -fsS --max-time 20 -k --pinnedpubkey "sha256//$PIN" -A "vpnhub-openwrt" -o "$2" "$1"
+	else
+		curl -fsS --max-time 20 -A "vpnhub-openwrt" -o "$2" "$1"
+	fi
+}
+
+cmd_import() {
+	link=$1
+	[ -n "$link" ] || { echo "usage: vpnhub-client import '<link>'"; exit 1; }
+	case "$link" in
+		vpnhub://*)
+			SUB_URL=$(urldecode "$(query_param "$link" url)")
+			PIN=$(urldecode "$(query_param "$link" pin)")
+			;;
+		http*://*) SUB_URL=$link; PIN="" ;;
+		*) echo "unsupported link"; exit 1 ;;
+	esac
+	mkdir -p "$CONF_DIR"
+	cat > "$CONF" <<EOF
+SUB_URL='$SUB_URL'
+PIN='$PIN'
+BYPASS_CN=$BYPASS_CN
+EOF
+	chmod 600 "$CONF"
+	log "subscription set to ${SUB_URL%/s/*}/s/***"
+	cmd_update force
+}
+
+cmd_update() {
+	[ -n "$SUB_URL" ] || { echo "not configured: vpnhub-client import '<link>'"; exit 1; }
+	tmp=$PROFILE.new
+	url="$SUB_URL?format=singbox&mode=tun&platform=openwrt&bypass=$BYPASS_CN&clash_api=1&secret=$(secret)"
+	if ! fetch "$url" "$tmp"; then
+		# The tunnel itself may be broken: retry with sing-box stopped.
+		if /etc/init.d/vpnhub-client running 2>/dev/null; then
+			log "subscription fetch failed, retrying without the tunnel"
+			/etc/init.d/vpnhub-client stop
+			sleep 2
+			fetch "$url" "$tmp" || { log "subscription fetch failed"; /etc/init.d/vpnhub-client start; rm -f "$tmp"; return 1; }
+		else
+			log "subscription fetch failed"; rm -f "$tmp"; return 1
+		fi
+	fi
+	if ! sing-box check -c "$tmp" -D "$CONF_DIR" >/dev/null 2>&1; then
+		log "downloaded profile is invalid, keeping the old one"; rm -f "$tmp"; return 1
+	fi
+	if [ "$1" != force ] && [ -f "$PROFILE" ] && cmp -s "$tmp" "$PROFILE"; then
+		rm -f "$tmp"
+		/etc/init.d/vpnhub-client running 2>/dev/null || /etc/init.d/vpnhub-client start
+		return 0
+	fi
+	mv "$tmp" "$PROFILE"
+	chmod 600 "$PROFILE"
+	log "profile updated, restarting sing-box"
+	/etc/init.d/vpnhub-client restart
+}
+
+# delay <tag> -> prints ms or empty
+delay() {
+	tag=$(printf '%s' "$1" | sed 's/ /%20/g')
+	curl -s --max-time 8 -H "Authorization: Bearer $(secret)" \
+		"$API/proxies/$tag/delay?timeout=6000&url=$TEST_URL" | jsonfilter -e '@.delay' 2>/dev/null
+}
+
+cmd_check() {
+	[ -n "$SUB_URL" ] || exit 0
+	/etc/init.d/vpnhub-client running 2>/dev/null || { cmd_update; return; }
+	info=/tmp/vpnhub-info.json
+	fetch "$SUB_URL/info" "$info" 2>/dev/null || { log "cannot reach hub, refreshing"; cmd_update; return; }
+	tags=$(jsonfilter -i "$info" -e '@.nodes[*].tag')
+	protos=$(jsonfilter -i "$info" -e '@.nodes[*].proto')
+	ports=$(jsonfilter -i "$info" -e '@.nodes[*].port')
+	ok=0; failed=""
+	i=1
+	echo "$tags" > /tmp/vpnhub-tags
+	n=$(wc -l < /tmp/vpnhub-tags)
+	while [ $i -le "$n" ]; do
+		t=$(sed -n "${i}p" /tmp/vpnhub-tags)
+		pr=$(echo "$protos" | sed -n "${i}p")
+		po=$(echo "$ports" | sed -n "${i}p")
+		d=$(delay "$t")
+		if [ -n "$d" ] && [ "$d" -gt 0 ] 2>/dev/null; then ok=$((ok+1)); else failed="$failed $pr:$po"; fi
+		i=$((i+1))
+	done
+	if [ $ok -eq 0 ]; then
+		log "all nodes failed, refreshing subscription"
+		cmd_update force
+		return
+	fi
+	for f in $failed; do
+		pr=${f%%:*}; po=${f##*:}
+		log "node $pr:$po unreachable, reporting to hub"
+		if [ -n "$PIN" ]; then pinopt="-k --pinnedpubkey sha256//$PIN"; else pinopt=""; fi
+		# shellcheck disable=SC2086
+		curl -fsS --max-time 15 $pinopt -H 'Content-Type: application/json' \
+			-d "{\"proto\":\"$pr\",\"port\":$po}" "$SUB_URL/report" >/dev/null 2>&1 || true
+	done
+	[ -n "$failed" ] && cmd_update
+	return 0
+}
+
+cmd_status() {
+	/etc/init.d/vpnhub-client running 2>/dev/null && echo "sing-box: running" || echo "sing-box: stopped"
+	curl -s -H "Authorization: Bearer $(secret)" "$API/proxies/proxy" | jsonfilter -e '@.now' | sed 's/^/selected: /'
+	curl -s -H "Authorization: Bearer $(secret)" "$API/proxies/auto" | jsonfilter -e '@.now' | sed 's/^/auto -> /'
+}
+
+case "$1" in
+	import) cmd_import "$2" ;;
+	update) cmd_update "$2" ;;
+	check) cmd_check ;;
+	status) cmd_status ;;
+	*) sed -n '2,11p' "$0"; exit 1 ;;
+esac

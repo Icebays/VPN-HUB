@@ -32,11 +32,22 @@ func Nodes(s *core.Settings, st *core.State) []Node {
 	var out []Node
 	host := s.PublicHost
 	for _, pi := range s.Protos() {
-		ps := st.Ports[pi.Proto]
-		if !pi.Enabled || ps == nil || len(ps.Current) == 0 {
+		if !pi.Enabled {
 			continue
 		}
 		name := pi.Proto.DisplayName()
+		if s.DirectMode() {
+			n := Node{Tag: name, Proto: pi.Proto, Host: host, Port: pi.Internal}
+			if pi.Proto == core.ProtoOpenVPN {
+				n.Ports = []int{pi.Internal}
+			}
+			out = append(out, n)
+			continue
+		}
+		ps := st.Ports[pi.Proto]
+		if ps == nil || len(ps.Current) == 0 {
+			continue
+		}
 		switch {
 		case pi.Hop:
 			for _, r := range ps.Current {

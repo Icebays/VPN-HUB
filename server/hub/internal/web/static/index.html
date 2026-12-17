@@ -1,1 +1,87 @@
 <!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>VPN-HUB 管理面板</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="login" class="login hidden">
+  <form id="login-form" class="card login-card">
+    <div class="brand"><span class="logo">◆</span> VPN-HUB</div>
+    <label>帳號<input name="username" autocomplete="username" required></label>
+    <label>密碼<input name="password" type="password" autocomplete="current-password" required></label>
+    <button class="primary" type="submit">登入</button>
+    <p class="error" id="login-error"></p>
+  </form>
+</div>
+
+<div id="app" class="hidden">
+  <header class="topbar">
+    <div class="brand"><span class="logo">◆</span> <span id="site-name">VPN-HUB</span></div>
+    <nav id="nav">
+      <a data-view="dashboard" class="active">總覽</a>
+      <a data-view="users">用戶</a>
+      <a data-view="settings">設定</a>
+      <a data-view="reports">封鎖回報</a>
+    </nav>
+    <button class="ghost" id="logout">登出</button>
+  </header>
+
+  <main>
+    <section id="view-dashboard" class="view">
+      <div class="grid stats" id="stats"></div>
+      <div class="card">
+        <div class="card-head">
+          <h2>協議與端口輪換</h2>
+          <div class="actions">
+            <span class="muted" id="next-rotation"></span>
+            <button class="primary" id="rotate-all">立即輪換全部端口</button>
+          </div>
+        </div>
+        <p class="muted small">公開端口經防火牆轉發到固定內部端口，輪換時不會中斷 sing-box。舊端口在寬限期內仍可用，讓客戶端有時間更新訂閱。</p>
+        <div class="table-wrap"><table id="proto-table"></table></div>
+      </div>
+    </section>
+
+    <section id="view-users" class="view hidden">
+      <div class="card">
+        <div class="card-head">
+          <h2>用戶</h2>
+          <button class="primary" id="add-user">新增用戶</button>
+        </div>
+        <div class="table-wrap"><table id="user-table"></table></div>
+      </div>
+    </section>
+
+    <section id="view-settings" class="view hidden">
+      <form id="settings-form" class="card settings"></form>
+      <form id="password-form" class="card">
+        <h2>修改管理員密碼</h2>
+        <div class="row">
+          <label>目前密碼<input type="password" name="old" required></label>
+          <label>新密碼（至少 8 位）<input type="password" name="new" minlength="8" required></label>
+        </div>
+        <button class="primary" type="submit">更新密碼</button>
+      </form>
+    </section>
+
+    <section id="view-reports" class="view hidden">
+      <div class="card">
+        <h2>客戶端封鎖回報</h2>
+        <p class="muted small">VPN-HUB 客戶端偵測到某端口無法連接時會自動回報；達到門檻後該協議會立即輪換，並把該端口列入黑名單。</p>
+        <div class="table-wrap"><table id="report-table"></table></div>
+      </div>
+    </section>
+  </main>
+</div>
+
+<dialog id="modal">
+  <div class="modal-body" id="modal-body"></div>
+</dialog>
+<div id="toast" class="toast hidden"></div>
+<script src="app.js"></script>
+</body>
+</html>

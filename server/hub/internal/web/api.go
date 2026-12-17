@@ -38,6 +38,7 @@ func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {
 		BaseURL       string                `json:"base_url"`
 		Firewall      string                `json:"firewall"`
 		FirewallError string                `json:"firewall_error,omitempty"`
+		DirectMode    bool                  `json:"direct_mode"`
 		SingBox       any                   `json:"sing_box"`
 		Rotation      core.RotationSettings `json:"rotation"`
 		NextRotation  time.Time             `json:"next_rotation"`
@@ -49,6 +50,7 @@ func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {
 	now := time.Now()
 	s.Hub.Store.Read(func(set *core.Settings, st *core.State) {
 		out.Name, out.PublicHost, out.BaseURL = set.Name, set.PublicHost, BaseURL(*set)
+		out.DirectMode = set.DirectMode()
 		out.Rotation, out.NextRotation = set.Rotation, st.NextRotation
 		out.Users, out.ActiveUsers = len(st.Users), len(core.ActiveUsers(st, now))
 		for _, pi := range set.Protos() {
@@ -90,6 +92,7 @@ func AppImportLink(set core.Settings, st *core.State, subURL string) string {
 	q.Set("name", set.Name)
 	if set.Panel.TLS == "self-signed" || set.Panel.TLS == "" {
 		q.Set("fp", st.Keys.PanelCertSHA256)
+		q.Set("pin", st.Keys.PanelPinSHA256)
 	}
 	return "vpnhub://import?" + q.Encode()
 }

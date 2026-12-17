@@ -320,6 +320,6 @@ func (k *ServerKeys) RegeneratePanelCert(s *Settings) error {
 		return err
 	}
 	k.PanelCertPEM, k.PanelKeyPEM = c.CertPEM, c.KeyPEM
-	_, k.PanelCertSHA256, err = CertFingerprints(c.CertPEM)
+	k.PanelPinSHA256, k.PanelCertSHA256, err = CertFingerprints(c.CertPEM)
 	return err
 }
