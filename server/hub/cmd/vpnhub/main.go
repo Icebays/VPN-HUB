@@ -22,6 +22,7 @@ import (
 	"github.com/icebays/vpn-hub/server/hub/internal/core"
 	"github.com/icebays/vpn-hub/server/hub/internal/gen"
 	"github.com/icebays/vpn-hub/server/hub/internal/hub"
+	"github.com/icebays/vpn-hub/server/hub/internal/update"
 	"github.com/icebays/vpn-hub/server/hub/internal/web"
 )
 
@@ -30,6 +31,7 @@ var version = "dev"
 const usage = `vpnhub - VPN-HUB server control plane
 
 Usage:
+  vpnhub update [check|now|tonight|cancel]   GitHub releases (hotfix now, larger updates at night)
   vpnhub init   --host <public ip/domain> [--dir DIR] [--panel-port 8443] [--admin-pass PW]
                 [--firewall auto|nft|iptables|none] [--protocols vless-reality,hysteria2,...]
   vpnhub serve  [--dir DIR]
@@ -79,6 +81,8 @@ func main() {
 		err = cmdRender(args)
 	case "api":
 		err = cmdAPI(args)
+	case "update", "upgrade":
+		err = cmdUpdate(args)
 	case "version", "--version", "-v":
 		fmt.Println("vpnhub", version)
 	case "help", "-h", "--help":
@@ -190,24 +194,95 @@ func cmdServe(args []string) error {
 	}
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer cancel()
+	restart := make(chan struct{}, 1)
 	srv := &web.Server{Hub: h, Version: version}
+	srv.Updater = update.New(version, func() core.UpdateSettings {
+		var u core.UpdateSettings
+		store.Read(func(s *core.Settings, _ *core.State) { u = s.Update })
+		return u
+	}, func() { restart <- struct{}{} })
 	log.Printf("vpnhub %s starting (data %s, firewall %s)", version, *dir, h.FW.Name())
 	errc := make(chan error, 3)
-	go func() { errc <- h.Run(ctx) }()
+	hubDone := make(chan error, 1)
+	go func() { hubDone <- h.Run(ctx) }()
 	go func() { errc <- srv.ListenAndServe(ctx) }()
 	go func() {
 		if err := srv.ServeControl(ctx); err != nil {
 			log.Printf("control socket: %v", err)
 		}
 	}()
+	go srv.Updater.Run(ctx)
 	select {
 	case <-ctx.Done():
-		time.Sleep(500 * time.Millisecond)
+		<-hubDone
 		return nil
-	case err := <-errc:
+	case err := <-hubDone:
 		cancel()
 		return err
+	case err := <-errc:
+		cancel()
+		<-hubDone
+		return err
+	case <-restart:
+		// A new binary is in place: stop sing-box and the listeners, then
+		// become the new version under the same PID (systemd, procd and a
+		// plain shell all keep working).
+		cancel()
+		select {
+		case <-hubDone:
+		case <-time.After(15 * time.Second):
+		}
+		time.Sleep(500 * time.Millisecond)
+		exe, err := os.Executable()
+		if err != nil {
+			return err
+		}
+		log.Printf("restarting into the updated binary")
+		return syscall.Exec(exe, os.Args, os.Environ())
 	}
+}
+
+// ---- self update ----
+
+// cmdUpdate: vpnhub update [check|now|tonight|cancel] (default: check).
+func cmdUpdate(args []string) error {
+	dir, pos, _, err := dirFlag("update", args)
+	if err != nil {
+		return err
+	}
+	what := "check"
+	if len(pos) > 0 {
+		what = pos[0]
+	}
+	var st update.Status
+	switch what {
+	case "check", "status":
+		err = call(dir, "POST", "/api/update/check", map[string]any{}, &st)
+	case "now", "tonight", "cancel":
+		err = call(dir, "POST", "/api/update/apply", map[string]string{"when": what}, &st)
+	default:
+		return fmt.Errorf("usage: vpnhub update [check|now|tonight|cancel]")
+	}
+	if err != nil {
+		return err
+	}
+	fmt.Printf("current: %s\n", st.Current)
+	switch {
+	case st.Kind == update.None:
+		fmt.Println("up to date")
+	default:
+		fmt.Printf("latest:  %s (%s)\n", st.Latest, st.Kind)
+	}
+	if st.ScheduledAt != nil {
+		fmt.Printf("scheduled: %s\n", st.ScheduledAt.Local().Format("2006-01-02 15:04"))
+	}
+	if st.State == "restarting" {
+		fmt.Println("installed, restarting")
+	}
+	if !st.CanApply {
+		fmt.Println("note:", st.Reason)
+	}
+	return nil
 }
 
 // ---- raw API (LuCI) ----

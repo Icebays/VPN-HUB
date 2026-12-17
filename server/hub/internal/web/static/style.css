@@ -266,6 +266,15 @@ details.more .links { margin-top: 14px; }
 }
 .save-bar span { color: var(--muted); font-size: 14px; }
 .settings.pw { margin-top: 10px; }
+.update-box { display: grid; gap: 10px; padding: 16px 18px; border: 1px solid var(--line); border-radius: var(--r-panel); background: var(--deck); }
+.update-head { display: grid; gap: 2px; }
+.update-head b { font-weight: 600; font-size: 17px; }
+.update-head span, .update-box .muted { color: var(--muted); font-size: 14px; margin: 0; }
+.update-box .notes { margin: 0; max-height: 180px; overflow: auto; padding: 10px 12px; border-radius: var(--r-ctl); background: var(--night); color: var(--text); font: 13.5px/1.55 var(--font); white-space: pre-wrap; }
+.update-box .note { margin: 0; color: var(--muted); font-size: 14px; }
+.update-box .note.bad { color: var(--signal); }
+.update-link { color: var(--beacon); font-size: 14px; }
+.update-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 
 /* ---------- toast ---------- */
 .toast {

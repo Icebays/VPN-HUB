@@ -44,6 +44,7 @@ func DefaultSettings() *Settings {
 			WireGuard: WireGuardSettings{Enabled: true, Port: 10820, Subnet: "10.66.0.0/24", MTU: 1280, DNS: "1.1.1.1"},
 			OpenVPN:   OpenVPNSettings{Enabled: true, Port: 10194, Network: "udp", Subnet: "10.67.0.0/24", DNS: "1.1.1.1"},
 		},
+		Update: UpdateSettings{AutoHotfix: true, AutoMajor: true, Window: "03:00-05:00", Repo: "icebays/vpn-hub"},
 		Client: ClientSettings{
 			RemoteDNS:           "https://1.1.1.1/dns-query",
 			LocalDNS:            "223.5.5.5",

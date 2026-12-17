@@ -283,11 +283,17 @@ function alertItems(s) {
     else out.push(["info", `${label(a.proto)} 有端口被封`, `${who}回報（${when}），已換上新端口，舊端口列入黑名單。`]);
   }
   if (!out.length) out.push(["ok", "一切正常", "過去 24 小時沒有封鎖回報。"]);
+  const u = s.update;
+  if (u && u.kind && u.kind !== "none") {
+    const when = u.scheduled_at ? `，將於 ${fmtTime(u.scheduled_at)} 自動安裝` : "";
+    out.push(["info", `有新版本 ${u.latest}`, (u.kind === "hotfix" ? "修正版" : "功能更新") + when + "。到「設定 → 軟件更新」查看。"]);
+  }
   return out;
 }
 
 async function loadDashboard() {
-  const s = await api("GET", "status");
+  const [s, u] = await Promise.all([api("GET", "status"), api("GET", "update").catch(() => null)]);
+  s.update = u;
   $("#site-name").textContent = s.name;
   document.title = s.name + " · 管理面板";
   const sb = s.sing_box || {};
@@ -501,6 +507,63 @@ async function showUser(id) {
   });
 }
 
+// ---------- updates ----------
+function renderUpdate(u) {
+  const box = $("#update-box");
+  if (!box) return;
+  if (!u) { box.innerHTML = `<p class="muted">無法讀取更新狀態。</p>`; return; }
+  const btn = (when, text, cls = "") => `<button class="btn sm ${cls}" type="button" data-update="${when}">${esc(text)}</button>`;
+  const checked = u.checked_at && !String(u.checked_at).startsWith("0001") ? `上次檢查：${fmtAgo(u.checked_at)}` : "尚未檢查";
+  let head, body = "", actions = btn("check", "檢查更新");
+  if (u.state === "installing") head = `正在下載並安裝 ${esc(u.latest)}…`;
+  else if (u.state === "restarting") head = `已安裝 ${esc(u.latest)}，正在重新啟動…`;
+  else if (!u.kind || u.kind === "none") head = u.latest ? "已是最新版本" : "按「檢查更新」查看 GitHub 上的新版本";
+  else {
+    head = `${esc(u.latest)} ${u.kind === "hotfix" ? "修正版" : "功能更新"}可用`;
+    if (u.notes) body = `<pre class="notes">${esc(u.notes.slice(0, 1200))}</pre>`;
+    if (u.url) body += `<a class="update-link" href="${esc(u.url)}" target="_blank" rel="noopener">在 GitHub 查看發佈說明</a>`;
+    if (u.can_apply) {
+      if (u.scheduled_at) {
+        head += `，將於 ${esc(fmtTime(u.scheduled_at))} 安裝`;
+        actions = btn("now", "立即更新", "primary") + btn("cancel", "取消排程") + actions;
+      } else if (u.kind === "major") {
+        actions = btn("tonight", `在維護時段更新（${esc((u.window || "").split("-")[0])}）`, "primary") + btn("now", "立即更新") + actions;
+      } else {
+        actions = btn("now", "立即更新", "primary") + actions;
+      }
+    }
+  }
+  const reason = u.can_apply ? "" : `<p class="note">${esc(u.reason)}</p>`;
+  const err = u.error ? `<p class="note bad">${esc(u.error)}</p>` : "";
+  box.innerHTML = `<div class="update-head"><b>${head}</b><span>目前版本 ${esc(u.current)}，${checked}</span></div>${body}${reason}${err}<div class="update-actions">${actions}</div>`;
+  $$("[data-update]", box).forEach((b) => b.addEventListener("click", () => updateAction(b.dataset.update, b)));
+  if (u.state === "restarting") waitForRestart(u.current);
+}
+async function updateAction(when, b) {
+  if (when === "now" && !confirm("現在更新？服務會中斷幾秒，已連接的用戶會自動重連。")) return;
+  b.disabled = true;
+  try {
+    const u = when === "check" ? await api("POST", "update/check") : await api("POST", "update/apply", { when });
+    renderUpdate(u);
+    if (when === "tonight") toast("已排程，將在維護時段安裝");
+    if (when === "cancel") toast("已取消排程");
+  } catch (e) { toast(e.message, true); b.disabled = false; }
+}
+let waitingRestart = false;
+async function waitForRestart(oldVersion) {
+  if (waitingRestart) return;
+  waitingRestart = true;
+  for (let i = 0; i < 60; i++) {
+    await new Promise((r) => setTimeout(r, 2000));
+    try {
+      const u = await api("GET", "update");
+      if (u.current !== oldVersion) { toast(`已更新到 ${u.current}`); setTimeout(() => location.reload(), 800); return; }
+    } catch { /* still restarting */ }
+  }
+  waitingRestart = false;
+  toast("更新後沒有回應，請檢查伺服器日誌", true);
+}
+
 // ---------- reports ----------
 async function loadReports() {
   const rs = await api("GET", "reports");
@@ -527,13 +590,21 @@ function group(title, desc, body, cls = "") {
 }
 async function loadSettings() {
   settings = await api("GET", "settings");
+  api("GET", "update").then(renderUpdate).catch(() => renderUpdate(null));
   const s = settings, p = s.protocols, r = s.rotation, c = s.client;
   const sw = (name, v, text) => `<label class="switch"><input type="checkbox" name="${name}" ${v ? "checked" : ""}>${esc(text)}</label>`;
   const inp = (name, v, text, type = "text", hint = "") => `<label class="field">${esc(text)}<input name="${name}" type="${type}" value="${esc(v)}">${hint ? `<small>${esc(hint)}</small>` : ""}</label>`;
   const sel = (name, v, text, opts) => `<label class="field">${esc(text)}<select name="${name}">${opts.map((m) => `<option ${m === v ? "selected" : ""}>${m}</option>`).join("")}</select></label>`;
   const proto = (on, name, fields) => `<div class="proto-set">${sw(on, eval0(on), name)}${fields}</div>`;
   const eval0 = (k) => ({ vl_on: p.vless_reality.enabled, hy_on: p.hysteria2.enabled, ss_on: p.shadowsocks.enabled, vm_on: p.vmess_ws.enabled, wg_on: p.wireguard.enabled, ov_on: p.openvpn.enabled }[k]);
+  const up = s.update || {};
   $("#settings-form").innerHTML =
+    group("軟件更新", "修正版（例如 1.2.3 → 1.2.4）一發佈就安裝；功能更新在晚上的維護時段安裝。更新時服務會中斷幾秒。",
+      `<div id="update-box" class="update-box" aria-live="polite"><p class="muted">正在讀取更新狀態…</p></div>
+      <div class="grid-3" style="display:grid;gap:16px">
+        ${sw("up_hotfix", up.auto_hotfix, "自動安裝修正版")}
+        ${sw("up_major", up.auto_major, "在維護時段自動安裝功能更新")}
+        ${inp("up_window", up.window || "03:00-05:00", "維護時段（伺服器時間）", "text", "例如 03:00-05:00")}</div>`) +
     group("伺服器", "客戶端連接時使用的名稱和地址。更換 IP 後在這裏修改，訂閱會自動更新。",
       inp("name", s.name, "名稱（顯示在客戶端）") + inp("public_host", s.public_host, "公開 IP 或域名"), "grid-2") +
     group("端口輪換", "定時為每個協議換上新的隨機端口；舊端口在寬限期內繼續可用，客戶端有時間更新。",
@@ -602,6 +673,7 @@ $("#settings-form").addEventListener("submit", async (e) => {
   Object.assign(s.client, { bypass_cn: on("cl_bypass"), remote_dns: g("cl_remote"), local_dns: g("cl_local"), update_interval_hours: num(g("cl_update")) });
   Object.assign(s.panel, { listen: g("pn_listen"), path: g("pn_path"), tls: g("pn_tls"), domain: g("pn_domain"), public_url: g("pn_public").trim(), trusted_proxies: g("pn_proxies").trim() });
   Object.assign(s.firewall, { backend: g("fw_backend"), hide_internal_ports: on("fw_hide") });
+  s.update = Object.assign(s.update || {}, { auto_hotfix: on("up_hotfix"), auto_major: on("up_major"), window: g("up_window").trim() });
   const btn = $(".save-bar button", e.target);
   btn.disabled = true;
   try {

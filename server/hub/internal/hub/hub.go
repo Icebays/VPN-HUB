@@ -135,14 +135,20 @@ func (h *Hub) Run(ctx context.Context) error {
 	}
 	var set core.Settings
 	h.Store.Read(func(s *core.Settings, _ *core.State) { set = *s })
+	// Run returns only after sing-box has stopped, so a restart (self
+	// update) never races the old sing-box for its ports.
+	runnerDone := make(chan struct{})
 	if set.SingBox.Manage {
-		go h.Runner.Run(ctx)
+		go func() { h.Runner.Run(ctx); close(runnerDone) }()
+	} else {
+		close(runnerDone)
 	}
 	t := time.NewTicker(30 * time.Second)
 	defer t.Stop()
 	for {
 		select {
 		case <-ctx.Done():
+			<-runnerDone
 			return nil
 		case <-t.C:
 		case <-h.wake:

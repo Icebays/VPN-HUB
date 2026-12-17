@@ -24,6 +24,7 @@ import (
 
 	"github.com/icebays/vpn-hub/server/hub/internal/core"
 	"github.com/icebays/vpn-hub/server/hub/internal/hub"
+	"github.com/icebays/vpn-hub/server/hub/internal/update"
 )
 
 //go:embed static
@@ -33,6 +34,7 @@ var staticFS embed.FS
 type Server struct {
 	Hub     *hub.Hub
 	Version string
+	Updater *update.Updater
 
 	limMu sync.Mutex
 	fails map[string]*failure
@@ -100,6 +102,9 @@ func (s *Server) registerAPI(api *http.ServeMux, wrap func(http.HandlerFunc) htt
 	api.HandleFunc("POST /api/password", wrap(s.handlePassword))
 	api.HandleFunc("POST /api/admin-password", wrap(s.handleAdminPasswordReset))
 	api.HandleFunc("GET /api/reports", wrap(s.handleReports))
+	api.HandleFunc("GET /api/update", wrap(s.handleUpdateGet))
+	api.HandleFunc("POST /api/update/check", wrap(s.handleUpdateCheck))
+	api.HandleFunc("POST /api/update/apply", wrap(s.handleUpdateApply))
 }
 
 // ControlSocketPath is where the local CLI reaches a running server.

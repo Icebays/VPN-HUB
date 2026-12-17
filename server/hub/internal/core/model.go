@@ -80,6 +80,19 @@ type Settings struct {
 	Rotation  RotationSettings `json:"rotation"`
 	Protocols ProtocolSettings `json:"protocols"`
 	Client    ClientSettings   `json:"client"`
+	Update    UpdateSettings   `json:"update"`
+}
+
+// UpdateSettings controls updates from GitHub releases. A hotfix (same
+// major.minor, higher patch) is installed as soon as it is found; larger
+// updates wait for the night window.
+type UpdateSettings struct {
+	AutoHotfix bool `json:"auto_hotfix"`
+	AutoMajor  bool `json:"auto_major"`
+	// Window is the server-local time range for larger updates, "03:00-05:00".
+	Window string `json:"window"`
+	// Repo is the GitHub repository releases come from, "owner/name".
+	Repo string `json:"repo"`
 }
 
 type PanelSettings struct {

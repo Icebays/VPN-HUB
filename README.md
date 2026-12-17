@@ -114,7 +114,10 @@ vpnhub user add alice --days 30   # 新增用戶（30 天到期）
 vpnhub user list | show alice | reset alice | disable alice | enable alice | del alice
 vpnhub rotate                     # 立即輪換所有協議端口（vpnhub rotate hysteria2 只換一個）
 vpnhub passwd <新密碼>             # 重設管理員密碼
+vpnhub update                     # 檢查 GitHub 新版本（update now 立即安裝，update tonight 在維護時段安裝）
 ```
+
+- **軟件更新**：面板「設定 → 軟件更新」可檢查及安裝 GitHub 上的新版本。修正版（1.2.3 → 1.2.4）預設發佈後自動安裝；功能更新（1.2 → 1.3）預設在凌晨 03:00–05:00 安裝。每次更新都會核對 SHA256SUMS，舊版本保留為 `vpnhub.old`。Docker 版請用 `docker compose pull && docker compose up -d`。
 
 `vpnhub user show alice` 會列出：App 匯入鏈接（`vpnhub://import?...`）、訂閱鏈接、各協議分享鏈接。
 
