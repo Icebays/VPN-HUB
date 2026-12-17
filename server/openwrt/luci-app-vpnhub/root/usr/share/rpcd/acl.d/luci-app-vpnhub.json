@@ -1,0 +1,11 @@
+{
+	"luci-app-vpnhub": {
+		"description": "Grant access to the VPN-HUB server",
+		"read": {
+			"file": { "/usr/bin/vpnhub": [ "exec" ] }
+		},
+		"write": {
+			"file": { "/usr/bin/vpnhub": [ "exec" ] }
+		}
+	}
+}

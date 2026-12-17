@@ -1,0 +1,156 @@
+'use strict';
+'require view';
+'require fs';
+'require ui';
+'require poll';
+
+// VPN-HUB router client: connection, node health and recent events.
+
+var BIN = '/usr/bin/vpnhub-client';
+var PROTO = {
+	'vless-reality': 'VLESS-Reality', 'hysteria2': 'Hysteria2', 'shadowsocks': 'Shadowsocks',
+	'vmess-ws': 'VMess-WS', 'wireguard': 'WireGuard', 'openvpn': 'OpenVPN'
+};
+var COND = {
+	normal: [ 'vh-ok', '正常', '' ],
+	udpRestricted: [ 'vh-warn', 'UDP 受限', '上游網絡限制 UDP，已改用 TCP 協議（VLESS、Shadowsocks、VMess）。' ],
+	serverUnreachable: [ 'vh-bad', '伺服器無法連接', '路由器可以上網，但所有節點都失敗：伺服器 IP 可能被封鎖。恢復連接後會自動通知管理員。' ],
+	offline: [ 'vh-bad', '路由器沒有網絡', '請檢查 WAN 連接。偵測暫停，不會誤報。' ],
+	unknown: [ 'vh-off', '未偵測', '' ]
+};
+var MODE = { smart: '智能選擇', auto: '最低延遲', manual: '手動' };
+
+var CSS = '' +
+	'.vh-badge{display:inline-block;padding:1px 8px;border-radius:999px;font-size:12px;line-height:1.6;margin-right:4px;white-space:nowrap}' +
+	'.vh-ok{background:rgba(95,208,176,.2);color:#1e7c63}.vh-warn{background:rgba(242,181,68,.2);color:#8a5d00}' +
+	'.vh-bad{background:rgba(255,107,94,.15);color:#c0392b}.vh-off{background:rgba(140,156,181,.2);color:#55657d}' +
+	'.vh-best{background:#f2b544;color:#2a1d00}.vh-muted{opacity:.7;font-size:90%}' +
+	'.vh-cur td{font-weight:bold}.vh-ev{list-style:none;margin:0;padding:0}.vh-ev li{padding:4px 0;border-bottom:1px solid rgba(140,156,181,.2)}' +
+	'.vh-ev time{display:inline-block;width:110px;opacity:.7}.vh-ev .warn{color:#b9770e}';
+
+function run(args) {
+	return fs.exec(BIN, args).then(function(r) {
+		if (r.code !== 0) throw new Error((r.stdout || r.stderr || '').trim() || ('exit ' + r.code));
+		return r.stdout;
+	});
+}
+function fail(e) { ui.addNotification(null, E('p', e.message), 'danger'); }
+function ago(ts) {
+	if (!ts) return '尚未偵測';
+	var m = Math.round(Date.now() / 60000 - ts / 60);
+	return m < 1 ? '剛剛' : m + ' 分鐘前';
+}
+
+return view.extend({
+	load: function() { return fs.exec_direct(BIN, [ 'status', '--json' ], 'json'); },
+
+	refresh: function() {
+		return this.load().then(function(s) {
+			var n = document.getElementById('vh-root');
+			if (n) n.replaceWith(this.body(s));
+		}.bind(this));
+	},
+
+	action: function(args, msg) {
+		return run(args).then(function() {
+			if (msg) ui.addTimeLimitedNotification(null, E('p', msg), 3000, 'info');
+			return this.refresh();
+		}.bind(this)).catch(fail);
+	},
+
+	importLink: function() {
+		var link = document.getElementById('vh-link').value.trim();
+		if (!link) return fail(new Error('請貼上 vpnhub:// 鏈接或訂閱網址'));
+		return this.action([ 'import', link ], '已匯入，正在連接').then(function() {
+			return this.action([ 'check' ]);
+		}.bind(this));
+	},
+
+	importBox: function(first) {
+		return E('div', { 'class': 'cbi-section' }, [
+			E('h3', {}, first ? '匯入訂閱' : '更換訂閱'),
+			E('p', { 'class': 'cbi-section-descr' }, '貼上管理員給你的 vpnhub:// 鏈接（在管理面板「用戶 → 鏈接與二維碼」），或 https://…/s/… 訂閱網址。'),
+			E('div', { 'class': 'vh-link', 'style': 'display:flex;gap:6px' }, [
+				E('input', { 'id': 'vh-link', 'class': 'cbi-input-text', 'style': 'flex:1', 'placeholder': 'vpnhub://import?…' }),
+				E('button', { 'class': 'btn cbi-button cbi-button-apply', 'click': ui.createHandlerFn(this, 'importLink') }, '匯入')
+			])
+		]);
+	},
+
+	body: function(s) {
+		if (!s.configured) return E('div', { 'id': 'vh-root' }, [ this.importBox(true) ]);
+		var st = s.state || {};
+		var cond = COND[s.running ? st.condition || 'unknown' : 'unknown'] || COND.unknown;
+		var nodes = st.nodes || [];
+		var cur = s.current;
+
+		var info = E('table', { 'class': 'table' }, [
+			[ '狀態', E('span', { 'class': 'vh-badge ' + (s.running ? 'vh-ok' : s.enabled ? 'vh-bad' : 'vh-off') }, s.running ? '已連接' : s.enabled ? '未運行' : '已停用') ],
+			[ '伺服器', s.hub ],
+			[ '網絡狀況', [ E('span', { 'class': 'vh-badge ' + cond[0] }, cond[1]), cond[2] ? E('div', { 'class': 'vh-muted', 'style': 'margin-top:4px' }, cond[2]) : '' ] ],
+			[ '目前線路', cur ? cur + ' · ' + (MODE[s.selection] || s.selection) : '—' ],
+			[ '上次偵測', ago(st.checked) ]
+		].map(function(r) {
+			return E('tr', { 'class': 'tr' }, [ E('td', { 'class': 'td left', 'width': '33%' }, r[0]), E('td', { 'class': 'td left' }, r[1]) ]);
+		}));
+
+		var rows = [ E('tr', { 'class': 'tr table-titles' }, [
+			E('th', { 'class': 'th' }, '協議'), E('th', { 'class': 'th' }, '端口'), E('th', { 'class': 'th' }, '延遲'),
+			E('th', { 'class': 'th' }, '成功率'), E('th', { 'class': 'th' }, ''), E('th', { 'class': 'th cbi-section-actions' }, '')
+		]) ];
+		nodes.forEach(function(n) {
+			var inUse = n.tag == cur;
+			var tags = [];
+			if (inUse) tags.push(E('span', { 'class': 'vh-badge vh-ok' }, '使用中'));
+			if (s.selection == 'smart' && n.tag == st.best) tags.push(E('span', { 'class': 'vh-badge vh-best' }, '最佳'));
+			if (n.suspect) tags.push(E('span', { 'class': 'vh-badge vh-bad' }, '疑似被封'));
+			if (st.condition == 'udpRestricted' && n.network == 'udp') tags.push(E('span', { 'class': 'vh-badge vh-warn' }, 'UDP 受限'));
+			rows.push(E('tr', { 'class': 'tr' + (inUse ? ' vh-cur' : '') }, [
+				E('td', { 'class': 'td' }, PROTO[n.proto] || n.proto),
+				E('td', { 'class': 'td' }, n.network.toUpperCase() + ' ' + n.port),
+				E('td', { 'class': 'td' }, n.delay < 0 ? E('span', { 'style': 'color:#c0392b' }, '逾時') : n.delay + ' ms'),
+				E('td', { 'class': 'td' }, Math.round(n.rate * 100) + '%'),
+				E('td', { 'class': 'td' }, tags),
+				E('td', { 'class': 'td cbi-section-actions' }, inUse || !s.running ? '' :
+					E('button', { 'class': 'btn cbi-button', 'click': ui.createHandlerFn(this, 'action', [ 'select', n.tag ], '已切換到 ' + n.tag + '（手動模式）') }, '使用'))
+			]));
+		}, this);
+		if (!nodes.length) rows.push(E('tr', { 'class': 'tr placeholder' }, E('td', { 'class': 'td', 'colspan': 6 }, E('em', {}, '尚未偵測，按「立即偵測」。'))));
+
+		var events = (s.events || []).slice(0, 12).map(function(e) {
+			var d = new Date(e.time * 1000);
+			return E('li', { 'class': e.level == 'warn' ? 'warn' : '' }, [ E('time', {}, d.toLocaleString([], { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' })), e.text ]);
+		});
+
+		return E('div', { 'id': 'vh-root' }, [
+			E('div', { 'class': 'cbi-section' }, [ info,
+				E('div', { 'class': 'right', 'style': 'margin-top:8px' }, [
+					s.selection != 'smart' ? E('button', { 'class': 'btn cbi-button', 'click': ui.createHandlerFn(this, 'action', [ 'select', 'smart' ], '已改為智能選擇') }, '改回智能選擇') : '', ' ',
+					E('button', { 'class': 'btn cbi-button', 'click': ui.createHandlerFn(this, 'action', [ 'update', 'force' ], '已更新訂閱') }, '更新訂閱'), ' ',
+					E('button', { 'class': 'btn cbi-button cbi-button-action', 'click': ui.createHandlerFn(this, 'action', [ 'check' ], '偵測完成') }, '立即偵測')
+				])
+			]),
+			E('div', { 'class': 'cbi-section' }, [
+				E('h3', {}, '線路'),
+				E('p', { 'class': 'cbi-section-descr' }, '每 3 分鐘測試所有節點三次。智能選擇按成功率、延遲、穩定度和防識別能力挑選；端口或協議連續兩次失敗時會通知伺服器更換端口。'),
+				E('table', { 'class': 'table' }, rows)
+			]),
+			events.length ? E('div', { 'class': 'cbi-section' }, [ E('h3', {}, '最近動態'), E('ul', { 'class': 'vh-ev' }, events) ]) : '',
+			this.importBox(false)
+		]);
+	},
+
+	render: function(s) {
+		poll.add(this.refresh.bind(this), 10);
+		return E([], [
+			E('style', {}, CSS),
+			E('h2', {}, 'VPN-HUB 客戶端'),
+			E('div', { 'class': 'cbi-map-descr' }, '整個區域網絡經 VPN-HUB 伺服器上網，自動避開被封的端口和協議。'),
+			this.body(s)
+		]);
+	},
+
+	handleSaveApply: null,
+	handleSave: null,
+	handleReset: null
+});

@@ -35,6 +35,8 @@ while [ $# -gt 0 ]; do
       /etc/init.d/vpnhub stop 2>/dev/null || true
       /etc/init.d/vpnhub disable 2>/dev/null || true
       rm -f /etc/init.d/vpnhub "$BIN_DIR/vpnhub"
+      rm -rf /www/luci-static/resources/view/vpnhub /usr/share/luci/menu.d/luci-app-vpnhub.json /usr/share/rpcd/acl.d/luci-app-vpnhub.json /tmp/luci-indexcache*
+      /etc/init.d/rpcd reload 2>/dev/null || true
       nft delete table inet vpnhub 2>/dev/null || true
       while uci -q delete firewall.vpnhub_ports; do :; done
       while uci -q delete firewall.vpnhub_range; do :; done
@@ -170,6 +172,21 @@ chmod +x /etc/init.d/vpnhub
 /etc/init.d/vpnhub restart
 sleep 3
 
+# LuCI app: 服務 → VPN-HUB
+if [ -d /www/luci-static/resources ]; then
+  echo "==> luci-app-vpnhub"
+  RAW="https://raw.githubusercontent.com/$REPO/main/server/openwrt"
+  SELF_DIR=$(cd "$(dirname "$0")" 2>/dev/null && pwd || true)
+  for f in usr/share/luci/menu.d/luci-app-vpnhub.json usr/share/rpcd/acl.d/luci-app-vpnhub.json \
+           www/luci-static/resources/view/vpnhub/overview.js www/luci-static/resources/view/vpnhub/users.js; do
+    mkdir -p "/$(dirname "$f")"
+    if [ -f "$SELF_DIR/luci-app-vpnhub/root/$f" ]; then cp "$SELF_DIR/luci-app-vpnhub/root/$f" "/$f"
+    else curl -fsSL -o "/$f" "$RAW/luci-app-vpnhub/root/$f" || echo "  (could not fetch $f)"; fi
+  done
+  rm -f /tmp/luci-indexcache* /tmp/luci-modulecache/* 2>/dev/null || true
+  /etc/init.d/rpcd reload 2>/dev/null || true
+fi
+
 if [ -n "$FIRST_USER" ]; then
   "$BIN_DIR/vpnhub" user add "$FIRST_USER" --dir "$DATA_DIR" || true
 fi
@@ -177,4 +194,4 @@ fi
 echo
 echo "VPN-HUB is running on OpenWrt."
 grep -E "Admin panel|Username|Password" "$DATA_DIR/INITIAL-CREDENTIALS.txt" || true
-echo "Manage users: vpnhub user add <name> --dir $DATA_DIR"
+echo "Manage users: LuCI → Services → VPN-HUB, the web panel, or: vpnhub user add <name> --dir $DATA_DIR"

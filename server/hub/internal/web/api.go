@@ -36,6 +36,7 @@ func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {
 		Name          string                `json:"name"`
 		PublicHost    string                `json:"public_host"`
 		BaseURL       string                `json:"base_url"`
+		PanelURL      string                `json:"panel_url"`
 		Firewall      string                `json:"firewall"`
 		FirewallError string                `json:"firewall_error,omitempty"`
 		DirectMode    bool                  `json:"direct_mode"`
@@ -51,6 +52,7 @@ func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {
 	now := time.Now()
 	s.Hub.Store.Read(func(set *core.Settings, st *core.State) {
 		out.Name, out.PublicHost, out.BaseURL = set.Name, set.PublicHost, BaseURL(*set)
+		out.PanelURL = out.BaseURL + strings.TrimRight(set.Panel.Path, "/") + "/"
 		out.DirectMode = set.DirectMode()
 		out.Rotation, out.NextRotation = set.Rotation, st.NextRotation
 		out.Users, out.ActiveUsers = len(st.Users), len(core.ActiveUsers(st, now))

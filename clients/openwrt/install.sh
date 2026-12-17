@@ -19,9 +19,11 @@ while [ $# -gt 0 ]; do
       /etc/init.d/vpnhub-client stop 2>/dev/null || true
       /etc/init.d/vpnhub-client disable 2>/dev/null || true
       rm -f /etc/init.d/vpnhub-client /usr/bin/vpnhub-client
+      rm -rf /www/luci-static/resources/view/vpnhub-client /usr/share/luci/menu.d/luci-app-vpnhub-client.json /usr/share/rpcd/acl.d/luci-app-vpnhub-client.json /tmp/luci-indexcache*
+      /etc/init.d/rpcd reload 2>/dev/null || true
       sed -i '/vpnhub-client/d' /etc/crontabs/root 2>/dev/null || true
       /etc/init.d/cron restart 2>/dev/null || true
-      echo "removed (config kept in /etc/vpnhub-client)"; exit 0 ;;
+      echo "removed (settings kept in /etc/config/vpnhub_client and /etc/vpnhub-client)"; exit 0 ;;
     *) LINK=$1; shift ;;
   esac
 done
@@ -66,6 +68,7 @@ USE_PROCD=1
 
 start_service() {
 	[ -f /etc/vpnhub-client/sing-box.json ] || return 0
+	[ "$(uci -q get vpnhub_client.main.enabled)" = 0 ] && return 0
 	procd_open_instance
 	procd_set_param command /usr/bin/sing-box run -c /etc/vpnhub-client/sing-box.json -D /etc/vpnhub-client
 	procd_set_param respawn 3600 5 0
@@ -74,22 +77,49 @@ start_service() {
 	procd_set_param stderr 1
 	procd_close_instance
 }
+
+service_triggers() {
+	# LuCI "Save & Apply" on /etc/config/vpnhub_client.
+	procd_add_reload_trigger vpnhub_client
+}
+
+reload_service() {
+	# Regenerates the profile (bypass_cn) and restarts or stops sing-box
+	# (enabled), then re-probes the nodes with the new preference.
+	/usr/bin/vpnhub-client update
+	( /usr/bin/vpnhub-client check >/dev/null 2>&1 & )
+}
 INIT
 chmod +x /etc/init.d/vpnhub-client
 /etc/init.d/vpnhub-client enable
 
-# Refresh the profile every 30 min, health-check every 5 min.
+# LuCI app: 服務 → VPN-HUB 客戶端
+if [ -d /www/luci-static/resources ]; then
+  echo "==> luci-app-vpnhub-client"
+  LUCI_FILES="usr/share/luci/menu.d/luci-app-vpnhub-client.json
+usr/share/rpcd/acl.d/luci-app-vpnhub-client.json
+www/luci-static/resources/view/vpnhub-client/overview.js
+www/luci-static/resources/view/vpnhub-client/settings.js"
+  for f in $LUCI_FILES; do
+    mkdir -p "/$(dirname "$f")"
+    if [ -f "$SELF_DIR/luci-app-vpnhub-client/root/$f" ]; then cp "$SELF_DIR/luci-app-vpnhub-client/root/$f" "/$f"
+    else curl -fsSL -o "/$f" "$RAW/luci-app-vpnhub-client/root/$f"; fi
+  done
+  rm -f /tmp/luci-indexcache* /tmp/luci-modulecache/* 2>/dev/null || true
+  /etc/init.d/rpcd reload 2>/dev/null || true
+fi
+
+# Refresh the profile every 30 min; probe the nodes every 3 min.
 touch /etc/crontabs/root
 sed -i '/vpnhub-client/d' /etc/crontabs/root
 echo "*/30 * * * * /usr/bin/vpnhub-client update >/dev/null 2>&1" >> /etc/crontabs/root
-echo "*/5 * * * * /usr/bin/vpnhub-client check >/dev/null 2>&1" >> /etc/crontabs/root
+echo "*/3 * * * * /usr/bin/vpnhub-client check >/dev/null 2>&1" >> /etc/crontabs/root
 /etc/init.d/cron enable 2>/dev/null || true
 /etc/init.d/cron restart 2>/dev/null || true
 
 if [ -n "$LINK" ]; then
-  [ $BYPASS = 0 ] && echo "BYPASS_CN=0" > /etc/vpnhub-client/config
-  BYPASS_CN=$BYPASS /usr/bin/vpnhub-client import "$LINK"
+  BYPASS_CN_OVERRIDE=$BYPASS /usr/bin/vpnhub-client import "$LINK"
 else
   echo "Now run: vpnhub-client import '<your vpnhub:// link or subscription URL>'"
 fi
-echo "Done. Status: vpnhub-client status"
+echo "Done. Status: vpnhub-client status, or LuCI → Services → VPN-HUB 客戶端"

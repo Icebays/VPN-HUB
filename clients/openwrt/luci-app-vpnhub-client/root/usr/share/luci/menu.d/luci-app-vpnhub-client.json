@@ -1,0 +1,18 @@
+{
+	"admin/services/vpnhub-client": {
+		"title": "VPN-HUB 客戶端",
+		"order": 60,
+		"action": { "type": "firstchild" },
+		"depends": { "acl": [ "luci-app-vpnhub-client" ] }
+	},
+	"admin/services/vpnhub-client/overview": {
+		"title": "狀態",
+		"order": 1,
+		"action": { "type": "view", "path": "vpnhub-client/overview" }
+	},
+	"admin/services/vpnhub-client/settings": {
+		"title": "設定",
+		"order": 2,
+		"action": { "type": "view", "path": "vpnhub-client/settings" }
+	}
+}

@@ -1,26 +1,75 @@
 #!/bin/sh
-# VPN-HUB OpenWrt client: keeps a sing-box TUN profile in sync with the
-# hub subscription, fails over between nodes and reports blocked ports so
-# the hub rotates them.
+# VPN-HUB OpenWrt client: keeps a sing-box TUN profile in sync with the hub
+# subscription, picks the best node for the current network, and reports
+# blocked ports / protocols so the hub rotates them.
 #
-#   vpnhub-client update   fetch the subscription, restart sing-box if changed
-#   vpnhub-client check    probe every node, report blocked ports, refresh if all fail
-#   vpnhub-client status   show nodes and their latency
 #   vpnhub-client import '<vpnhub://import?... link | https://.../s/TOKEN>'
+#   vpnhub-client update [force]   fetch the subscription, restart sing-box if changed
+#   vpnhub-client check            probe every node, select the best, report blocks
+#   vpnhub-client select <node|smart|auto>
+#   vpnhub-client status [--json]
+#   vpnhub-client log              recent events
+#
+# Settings live in UCI (/etc/config/vpnhub_client, section "main"):
+#   sub_url pin bypass_cn selection(smart|auto|manual)
+#   preference(balanced|speed|stealth) auto_report enabled
 
 CONF_DIR=/etc/vpnhub-client
-CONF=$CONF_DIR/config
 PROFILE=$CONF_DIR/sing-box.json
-API=http://127.0.0.1:9090
-TEST_URL=https://www.gstatic.com/generate_204
+RUN=/tmp/vpnhub-client
+STATE=$RUN/state.json
+EVENTS=$CONF_DIR/events
+API=${VPNHUB_API:-http://127.0.0.1:9090}
+# Tested through each node by sing-box: must be https (sing-box replaces
+# http:// test URLs with its default).
+PROBE_URL=${VPNHUB_PROBE_URL:-https://www.gstatic.com/generate_204}
+# Mainland sites, fetched directly: is the router online at all?
+LOCAL_PROBES=${VPNHUB_LOCAL_PROBES:-"http://connect.rom.miui.com/generate_204 http://www.qualcomm.cn/generate_204 http://cp.cloudflare.com/generate_204"}
+SAMPLES=3
 LOG_TAG=vpnhub-client
+TAB=$(printf '\t')
 
-SUB_URL=""
-PIN=""
-BYPASS_CN=1
-[ -f "$CONF" ] && . "$CONF"
+log() { logger -t "$LOG_TAG" "$*" 2>/dev/null; echo "$*"; }
 
-log() { logger -t "$LOG_TAG" "$*"; echo "$*"; }
+# event <info|warn> <text>: kept for LuCI (last 50).
+event() {
+	mkdir -p "$CONF_DIR"
+	printf '%s\t%s\t%s\n' "$(date +%s)" "$1" "$2" >> "$EVENTS"
+	tail -n 50 "$EVENTS" > "$EVENTS.tmp" && mv "$EVENTS.tmp" "$EVENTS"
+	log "$2"
+}
+
+# ---- settings (UCI) ----
+
+cfg() { v=$(uci -q get "vpnhub_client.main.$1") && echo "$v" || echo "$2"; }
+cfg_set() { uci -q set "vpnhub_client.main.$1=$2"; }
+
+ensure_config() {
+	uci -q get vpnhub_client.main >/dev/null && return 0
+	[ -f /etc/config/vpnhub_client ] || touch /etc/config/vpnhub_client
+	uci -q set vpnhub_client.main=vpnhub
+	# Migrate the pre-UCI config file.
+	if [ -f "$CONF_DIR/config" ]; then
+		SUB_URL="" PIN="" BYPASS_CN=1
+		. "$CONF_DIR/config"
+		cfg_set sub_url "$SUB_URL"; cfg_set pin "$PIN"; cfg_set bypass_cn "$BYPASS_CN"
+		rm -f "$CONF_DIR/config"
+	fi
+	uci -q commit vpnhub_client
+}
+
+load_config() {
+	ensure_config
+	SUB_URL=$(cfg sub_url)
+	PIN=$(cfg pin)
+	BYPASS_CN=$(cfg bypass_cn 1)
+	SELECTION=$(cfg selection smart)
+	PREFERENCE=$(cfg preference balanced)
+	AUTO_REPORT=$(cfg auto_report 1)
+	ENABLED=$(cfg enabled 1)
+}
+
+# ---- helpers ----
 
 urldecode() {
 	echo "$1" | awk '
@@ -31,19 +80,53 @@ urldecode() {
 		  print out }'
 }
 query_param() { echo "$1" | sed -n "s/.*[?&]$2=\([^&]*\).*/\1/p"; }
+urlenc() { printf '%s' "$1" | sed 's/%/%25/g; s/ /%20/g; s/#/%23/g; s/?/%3F/g; s/&/%26/g; s/:/%3A/g; s|/|%2F|g'; }
+jstr() { printf '"%s"' "$(printf '%s' "$1" | sed 's/\\/\\\\/g; s/"/\\"/g')"; }
 
 secret() {
-	[ -f "$CONF_DIR/api_secret" ] || head -c 32 /dev/urandom | md5sum | cut -c1-32 > "$CONF_DIR/api_secret"
+	mkdir -p "$CONF_DIR"
+	[ -s "$CONF_DIR/api_secret" ] || head -c 32 /dev/urandom | md5sum | cut -c1-32 > "$CONF_DIR/api_secret"
 	cat "$CONF_DIR/api_secret"
 }
 
+pin_opts() { [ -n "$PIN" ] && echo "-k --pinnedpubkey sha256//$PIN"; }
+
 fetch() { # fetch <url> <out>
-	if [ -n "$PIN" ]; then
-		curl -fsS --max-time 20 -k --pinnedpubkey "sha256//$PIN" -A "vpnhub-openwrt" -o "$2" "$1"
+	# shellcheck disable=SC2046
+	curl -fsS --max-time 20 $(pin_opts) -A "vpnhub-openwrt" -o "$2" "$1"
+}
+
+hub_post() { # hub_post <path> <json>: prints the response
+	# shellcheck disable=SC2046
+	curl -fsS --max-time 15 $(pin_opts) -A "vpnhub-openwrt" -H 'Content-Type: application/json' -d "$2" "$SUB_URL/$1"
+}
+
+api() { # api <method> <path> [json]
+	if [ -n "$3" ]; then
+		curl -s --max-time 10 -X "$1" -H "Authorization: Bearer $(secret)" -H 'Content-Type: application/json' -d "$3" "$API$2"
 	else
-		curl -fsS --max-time 20 -A "vpnhub-openwrt" -o "$2" "$1"
+		curl -s --max-time 10 -X "$1" -H "Authorization: Bearer $(secret)" "$API$2"
 	fi
 }
+
+running() { /etc/init.d/vpnhub-client running 2>/dev/null; }
+current_node() { api GET /proxies/proxy | jsonfilter -e '@.now' 2>/dev/null; }
+
+# delay <tag> -> ms, or "-" when the probe failed
+delay() {
+	d=$(api GET "/proxies/$(urlenc "$1")/delay?timeout=5000&url=$(urlenc "$PROBE_URL")" | jsonfilter -e '@.delay' 2>/dev/null)
+	if [ -n "$d" ] && [ "$d" -gt 0 ] 2>/dev/null; then echo "$d"; else echo "-"; fi
+}
+
+local_ok() {
+	for u in $LOCAL_PROBES; do
+		c=$(curl -s -o /dev/null --max-time 4 -w '%{http_code}' "$u" 2>/dev/null)
+		[ -n "$c" ] && [ "$c" != 000 ] && [ "$c" -lt 500 ] 2>/dev/null && return 0
+	done
+	return 1
+}
+
+# ---- commands ----
 
 cmd_import() {
 	link=$1
@@ -53,103 +136,302 @@ cmd_import() {
 			SUB_URL=$(urldecode "$(query_param "$link" url)")
 			PIN=$(urldecode "$(query_param "$link" pin)")
 			;;
-		http*://*) SUB_URL=$link; PIN="" ;;
-		*) echo "unsupported link"; exit 1 ;;
+		http*://*/s/*) SUB_URL=${link%%\?*}; PIN="" ;;
+		*) echo "unsupported link: expected vpnhub://import?... or https://host/s/TOKEN"; exit 1 ;;
 	esac
-	mkdir -p "$CONF_DIR"
-	cat > "$CONF" <<EOF
-SUB_URL='$SUB_URL'
-PIN='$PIN'
-BYPASS_CN=$BYPASS_CN
-EOF
-	chmod 600 "$CONF"
-	log "subscription set to ${SUB_URL%/s/*}/s/***"
+	[ -n "$SUB_URL" ] || { echo "the link has no subscription URL"; exit 1; }
+	cfg_set sub_url "$SUB_URL"
+	cfg_set pin "$PIN"
+	[ -n "$BYPASS_CN_OVERRIDE" ] && cfg_set bypass_cn "$BYPASS_CN_OVERRIDE"
+	uci -q commit vpnhub_client
+	load_config
+	rm -f "$RUN/findings" "$STATE"
+	event info "已匯入訂閱 ${SUB_URL%/s/*}"
 	cmd_update force
 }
 
 cmd_update() {
 	[ -n "$SUB_URL" ] || { echo "not configured: vpnhub-client import '<link>'"; exit 1; }
+	if [ "$ENABLED" = 0 ]; then running && /etc/init.d/vpnhub-client stop; return 0; fi
+	mkdir -p "$CONF_DIR"
 	tmp=$PROFILE.new
 	url="$SUB_URL?format=singbox&mode=tun&platform=openwrt&bypass=$BYPASS_CN&clash_api=1&secret=$(secret)"
 	if ! fetch "$url" "$tmp"; then
 		# The tunnel itself may be broken: retry with sing-box stopped.
-		if /etc/init.d/vpnhub-client running 2>/dev/null; then
+		if running; then
 			log "subscription fetch failed, retrying without the tunnel"
 			/etc/init.d/vpnhub-client stop
 			sleep 2
-			fetch "$url" "$tmp" || { log "subscription fetch failed"; /etc/init.d/vpnhub-client start; rm -f "$tmp"; return 1; }
+			fetch "$url" "$tmp" || { event warn "無法下載訂閱"; /etc/init.d/vpnhub-client start; rm -f "$tmp"; return 1; }
 		else
-			log "subscription fetch failed"; rm -f "$tmp"; return 1
+			event warn "無法下載訂閱"; rm -f "$tmp"; return 1
 		fi
 	fi
 	if ! sing-box check -c "$tmp" -D "$CONF_DIR" >/dev/null 2>&1; then
-		log "downloaded profile is invalid, keeping the old one"; rm -f "$tmp"; return 1
+		event warn "下載的設定無效，保留舊設定"; rm -f "$tmp"; return 1
 	fi
 	if [ "$1" != force ] && [ -f "$PROFILE" ] && cmp -s "$tmp" "$PROFILE"; then
 		rm -f "$tmp"
-		/etc/init.d/vpnhub-client running 2>/dev/null || /etc/init.d/vpnhub-client start
+		running || /etc/init.d/vpnhub-client start
 		return 0
 	fi
 	mv "$tmp" "$PROFILE"
 	chmod 600 "$PROFILE"
-	log "profile updated, restarting sing-box"
+	event info "伺服器設定已更新，重新啟動 sing-box"
 	/etc/init.d/vpnhub-client restart
 }
 
-# delay <tag> -> prints ms or empty
-delay() {
-	tag=$(printf '%s' "$1" | sed 's/ /%20/g')
-	curl -s --max-time 8 -H "Authorization: Bearer $(secret)" \
-		"$API/proxies/$tag/delay?timeout=6000&url=$TEST_URL" | jsonfilter -e '@.delay' 2>/dev/null
+# Scores probe results like the app (clients/flutter/lib/core/diagnosis.dart).
+# stdin: tag \t proto \t port \t network \t "s1 s2 s3"   ("-" = failed sample)
+# stdout lines: "C <condition>", "B\t<tag>", "F\t<kind>\t<proto>\t<port>\t<network>",
+#               "N\t<tag>\t<median>\t<rate>\t<score>"
+analyse() {
+	awk -F '\t' -v pref="$PREFERENCE" -v cur="$1" -v localok="$2" '
+	BEGIN {
+		split("vless-reality hysteria2 shadowsocks vmess-ws wireguard openvpn", P, " ")
+		if (pref == "speed")        split("0 0 10 20 0 60", W, " ")
+		else if (pref == "stealth") split("0 60 150 200 600 800", W, " ")
+		else                        split("0 10 40 50 90 150", W, " ")
+		for (i = 1; i <= 6; i++) bias[P[i]] = W[i]
+	}
+	NF >= 5 {
+		n++; tag[n] = $1; proto[n] = $2; port[n] = $3; net[n] = $4
+		k = split($5, s, " "); m = 0
+		for (i = 1; i <= k; i++) if (s[i] != "-") ok[++m] = s[i] + 0
+		for (i = 2; i <= m; i++) { v = ok[i]; j = i - 1; while (j >= 1 && ok[j] > v) { ok[j + 1] = ok[j]; j-- } ok[j + 1] = v }
+		succ[n] = m; rate[n] = k ? m / k : 0
+		med[n] = m ? ok[int(m / 2) + 1] : -1
+		jit[n] = m > 1 ? ok[m] - ok[1] : 0
+		if (m) { anyok = 1; if (net[n] != "udp") tcpok = 1 }
+		if (net[n] == "udp") { udpn++; if (m) udpok = 1 }
+		total[proto[n]]++; if (!m) failed[proto[n]]++
+		if (!(proto[n] in first)) first[proto[n]] = n
+	}
+	END {
+		if (n == 0) { print "C unknown"; exit }
+		if (localok != 1) { print "C offline"; exit }
+		if (!anyok) { print "C serverUnreachable"; print "F\tserver\t-\t0\t-"; exit }
+		udpr = tcpok && udpn > 0 && !udpok
+		print "C " (udpr ? "udpRestricted" : "normal")
+		for (pr in total) {
+			if (!failed[pr]) continue
+			if (udpr && net[first[pr]] == "udp") continue  # the local network, not the server
+			if (failed[pr] < total[pr]) {
+				for (i = 1; i <= n; i++) if (proto[i] == pr && !succ[i]) print "F\tport\t" pr "\t" port[i] "\t" net[i]
+			} else print "F\tprotocol\t" pr "\t0\t" net[first[pr]]
+		}
+		best = ""; bests = 0; curs = ""
+		for (i = 1; i <= n; i++) {
+			sc = -1
+			if (succ[i] && rate[i] >= 0.6) {
+				b = (proto[i] in bias) ? bias[proto[i]] : 100
+				sc = med[i] + 0.5 * jit[i] + (1 - rate[i]) * 600 + b
+				if (best == "" || sc < bests) { best = tag[i]; bests = sc }
+				if (tag[i] == cur) curs = sc
+			}
+			printf "N\t%s\t%s\t%.2f\t%.1f\n", tag[i], med[i], rate[i], sc
+		}
+		# Hysteresis: keep the current node unless the best is clearly better.
+		if (best != "" && curs != "" && curs <= bests * 1.2 + 30) best = cur
+		if (best == "") { br = 0; for (i = 1; i <= n; i++) if (succ[i] && rate[i] > br) { best = tag[i]; br = rate[i] } }
+		print "B\t" best
+	}'
 }
 
 cmd_check() {
 	[ -n "$SUB_URL" ] || exit 0
-	/etc/init.d/vpnhub-client running 2>/dev/null || { cmd_update; return; }
-	info=/tmp/vpnhub-info.json
-	fetch "$SUB_URL/info" "$info" 2>/dev/null || { log "cannot reach hub, refreshing"; cmd_update; return; }
-	tags=$(jsonfilter -i "$info" -e '@.nodes[*].tag')
-	protos=$(jsonfilter -i "$info" -e '@.nodes[*].proto')
-	ports=$(jsonfilter -i "$info" -e '@.nodes[*].port')
-	ok=0; failed=""
-	i=1
-	echo "$tags" > /tmp/vpnhub-tags
-	n=$(wc -l < /tmp/vpnhub-tags)
-	while [ $i -le "$n" ]; do
-		t=$(sed -n "${i}p" /tmp/vpnhub-tags)
-		pr=$(echo "$protos" | sed -n "${i}p")
-		po=$(echo "$ports" | sed -n "${i}p")
-		d=$(delay "$t")
-		if [ -n "$d" ] && [ "$d" -gt 0 ] 2>/dev/null; then ok=$((ok+1)); else failed="$failed $pr:$po"; fi
-		i=$((i+1))
-	done
-	if [ $ok -eq 0 ]; then
-		log "all nodes failed, refreshing subscription"
-		cmd_update force
-		return
+	[ "$ENABLED" = 0 ] && exit 0
+	running || { cmd_update; return; }
+	mkdir -p "$RUN"
+	info=$RUN/info.json
+	if fetch "$SUB_URL/info" "$info.new" 2>/dev/null; then
+		mv "$info.new" "$info"
+	else
+		rm -f "$info.new"
+		[ -f "$info" ] || { log "cannot reach the hub, refreshing"; cmd_update; return; }
 	fi
-	for f in $failed; do
-		pr=${f%%:*}; po=${f##*:}
-		log "node $pr:$po unreachable, reporting to hub"
-		if [ -n "$PIN" ]; then pinopt="-k --pinnedpubkey sha256//$PIN"; else pinopt=""; fi
-		# shellcheck disable=SC2086
-		curl -fsS --max-time 15 $pinopt -H 'Content-Type: application/json' \
-			-d "{\"proto\":\"$pr\",\"port\":$po}" "$SUB_URL/report" >/dev/null 2>&1 || true
+
+	# Probe every node in parallel, SAMPLES times each.
+	rm -f "$RUN"/probe.*
+	i=0
+	while :; do
+		t=$(jsonfilter -i "$info" -e "@.nodes[$i].tag" 2>/dev/null)
+		[ -n "$t" ] || break
+		pr=$(jsonfilter -i "$info" -e "@.nodes[$i].proto")
+		po=$(jsonfilter -i "$info" -e "@.nodes[$i].port")
+		nw=$(jsonfilter -i "$info" -e "@.nodes[$i].network" 2>/dev/null)
+		[ -n "$nw" ] || case "$pr" in hysteria2|wireguard|openvpn) nw=udp ;; *) nw=tcp ;; esac
+		(
+			s=""; k=0
+			while [ $k -lt $SAMPLES ]; do s="$s $(delay "$t")"; k=$((k + 1)); done
+			printf '%s\t%s\t%s\t%s\t%s\n' "$t" "$pr" "$po" "$nw" "${s# }" > "$RUN/probe.$(printf '%03d' $i)"
+		) &
+		i=$((i + 1))
 	done
-	[ -n "$failed" ] && cmd_update
-	return 0
+	if local_ok; then lok=1; else lok=0; fi
+	wait
+	[ $i -gt 0 ] || { log "the hub returned no nodes"; return 0; }
+
+	cur=$(current_node)
+	cat "$RUN"/probe.* | analyse "$cur" "$lok" > "$RUN/analysis"
+	cond=$(sed -n 's/^C //p' "$RUN/analysis")
+	best=$(grep "^B$TAB" "$RUN/analysis" | cut -f2)
+	prev=$(jsonfilter -i "$STATE" -e '@.condition' 2>/dev/null)
+	if [ "$cond" != "$prev" ]; then
+		case "$cond" in
+			offline) event warn "路由器無法上網，暫停偵測" ;;
+			udpRestricted) event warn "上游網絡限制 UDP，改用 TCP 協議" ;;
+			serverUnreachable) event warn "所有節點都無法連接：伺服器 IP 可能被封鎖" ;;
+		esac
+	fi
+
+	# Selection.
+	if [ "$cond" = normal ] || [ "$cond" = udpRestricted ]; then
+		if [ "$SELECTION" = smart ] && [ -n "$best" ] && [ "$best" != "$cur" ]; then
+			[ -z "$(api PUT /proxies/proxy "{\"name\":$(jstr "$best")}")" ] && { event info "智能選擇：$best"; cur=$best; }
+		elif [ "$SELECTION" = auto ] && [ "$cur" != auto ]; then
+			api PUT /proxies/proxy '{"name":"auto"}' >/dev/null && cur=auto
+		fi
+	fi
+
+	# Findings are acted on when seen in two consecutive rounds.
+	grep "^F$TAB" "$RUN/analysis" | cut -f2- > "$RUN/findings.now"
+	touch "$RUN/findings"
+	rotated=0
+	while IFS="$TAB" read -r kind pr po nw; do
+		[ -n "$kind" ] || continue
+		grep -qxF "$(printf '%s\t%s\t%s\t%s' "$kind" "$pr" "$po" "$nw")" "$RUN/findings" || continue
+		case "$kind" in
+			server)
+				[ -f "$CONF_DIR/pending_server" ] || { date +%s > "$CONF_DIR/pending_server"; event warn "已記錄伺服器封鎖，恢復連接後通知管理員"; }
+				cmd_update force
+				;;
+			port|protocol)
+				[ "$AUTO_REPORT" = 1 ] || continue
+				what="$pr"; [ "$kind" = port ] && what="$pr 端口 $po"
+				resp=$(hub_post report "{\"kind\":\"$kind\",\"proto\":\"$pr\",\"port\":$po,\"network\":\"$nw\",\"detail\":\"openwrt: probes failed in two rounds\"}" 2>/dev/null) ||
+					{ log "report failed: $kind $pr $po"; continue; }
+				if [ "$(echo "$resp" | jsonfilter -e '@.rotated' 2>/dev/null)" = true ]; then
+					event warn "已回報 $what 被封，伺服器已更換端口"; rotated=1
+				else
+					event info "已回報 $what 無法連接"
+				fi
+				;;
+		esac
+	done < "$RUN/findings.now"
+	mv "$RUN/findings.now" "$RUN/findings"
+	[ $rotated = 1 ] && cmd_update
+
+	# A server block noted earlier is reported once the hub answers again.
+	if [ -f "$CONF_DIR/pending_server" ] && { [ "$cond" = normal ] || [ "$cond" = udpRestricted ]; }; then
+		since=$(cat "$CONF_DIR/pending_server")
+		hub_post report "{\"kind\":\"server\",\"detail\":\"openwrt: all nodes failed since $since\"}" >/dev/null 2>&1 &&
+			rm -f "$CONF_DIR/pending_server"
+	fi
+
+	write_state "$cond" "$best" "$cur"
 }
+
+write_state() { # <condition> <best> <current>
+	{
+		printf '{"condition":%s,"best":%s,"current":%s,"checked":%s,"nodes":[' \
+			"$(jstr "$1")" "$(jstr "$2")" "$(jstr "$3")" "$(date +%s)"
+		sep=""
+		for f in "$RUN"/probe.*; do
+			[ -f "$f" ] || continue
+			IFS="$TAB" read -r t pr po nw _ < "$f"
+			line=$(grep -F "$(printf 'N\t%s\t' "$t")" "$RUN/analysis" | head -1)
+			med=$(echo "$line" | cut -f3); rate=$(echo "$line" | cut -f4); score=$(echo "$line" | cut -f5)
+			sus=false
+			grep -q "^F${TAB}port${TAB}$pr${TAB}$po${TAB}" "$RUN/analysis" && sus=true
+			grep -q "^F${TAB}protocol${TAB}$pr${TAB}" "$RUN/analysis" && sus=true
+			printf '%s{"tag":%s,"proto":%s,"port":%s,"network":%s,"delay":%s,"rate":%s,"score":%s,"suspect":%s}' \
+				"$sep" "$(jstr "$t")" "$(jstr "$pr")" "${po:-0}" "$(jstr "$nw")" "${med:--1}" "${rate:-0}" "${score:--1}" "$sus"
+			sep=","
+		done
+		printf ']}\n'
+	} > "$STATE.tmp" && mv "$STATE.tmp" "$STATE"
+}
+
+cmd_select() {
+	case "$1" in
+		"") echo "usage: vpnhub-client select <node tag|smart|auto>"; exit 1 ;;
+		smart)
+			cfg_set selection smart; uci -q commit vpnhub_client; load_config
+			event info "改為智能選擇"
+			cmd_check
+			;;
+		auto)
+			cfg_set selection auto; uci -q commit vpnhub_client
+			api PUT /proxies/proxy '{"name":"auto"}' >/dev/null
+			event info "改為自動選擇最低延遲"
+			;;
+		*)
+			r=$(api PUT /proxies/proxy "{\"name\":$(jstr "$1")}")
+			[ -z "$r" ] || { echo "cannot select $1: $r"; exit 1; }
+			cfg_set selection manual; uci -q commit vpnhub_client
+			event info "手動選擇：$1"
+			;;
+	esac
+}
+
+events_json() {
+	printf '['
+	[ -f "$EVENTS" ] && tail -n 20 "$EVENTS" | sed '1!G;h;$!d' | {
+		sep=""
+		while IFS="$TAB" read -r ts lv tx; do
+			printf '%s{"time":%s,"level":%s,"text":%s}' "$sep" "$ts" "$(jstr "$lv")" "$(jstr "$tx")"
+			sep=","
+		done
+	}
+	printf ']'
+}
+
+bool() { if [ "$1" = "$2" ]; then echo "$3"; else echo "$4"; fi; }
 
 cmd_status() {
-	/etc/init.d/vpnhub-client running 2>/dev/null && echo "sing-box: running" || echo "sing-box: stopped"
-	curl -s -H "Authorization: Bearer $(secret)" "$API/proxies/proxy" | jsonfilter -e '@.now' | sed 's/^/selected: /'
-	curl -s -H "Authorization: Bearer $(secret)" "$API/proxies/auto" | jsonfilter -e '@.now' | sed 's/^/auto -> /'
+	if [ "$1" = --json ]; then
+		r=false; running && r=true
+		cur=""; [ $r = true ] && cur=$(current_node)
+		host=${SUB_URL#*://}; host=${host%%/*}
+		printf '{"configured":%s,"enabled":%s,"running":%s,"hub":%s,"current":%s,"bypass_cn":%s,"auto_report":%s,"selection":%s,"preference":%s,"pending_server":%s,"state":%s,"events":%s}\n' \
+			"$(bool "$SUB_URL" "" false true)" "$(bool "$ENABLED" 0 false true)" "$r" \
+			"$(jstr "$host")" "$(jstr "$cur")" "$(bool "$BYPASS_CN" 0 false true)" \
+			"$(bool "$AUTO_REPORT" 0 false true)" "$(jstr "$SELECTION")" "$(jstr "$PREFERENCE")" \
+			"$([ -f "$CONF_DIR/pending_server" ] && echo true || echo false)" \
+			"$(cat "$STATE" 2>/dev/null || echo null)" "$(events_json)"
+		return
+	fi
+	if running; then echo "sing-box:  running"; else echo "sing-box:  stopped"; fi
+	echo "hub:       ${SUB_URL%/s/*}"
+	echo "selection: $SELECTION ($PREFERENCE)"
+	echo "node:      $(current_node)"
+	[ -f "$STATE" ] || return 0
+	echo "network:   $(jsonfilter -i "$STATE" -e '@.condition')"
+	i=0
+	while t=$(jsonfilter -i "$STATE" -e "@.nodes[$i].tag" 2>/dev/null) && [ -n "$t" ]; do
+		d=$(jsonfilter -i "$STATE" -e "@.nodes[$i].delay")
+		s=$(jsonfilter -i "$STATE" -e "@.nodes[$i].suspect")
+		if [ "$d" -lt 0 ] 2>/dev/null; then d=timeout; else d="$d ms"; fi
+		printf '  %-28s %-8s %s\n' "$t" "$d" "$(bool "$s" true '(blocked?)' '')"
+		i=$((i + 1))
+	done
 }
 
+cmd_log() {
+	[ -f "$EVENTS" ] || return 0
+	while IFS="$TAB" read -r ts lv tx; do
+		printf '%s  %s\n' "$(date -d "@$ts" '+%m-%d %H:%M' 2>/dev/null || echo "$ts")" "$tx"
+	done < "$EVENTS"
+}
+
+load_config
 case "$1" in
 	import) cmd_import "$2" ;;
 	update) cmd_update "$2" ;;
 	check) cmd_check ;;
-	status) cmd_status ;;
-	*) sed -n '2,11p' "$0"; exit 1 ;;
+	select) cmd_select "$2" ;;
+	status) cmd_status "$2" ;;
+	log) cmd_log ;;
+	*) sed -n '2,15p' "$0"; exit 1 ;;
 esac

@@ -92,7 +92,7 @@ const minSuccessRate = 0.6;
 /// Classifies probe results and picks the best node.
 ///
 /// [localOk] is whether the device reaches the internet directly (probed
-/// through the core's `direct` outbound), so a dead Wi-Fi is never
+/// with a plain HTTP request), so a dead Wi-Fi is never
 /// reported as a blocked server. [current] is the node in use; it is kept
 /// unless another is clearly better, to avoid flapping.
 Diagnosis diagnose({required List<NodeProbe> probes, required bool localOk, String? current, Preference preference = Preference.balanced}) {
