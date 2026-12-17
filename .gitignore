@@ -1,0 +1,15 @@
+# build output
+/dist/
+/server/hub/vpnhub
+*.exe
+# local data
+/server/data/
+*.db
+.env
+# flutter
+clients/flutter/.dart_tool/
+clients/flutter/build/
+clients/flutter/.flutter-plugins*
+clients/flutter/**/Pods/
+clients/flutter/android/app/src/main/jniLibs/
+clients/flutter/assets/core/

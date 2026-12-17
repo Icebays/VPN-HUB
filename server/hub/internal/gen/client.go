@@ -1,0 +1,270 @@
+package gen
+
+import (
+	"encoding/json"
+	"net/url"
+	"strings"
+
+	"github.com/icebays/vpn-hub/server/hub/internal/core"
+)
+
+// ClientOptions tune the generated sing-box client profile.
+type ClientOptions struct {
+	// Mode: "tun" (system VPN), "proxy" (system proxy), "socks" (local
+	// SOCKS/HTTP only, e.g. Android with an external tun2socks).
+	Mode string
+	// Platform: "android", "ios", "macos", "windows", "linux", "openwrt".
+	Platform string
+	// MixedPort is the local SOCKS5/HTTP port (default 2080).
+	MixedPort int
+	// BypassCN overrides Settings.Client.BypassCN when non-nil.
+	BypassCN *bool
+	// ClashAPI enables the local controller used by the VPN-HUB app.
+	ClashAPI       bool
+	ClashAPISecret string
+}
+
+const (
+	tagProxy  = "proxy"
+	tagAuto   = "auto"
+	tagDirect = "direct"
+)
+
+// ClientOutbound renders a sing-box outbound/endpoint for a node.
+// It returns isEndpoint=true for WireGuard/OpenVPN.
+func ClientOutbound(s *core.Settings, st *core.State, u *core.User, n Node) (M, bool) {
+	p := s.Protocols
+	k := st.Keys
+	switch n.Proto {
+	case core.ProtoVLESS:
+		return M{
+			"type": "vless", "tag": n.Tag, "server": n.Host, "server_port": n.Port,
+			"uuid": u.UUID, "flow": "xtls-rprx-vision",
+			"tls": M{
+				"enabled":     true,
+				"server_name": p.VLESS.ServerName,
+				"utls":        M{"enabled": true, "fingerprint": orDefault(p.VLESS.Fingerprint, "chrome")},
+				"reality":     M{"enabled": true, "public_key": k.RealityPublicKey, "short_id": k.RealityShortIDs[0]},
+			},
+		}, false
+	case core.ProtoVMess:
+		tr := M{"type": "ws", "path": p.VMess.Path}
+		if p.VMess.Host != "" {
+			tr["headers"] = M{"Host": p.VMess.Host}
+		}
+		return M{
+			"type": "vmess", "tag": n.Tag, "server": n.Host, "server_port": n.Port,
+			"uuid": u.UUID, "security": "auto", "alter_id": 0, "transport": tr,
+		}, false
+	case core.ProtoSS:
+		return M{
+			"type": "shadowsocks", "tag": n.Tag, "server": n.Host, "server_port": n.Port,
+			"method": p.SS.Method, "password": k.SSServerKey + ":" + u.SSKey,
+		}, false
+	case core.ProtoHysteria2:
+		o := M{
+			"type": "hysteria2", "tag": n.Tag, "server": n.Host, "server_port": n.Port,
+			"up_mbps": p.Hysteria2.UpMbps, "down_mbps": p.Hysteria2.DownMbps,
+			"password": u.Password,
+			"obfs":     M{"type": "salamander", "password": k.Hy2ObfsPassword},
+			"tls": M{
+				"enabled":                       true,
+				"server_name":                   p.Hysteria2.ServerName,
+				"alpn":                          []string{"h3"},
+				"certificate_public_key_sha256": []string{k.Hy2PinSHA256},
+			},
+		}
+		if n.HopEnd > 0 {
+			o["server_ports"] = []string{n.HopRange()}
+			o["hop_interval"] = p.Hysteria2.HopInterval.D().String()
+		}
+		return o, false
+	case core.ProtoWireGuard:
+		return M{
+			"type": "wireguard", "tag": n.Tag, "mtu": p.WireGuard.MTU,
+			"address":     []string{u.WGAddress},
+			"private_key": u.WGPrivateKey,
+			"peers": []M{{
+				"address": n.Host, "port": n.Port,
+				"public_key": k.WGPublicKey, "pre_shared_key": u.WGPresharedKey,
+				"allowed_ips":                   []string{"0.0.0.0/0", "::/0"},
+				"persistent_keepalive_interval": 25,
+			}},
+		}, true
+	case core.ProtoOpenVPN:
+		var servers []M
+		for _, port := range n.Ports {
+			servers = append(servers, M{"server": n.Host, "server_port": port, "network": p.OpenVPN.Network})
+		}
+		return M{
+			"type": "openvpn-client", "tag": n.Tag,
+			"servers":  servers,
+			"username": u.Name, "password": u.Password,
+			"tls": M{
+				"certificate":            pemLines(k.OVPNCACertPEM),
+				"remote_certificate_tls": "server",
+				"control_wrap":           M{"type": "tls_crypt", "key": pemLines(k.OVPNTLSCryptKey)},
+			},
+		}, true
+	}
+	return nil, false
+}
+
+// dnsServer converts "https://1.1.1.1/dns-query", "tls://8.8.8.8",
+// "udp://223.5.5.5" or a bare IP into a sing-box 1.12+ DNS server object.
+func dnsServer(tag, addr string) M {
+	if !strings.Contains(addr, "://") {
+		return M{"type": "udp", "tag": tag, "server": addr}
+	}
+	uu, err := url.Parse(addr)
+	if err != nil {
+		return M{"type": "udp", "tag": tag, "server": addr}
+	}
+	m := M{"type": uu.Scheme, "tag": tag, "server": uu.Hostname()}
+	if port := uu.Port(); port != "" {
+		var n int
+		for _, c := range port {
+			n = n*10 + int(c-'0')
+		}
+		m["server_port"] = n
+	}
+	if (uu.Scheme == "https" || uu.Scheme == "h3") && uu.Path != "" && uu.Path != "/dns-query" {
+		m["path"] = uu.Path
+	}
+	return m
+}
+
+// ClientConfig renders a full sing-box client profile for user u.
+func ClientConfig(s *core.Settings, st *core.State, u *core.User, o ClientOptions) ([]byte, error) {
+	if o.MixedPort == 0 {
+		o.MixedPort = 2080
+	}
+	if o.Mode == "" {
+		o.Mode = "tun"
+	}
+	bypass := s.Client.BypassCN
+	if o.BypassCN != nil {
+		bypass = *o.BypassCN
+	}
+
+	var outbounds, endpoints []M
+	var proxyTags, tunnelTags []string
+	for _, n := range Nodes(s, st) {
+		ob, isEP := ClientOutbound(s, st, u, n)
+		if ob == nil {
+			continue
+		}
+		if isEP {
+			endpoints = append(endpoints, ob)
+			tunnelTags = append(tunnelTags, n.Tag)
+		} else {
+			outbounds = append(outbounds, ob)
+			proxyTags = append(proxyTags, n.Tag)
+		}
+	}
+
+	selector := []string{}
+	if len(proxyTags) > 0 {
+		selector = append(selector, tagAuto)
+	}
+	selector = append(selector, proxyTags...)
+	selector = append(selector, tunnelTags...)
+	selector = append(selector, tagDirect)
+
+	var groups []M
+	groups = append(groups, M{"type": "selector", "tag": tagProxy, "outbounds": selector, "default": selector[0], "interrupt_exist_connections": true})
+	if len(proxyTags) > 0 {
+		groups = append(groups, M{
+			"type": "urltest", "tag": tagAuto, "outbounds": proxyTags,
+			"url": s.Client.URLTestURL, "interval": "3m", "tolerance": 100, "idle_timeout": "30m",
+			"interrupt_exist_connections": true,
+		})
+	}
+	all := append(groups, outbounds...)
+	all = append(all, M{"type": "direct", "tag": tagDirect})
+
+	var inbounds []M
+	mixed := M{"type": "mixed", "tag": "mixed-in", "listen": "127.0.0.1", "listen_port": o.MixedPort}
+	switch o.Mode {
+	case "tun":
+		tun := M{
+			"type": "tun", "tag": "tun-in",
+			"address":      []string{"172.19.0.1/30", "fdfe:dcba:9876::1/126"},
+			"mtu":          9000,
+			"auto_route":   true,
+			"strict_route": true,
+			"stack":        "mixed",
+		}
+		if o.Platform == "openwrt" || o.Platform == "linux" {
+			tun["auto_redirect"] = true
+			tun["stack"] = "system"
+		}
+		if o.Platform == "ios" || o.Platform == "android" {
+			tun["stack"] = "gvisor"
+		}
+		inbounds = append(inbounds, tun, mixed)
+	case "proxy":
+		mixed["set_system_proxy"] = true
+		inbounds = append(inbounds, mixed)
+	default: // socks
+		inbounds = append(inbounds, mixed)
+	}
+
+	rules := []M{
+		{"action": "sniff"},
+		{"protocol": "dns", "action": "hijack-dns"},
+		{"ip_is_private": true, "outbound": tagDirect},
+	}
+	dnsRules := []M{}
+	var ruleSets []M
+	if bypass {
+		rules = append(rules, M{"rule_set": []string{"geosite-cn", "geoip-cn"}, "outbound": tagDirect})
+		dnsRules = append(dnsRules, M{"rule_set": "geosite-cn", "action": "route", "server": "local"})
+		ruleSets = []M{
+			{"type": "remote", "tag": "geosite-cn", "format": "binary", "url": s.Client.GeositeCNURL, "http_client": "via-proxy", "update_interval": "72h"},
+			{"type": "remote", "tag": "geoip-cn", "format": "binary", "url": s.Client.GeoIPCNURL, "http_client": "via-proxy", "update_interval": "72h"},
+		}
+	}
+
+	remote := dnsServer("remote", s.Client.RemoteDNS)
+	remote["detour"] = tagProxy
+	route := M{
+		"rules":                   rules,
+		"final":                   tagProxy,
+		"default_domain_resolver": "local",
+	}
+	if o.Mode == "tun" {
+		route["auto_detect_interface"] = true
+	}
+	if len(ruleSets) > 0 {
+		route["rule_set"] = ruleSets
+		route["default_http_client"] = "via-proxy"
+	}
+	cfg := M{
+		"log": M{"level": "warn", "timestamp": true},
+		"dns": M{
+			"servers": []M{remote, dnsServer("local", s.Client.LocalDNS)},
+			"rules":   dnsRules,
+			"final":   "remote",
+		},
+		"inbounds":  inbounds,
+		"outbounds": all,
+		"route":     route,
+		"experimental": M{
+			"cache_file": M{"enabled": true},
+		},
+	}
+	if len(ruleSets) > 0 {
+		cfg["http_clients"] = []M{{"tag": "via-proxy", "detour": tagProxy}}
+	}
+	if len(endpoints) > 0 {
+		cfg["endpoints"] = endpoints
+	}
+	if o.ClashAPI {
+		cfg["experimental"].(M)["clash_api"] = M{
+			"external_controller": "127.0.0.1:9090",
+			"secret":              o.ClashAPISecret,
+		}
+	}
+	return json.MarshalIndent(cfg, "", "  ")
+}
