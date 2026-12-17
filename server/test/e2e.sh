@@ -29,10 +29,12 @@ bad()  { echo "  [FAIL] $*"; FAIL=$((FAIL+1)); }
 
 cleanup() {
   for p in "${PIDS[@]:-}"; do kill "$p" 2>/dev/null || true; done
+  # Let killed processes exit before deleting files they may still write.
+  for p in "${PIDS[@]:-}"; do [ -n "$p" ] && wait "$p" 2>/dev/null || true; done
   sleep 0.5
   ip netns del "$SRV" 2>/dev/null || true
   ip netns del "$CLI" 2>/dev/null || true
-  if [ "${KEEP:-0}" = 1 ]; then echo "work dir kept: $WORK"; else rm -rf "$WORK"; fi
+  if [ "${KEEP:-0}" = 1 ]; then echo "work dir kept: $WORK"; else rm -rf "$WORK" 2>/dev/null || true; fi
 }
 trap cleanup EXIT
 
