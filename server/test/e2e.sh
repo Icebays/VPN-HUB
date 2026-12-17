@@ -125,10 +125,13 @@ echo "== traffic through every protocol (initial ports)"
 check_nodes "initial"
 
 echo "== other subscription formats"
-C curl -sf -m 5 "$BASE?format=clash" | grep -q "reality-opts" && ok "clash yaml" || bad "clash yaml"
-C curl -sf -m 5 "$BASE" | base64 -d | grep -q '^vless://' && ok "v2ray base64 links" || bad "v2ray base64 links"
-C curl -sf -m 5 "$BASE/wireguard.conf" | grep -q '^\[Peer\]' && ok "wireguard.conf" || bad "wireguard.conf"
-C curl -sf -m 5 "$BASE/openvpn.ovpn" | grep -q '<tls-crypt>' && ok "openvpn.ovpn" || bad "openvpn.ovpn"
+# Capture first: `cmd | grep -q` can SIGPIPE the writer, which pipefail
+# reports as a failure.
+fetch() { C curl -sf -m 5 "$1" || true; }
+grep -q "reality-opts" <<<"$(fetch "$BASE?format=clash")" && ok "clash yaml" || bad "clash yaml"
+grep -q '^vless://' <<<"$(fetch "$BASE" | base64 -d 2>/dev/null || true)" && ok "v2ray base64 links" || bad "v2ray base64 links"
+grep -q '^\[Peer\]' <<<"$(fetch "$BASE/wireguard.conf")" && ok "wireguard.conf" || bad "wireguard.conf"
+grep -q '<tls-crypt>' <<<"$(fetch "$BASE/openvpn.ovpn")" && ok "openvpn.ovpn" || bad "openvpn.ovpn"
 code=$(C curl -s -o /dev/null -w '%{http_code}' -m 5 "http://10.200.0.1:8443/s/wrongtoken0123456789")
 [ "$code" = 404 ] && ok "unknown token -> 404" || bad "unknown token -> $code"
 
