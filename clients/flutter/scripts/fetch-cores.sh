@@ -72,7 +72,10 @@ windows() {
   local name="sing-box-${SING_BOX_VERSION}-windows-amd64"
   echo "==> ${name}.zip"
   curl -fsSL "${base}/${name}.zip" -o "$TMP/w.zip"
-  (cd "$TMP" && unzip -q w.zip)
+  # Git Bash on Windows has no unzip; the GitHub runners have 7-Zip.
+  if command -v unzip >/dev/null; then (cd "$TMP" && unzip -q w.zip)
+  elif command -v 7z >/dev/null; then (cd "$TMP" && 7z x -y w.zip >/dev/null)
+  else powershell.exe -NoProfile -Command "Expand-Archive -Force -Path '$(cygpath -w "$TMP/w.zip")' -DestinationPath '$(cygpath -w "$TMP")'"; fi
   mkdir -p "$ROOT/windows/core"
   cp "$TMP/${name}/sing-box.exe" "$ROOT/windows/core/"
   # Wintun is needed for TUN mode on Windows.

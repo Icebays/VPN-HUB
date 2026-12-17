@@ -455,6 +455,8 @@
 				OTHER_LDFLAGS = (
 					"$(inherited)",
 					"-lresolv",
+					"-framework",
+					UIKit,
 				);
 				PRODUCT_BUNDLE_IDENTIFIER = com.vpnhub.vpnhub.PacketTunnel;
 				PRODUCT_NAME = "$(TARGET_NAME)";
@@ -608,6 +610,8 @@
 				OTHER_LDFLAGS = (
 					"$(inherited)",
 					"-lresolv",
+					"-framework",
+					UIKit,
 				);
 				PRODUCT_BUNDLE_IDENTIFIER = com.vpnhub.vpnhub.PacketTunnel;
 				PRODUCT_NAME = "$(TARGET_NAME)";
@@ -637,6 +641,8 @@
 				OTHER_LDFLAGS = (
 					"$(inherited)",
 					"-lresolv",
+					"-framework",
+					UIKit,
 				);
 				PRODUCT_BUNDLE_IDENTIFIER = com.vpnhub.vpnhub.PacketTunnel;
 				PRODUCT_NAME = "$(TARGET_NAME)";

@@ -93,7 +93,7 @@ ext.build_configurations.each do |c|
   s['SKIP_INSTALL'] = 'YES'
   s['ENABLE_BITCODE'] = 'NO'
   s['GENERATE_INFOPLIST_FILE'] = 'NO'
-  s['OTHER_LDFLAGS'] = ['$(inherited)', '-lresolv']
+  s['OTHER_LDFLAGS'] = ['$(inherited)', '-lresolv', '-framework', 'UIKit'] # libbox uses UIDevice
   s['LD_RUNPATH_SEARCH_PATHS'] = ['$(inherited)', '@executable_path/Frameworks', '@executable_path/../../Frameworks']
   s['DEVELOPMENT_TEAM'] = team_id if team_id
 end
