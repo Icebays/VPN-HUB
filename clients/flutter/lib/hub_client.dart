@@ -102,8 +102,14 @@ class HubClient {
   }
 
   /// Tells the hub a node's port looks blocked. Returns true if rotated.
-  Future<bool> reportBlocked(NodeInfo node) async {
-    final text = await _request('POST', Uri.parse('${profile.subUrl}/report'), body: {'proto': node.proto, 'port': node.port});
+  /// Reports something blocked (`kind`: port, protocol or server).
+  /// Returns whether the hub rotated ports in response.
+  Future<bool> report({required String kind, String? proto, int port = 0, String? network, String? detail}) async {
+    final text = await _request(
+      'POST',
+      Uri.parse('${profile.subUrl}/report'),
+      body: {'kind': kind, 'proto': ?proto, if (port > 0) 'port': port, 'network': ?network, 'detail': ?detail},
+    );
     final j = jsonDecode(text) as Map<String, dynamic>;
     return j['rotated'] == true;
   }

@@ -36,6 +36,9 @@ class ClashApi {
   Future<void> select(String group, String name) => _call('PUT', '/proxies/${Uri.encodeComponent(group)}', body: {'name': name});
 
   /// Round-trip delay through a node in ms, or null when it failed.
+  ///
+  /// [url] must be https: sing-box silently replaces http URLs with its
+  /// default test URL.
   Future<int?> delay(String name, {String url = 'https://www.gstatic.com/generate_204', int timeoutMs = 6000}) async {
     try {
       final j = await _call(

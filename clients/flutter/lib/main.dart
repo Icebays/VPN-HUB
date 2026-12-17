@@ -7,6 +7,7 @@ import 'controller.dart';
 import 'ui/home_page.dart';
 import 'ui/profiles_page.dart';
 import 'ui/settings_page.dart';
+import 'ui/theme.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -16,8 +17,11 @@ Future<void> main() async {
 }
 
 class VpnHubApp extends StatefulWidget {
-  const VpnHubApp({super.key, required this.controller});
+  const VpnHubApp({super.key, required this.controller, this.initialTab = 0});
   final AppController controller;
+
+  /// 0 = connect, 1 = subscriptions, 2 = settings.
+  final int initialTab;
 
   @override
   State<VpnHubApp> createState() => _VpnHubAppState();
@@ -26,7 +30,7 @@ class VpnHubApp extends StatefulWidget {
 class _VpnHubAppState extends State<VpnHubApp> {
   final _messenger = GlobalKey<ScaffoldMessengerState>();
   StreamSubscription<Uri>? _links;
-  int _tab = 0;
+  late int _tab = widget.initialTab;
 
   @override
   void initState() {
@@ -53,9 +57,14 @@ class _VpnHubAppState extends State<VpnHubApp> {
     super.dispose();
   }
 
+  static const _dest = [
+    (Icons.shield_outlined, Icons.shield, '連接'),
+    (Icons.dns_outlined, Icons.dns, '訂閱'),
+    (Icons.tune_outlined, Icons.tune, '設定'),
+  ];
+
   @override
   Widget build(BuildContext context) {
-    const seed = Color(0xFF3DDC97);
     final pages = [
       HomePage(controller: widget.controller),
       ProfilesPage(controller: widget.controller),
@@ -65,22 +74,66 @@ class _VpnHubAppState extends State<VpnHubApp> {
       title: 'VPN-HUB',
       debugShowCheckedModeBanner: false,
       scaffoldMessengerKey: _messenger,
-      themeMode: ThemeMode.system,
-      theme: ThemeData(colorSchemeSeed: seed, brightness: Brightness.light),
-      darkTheme: ThemeData(colorSchemeSeed: seed, brightness: Brightness.dark),
-      home: Scaffold(
-        body: SafeArea(
-          child: IndexedStack(index: _tab, children: pages),
-        ),
-        bottomNavigationBar: NavigationBar(
-          selectedIndex: _tab,
-          onDestinationSelected: (i) => setState(() => _tab = i),
-          destinations: const [
-            NavigationDestination(icon: Icon(Icons.shield_outlined), selectedIcon: Icon(Icons.shield), label: '連接'),
-            NavigationDestination(icon: Icon(Icons.dns_outlined), selectedIcon: Icon(Icons.dns), label: '訂閱'),
-            NavigationDestination(icon: Icon(Icons.settings_outlined), selectedIcon: Icon(Icons.settings), label: '設定'),
-          ],
-        ),
+      theme: buildTheme(),
+      home: LayoutBuilder(
+        builder: (context, box) {
+          final wide = box.maxWidth >= 720;
+          // Fade-through between tabs; pages stay alive so lists keep
+          // their scroll position.
+          final body = Stack(
+            children: [
+              for (final (i, page) in pages.indexed)
+                IgnorePointer(
+                  ignoring: i != _tab,
+                  child: TickerMode(
+                    enabled: i == _tab,
+                    child: AnimatedOpacity(
+                      opacity: i == _tab ? 1 : 0,
+                      duration: const Duration(milliseconds: 220),
+                      curve: Curves.easeOutCubic,
+                      child: AnimatedSlide(
+                        offset: i == _tab ? Offset.zero : const Offset(0, .015),
+                        duration: const Duration(milliseconds: 260),
+                        curve: Curves.easeOutCubic,
+                        child: page,
+                      ),
+                    ),
+                  ),
+                ),
+            ],
+          );
+          void go(int i) => setState(() => _tab = i);
+          if (wide) {
+            return Scaffold(
+              body: SafeArea(
+                child: Row(
+                  children: [
+                    NavigationRail(
+                      selectedIndex: _tab,
+                      onDestinationSelected: go,
+                      labelType: NavigationRailLabelType.all,
+                      leading: const Padding(padding: EdgeInsets.fromLTRB(0, 8, 0, 20), child: BrandMark(size: 32)),
+                      destinations: [
+                        for (final d in _dest) NavigationRailDestination(icon: Icon(d.$1), selectedIcon: Icon(d.$2), label: Text(d.$3)),
+                      ],
+                    ),
+                    const VerticalDivider(width: 1),
+                    Expanded(child: body),
+                  ],
+                ),
+              ),
+            );
+          }
+          return Scaffold(
+            body: SafeArea(child: body),
+            bottomNavigationBar: NavigationBar(
+              selectedIndex: _tab,
+              onDestinationSelected: go,
+              height: 66,
+              destinations: [for (final d in _dest) NavigationDestination(icon: Icon(d.$1), selectedIcon: Icon(d.$2), label: d.$3)],
+            ),
+          );
+        },
       ),
     );
   }

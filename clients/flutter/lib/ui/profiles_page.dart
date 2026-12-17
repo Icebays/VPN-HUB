@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import '../controller.dart';
 import '../models.dart';
 import 'scan_page.dart';
+import 'theme.dart';
 
 class ProfilesPage extends StatelessWidget {
   const ProfilesPage({super.key, required this.controller});
@@ -56,15 +57,14 @@ class ProfilesPage extends StatelessWidget {
     return ListenableBuilder(
       listenable: controller,
       builder: (context, _) => ListView(
-        padding: const EdgeInsets.all(16),
+        padding: const EdgeInsets.fromLTRB(18, 18, 18, 32),
         children: [
-          Text('訂閱', style: Theme.of(context).textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w700)),
-          const SizedBox(height: 12),
+          const PageTitle('訂閱', lede: '從管理員取得二維碼或 vpnhub:// 鏈接。端口輪換後，訂閱會在連接期間自動更新。'),
           Wrap(
             spacing: 12,
             runSpacing: 8,
             children: [
-              FilledButton.icon(onPressed: () => _paste(context), icon: const Icon(Icons.content_paste), label: const Text('粘貼鏈接')),
+              FilledButton.icon(onPressed: () => _paste(context), icon: const Icon(Icons.content_paste), label: const Text('貼上鏈接')),
               if (canScan)
                 FilledButton.tonalIcon(
                   onPressed: () => _scan(context),
@@ -73,10 +73,10 @@ class ProfilesPage extends StatelessWidget {
                 ),
             ],
           ),
-          const SizedBox(height: 16),
+          const SizedBox(height: 20),
           if (controller.profiles.isEmpty)
             const Card(
-              child: Padding(padding: EdgeInsets.all(16), child: Text('在管理面板「用戶 → 訂閱 / QR」取得 VPN-HUB 導入鏈接或二維碼，然後在這裡導入。')),
+              child: Padding(padding: EdgeInsets.all(18), child: Text('管理員在面板的「用戶 → 鏈接與二維碼」可以找到你的 VPN-HUB 二維碼。')),
             ),
           for (final p in controller.profiles) _ProfileTile(controller: controller, profile: p),
         ],
@@ -96,10 +96,17 @@ class _ProfileTile extends StatelessWidget {
     final host = Uri.tryParse(profile.subUrl)?.host ?? '';
     final updated = profile.updatedAt == null ? '從未' : '${profile.updatedAt!.toLocal()}'.substring(0, 16);
     return Card(
+      margin: const EdgeInsets.only(bottom: 10),
+      color: selected ? Hue.deck2 : null,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(16),
+        side: BorderSide(color: selected ? Hue.beacon.withValues(alpha: .6) : Colors.transparent),
+      ),
       child: ListTile(
-        leading: Icon(selected ? Icons.radio_button_checked : Icons.radio_button_off),
+        contentPadding: const EdgeInsets.fromLTRB(16, 6, 8, 6),
+        leading: Icon(selected ? Icons.radio_button_checked : Icons.radio_button_off, color: selected ? Hue.beacon : Hue.muted),
         title: Text(profile.name),
-        subtitle: Text('$host · ${profile.nodes.length} 節點 · 更新於 $updated${profile.certSha256 != null ? ' · 證書已鎖定' : ''}'),
+        subtitle: Text('$host　${profile.nodes.length} 條線路　更新於 $updated${profile.certSha256 != null ? '\n伺服器證書已鎖定' : ''}', style: Theme.of(context).textTheme.bodySmall?.copyWith(height: 1.5)),
         onTap: () => controller.selectProfile(profile),
         trailing: PopupMenuButton<String>(
           onSelected: (v) async {

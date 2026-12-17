@@ -3,13 +3,19 @@ library;
 
 /// One connectable node, as reported by the hub's `/s/<token>/info`.
 class NodeInfo {
-  NodeInfo({required this.tag, required this.proto, required this.host, required this.port, this.hopEnd});
+  NodeInfo({required this.tag, required this.proto, required this.host, required this.port, this.hopEnd, String? network})
+    : network = network ?? (const {'hysteria2', 'wireguard', 'openvpn'}.contains(proto) ? 'udp' : 'tcp');
 
   final String tag;
   final String proto;
   final String host;
   final int port;
   final int? hopEnd;
+
+  /// Transport the node depends on: `tcp` or `udp`.
+  final String network;
+
+  bool get isUdp => network == 'udp';
 
   /// WireGuard / OpenVPN are full tunnels; the rest are proxy protocols.
   bool get isTunnel => proto == 'wireguard' || proto == 'openvpn';
@@ -33,9 +39,17 @@ class NodeInfo {
     host: j['host'] as String? ?? '',
     port: (j['port'] as num?)?.toInt() ?? 0,
     hopEnd: (j['hop_end'] as num?)?.toInt(),
+    network: j['network'] as String?,
   );
 
-  Map<String, dynamic> toJson() => {'tag': tag, 'proto': proto, 'host': host, 'port': port, if (hopEnd != null) 'hop_end': hopEnd};
+  Map<String, dynamic> toJson() => {
+    'tag': tag,
+    'proto': proto,
+    'host': host,
+    'port': port,
+    if (hopEnd != null) 'hop_end': hopEnd,
+    'network': network,
+  };
 }
 
 /// A subscription imported from a hub.
@@ -133,10 +147,35 @@ enum DesktopMode {
   tun,
 }
 
+/// How the app picks the node traffic goes through.
+enum SelectionMode {
+  /// Score every node on success rate, latency, jitter, transport and
+  /// protocol stealth; re-evaluate on network changes.
+  smart,
+
+  /// sing-box url-test: lowest latency.
+  auto,
+
+  /// The user's choice.
+  manual,
+}
+
+/// What smart selection optimises for.
+enum Preference { balanced, speed, stealth }
+
 class AppSettings {
-  AppSettings({this.desktopMode = DesktopMode.proxy, this.bypassCN = true, this.autoReport = true, this.mixedPort = 2080});
+  AppSettings({
+    this.desktopMode = DesktopMode.proxy,
+    this.bypassCN = true,
+    this.autoReport = true,
+    this.mixedPort = 2080,
+    this.selection = SelectionMode.smart,
+    this.preference = Preference.balanced,
+  });
 
   DesktopMode desktopMode;
+  SelectionMode selection;
+  Preference preference;
   bool bypassCN;
 
   /// Report nodes that fail health checks so the hub rotates their ports.
@@ -148,6 +187,8 @@ class AppSettings {
     bypassCN: j['bypass_cn'] as bool? ?? true,
     autoReport: j['auto_report'] as bool? ?? true,
     mixedPort: (j['mixed_port'] as num?)?.toInt() ?? 2080,
+    selection: SelectionMode.values.firstWhere((v) => v.name == j['selection'], orElse: () => SelectionMode.smart),
+    preference: Preference.values.firstWhere((v) => v.name == j['preference'], orElse: () => Preference.balanced),
   );
 
   Map<String, dynamic> toJson() => {
@@ -155,6 +196,8 @@ class AppSettings {
     'bypass_cn': bypassCN,
     'auto_report': autoReport,
     'mixed_port': mixedPort,
+    'selection': selection.name,
+    'preference': preference.name,
   };
 }
 
