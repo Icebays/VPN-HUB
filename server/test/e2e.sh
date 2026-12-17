@@ -178,6 +178,29 @@ echo "== blocked-port report triggers immediate rotation"
 CUR_SS=$(jq -r '.ports["shadowsocks"].current[0].start' "$DATA/state.json")
 resp=$(C curl -s -m 5 -X POST -H 'Content-Type: application/json' -d "{\"proto\":\"shadowsocks\",\"port\":$CUR_SS}" "$BASE/report")
 echo "$resp" | jq -e '.rotated==true' >/dev/null && ok "report rotated shadowsocks" || bad "report: $resp"
+NEW_SS=$(jq -r '.ports["shadowsocks"].current[0].start' "$DATA/state.json")
+[ "$NEW_SS" != "$CUR_SS" ] && ok "blocked port $CUR_SS replaced by $NEW_SS" || bad "port not replaced"
+jq -e --arg p "$CUR_SS" '.burned | keys | any(. == "tcp/"+$p)' "$DATA/state.json" >/dev/null \
+  && ok "blocked port $CUR_SS burned" || bad "port not burned"
+
+echo "== protocol / server reports"
+CUR_VM=$(jq -r '.ports["vmess-ws"].current | map(.start) | sort | join(",")' "$DATA/state.json")
+resp=$(C curl -s -m 5 -X POST -H 'Content-Type: application/json' \
+  -d '{"kind":"protocol","proto":"vmess-ws","network":"wifi","detail":"all ports fail"}' "$BASE/report")
+NEW_VM=$(jq -r '.ports["vmess-ws"].current | map(.start) | sort | join(",")' "$DATA/state.json")
+echo "$resp" | jq -e '.rotated==true' >/dev/null && [ "$NEW_VM" != "$CUR_VM" ] \
+  && ok "protocol report rotated all vmess ports ($CUR_VM -> $NEW_VM)" || bad "protocol report: $resp"
+resp=$(C curl -s -m 5 -X POST -H 'Content-Type: application/json' -d '{"kind":"server"}' "$BASE/report")
+echo "$resp" | jq -e '.accepted==true and .rotated==false' >/dev/null && ok "server report recorded" || bad "server report: $resp"
+resp=$(C curl -s -m 5 -X POST -H 'Content-Type: application/json' -d '{"kind":"server"}' "$BASE/report")
+echo "$resp" | jq -e '.accepted==false' >/dev/null && ok "duplicate report ignored" || bad "duplicate: $resp"
+st=$(S "$VPNHUB" api --dir "$DATA" GET /api/status)
+echo "$st" | jq -e '.health.alerts[0].kind=="server" and .health.burned_ports>=1 and .health.protocols["vmess-ws"].protocol_reports==1' >/dev/null \
+  && ok "health summary via vpnhub api" || bad "health: $(echo "$st" | jq -c .health)"
+S "$VPNHUB" api --dir "$DATA" GET /api/reports | jq -e '.[0].kind=="server" and (map(.network) | index("wifi"))' >/dev/null \
+  && ok "reports list kinds" || bad "reports list"
+C curl -sf -m 5 "$BASE/info" | jq -e '[.nodes[] | select(.proto=="hysteria2")][0].network=="udp" and [.nodes[] | select(.proto=="vless-reality")][0].network=="tcp"' >/dev/null \
+  && ok "info exposes node network" || bad "info network"
 
 echo
 echo "RESULT: $PASS passed, $FAIL failed"

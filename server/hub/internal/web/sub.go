@@ -190,20 +190,40 @@ func (s *Server) handleSubReport(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var req struct {
-		Proto core.Proto `json:"proto"`
-		Port  int        `json:"port"`
+		Kind    core.ReportKind `json:"kind"`
+		Proto   core.Proto      `json:"proto"`
+		Port    int             `json:"port"`
+		Network string          `json:"network"`
+		Detail  string          `json:"detail"`
 	}
 	if !decode(w, r, &req) {
 		return
 	}
-	if req.Proto == "" || req.Port <= 0 {
-		writeErr(w, http.StatusBadRequest, errors.New("proto and port are required"))
-		return
+	rep := core.Report{Kind: req.Kind, Proto: req.Proto, Port: req.Port, IP: clientIP(r),
+		Network: clip(req.Network, 32), Detail: clip(req.Detail, 120)}
+	switch rep.KindOrPort() {
+	case core.ReportPort:
+		if req.Proto == "" || req.Port <= 0 {
+			writeErr(w, http.StatusBadRequest, errors.New("proto and port are required"))
+			return
+		}
+	case core.ReportProtocol:
+		if req.Proto == "" {
+			writeErr(w, http.StatusBadRequest, errors.New("proto is required"))
+			return
+		}
 	}
-	rotated, err := s.Hub.ReportBlocked(u, req.Proto, req.Port, clientIP(r))
+	res, err := s.Hub.ReportBlocked(u, rep)
 	if err != nil {
 		writeErr(w, http.StatusBadRequest, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]bool{"ok": true, "rotated": rotated})
+	writeJSON(w, http.StatusOK, map[string]bool{"ok": true, "accepted": res.Accepted, "rotated": res.Rotated})
+}
+
+func clip(s string, n int) string {
+	if len(s) > n {
+		return s[:n]
+	}
+	return s
 }

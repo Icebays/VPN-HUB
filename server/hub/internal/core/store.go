@@ -312,11 +312,36 @@ func AddReport(st *State, r Report) {
 
 // DistinctReporters counts users reporting proto/port since t.
 func DistinctReporters(st *State, proto Proto, port int, since time.Time) int {
+	return DistinctReportersOf(st, ReportPort, proto, port, since)
+}
+
+// DistinctReportersOf counts users who sent a report of kind for proto
+// (and port, when port > 0) since t.
+func DistinctReportersOf(st *State, kind ReportKind, proto Proto, port int, since time.Time) int {
 	seen := map[string]bool{}
 	for _, r := range st.Reports {
-		if r.Proto == proto && r.Port == port && r.Time.After(since) {
-			seen[r.UserID] = true
+		if r.KindOrPort() != kind || r.Proto != proto || !r.Time.After(since) {
+			continue
 		}
+		if port > 0 && r.Port != port {
+			continue
+		}
+		seen[r.UserID] = true
 	}
 	return len(seen)
+}
+
+// RecentDuplicate reports whether the same user already sent the same
+// report within d (clients retry; one report per incident is enough).
+func RecentDuplicate(st *State, r Report, d time.Duration) bool {
+	for i := len(st.Reports) - 1; i >= 0; i-- {
+		o := st.Reports[i]
+		if r.Time.Sub(o.Time) > d {
+			break
+		}
+		if o.UserID == r.UserID && o.KindOrPort() == r.KindOrPort() && o.Proto == r.Proto && o.Port == r.Port {
+			return true
+		}
+	}
+	return false
 }

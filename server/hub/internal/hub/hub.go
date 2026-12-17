@@ -206,42 +206,73 @@ func (h *Hub) RotateNow(proto core.Proto) error {
 	return h.Apply()
 }
 
-// ReportBlocked records a client report and rotates if warranted.
-// It returns true when a rotation happened.
-func (h *Hub) ReportBlocked(u *core.User, proto core.Proto, port int, ip string) (bool, error) {
+// ReportResult tells a client what the hub did with its report.
+type ReportResult struct {
+	Accepted bool `json:"accepted"`
+	Rotated  bool `json:"rotated"`
+}
+
+// ReportBlocked handles a client report (see core.ReportKind). Port and
+// protocol reports rotate the affected public ports once enough distinct
+// users agree; server reports are only recorded for the admin.
+func (h *Hub) ReportBlocked(u *core.User, rep core.Report) (ReportResult, error) {
 	now := time.Now()
-	rotated := false
+	rep.Time, rep.UserID = now, u.ID
+	var res ReportResult
 	err := h.Store.Update(func(s *core.Settings, st *core.State) error {
-		if !core.OwnsPort(st, proto, port) {
-			return fmt.Errorf("port %d is not a current %s port", port, proto)
+		kind := rep.KindOrPort()
+		switch kind {
+		case core.ReportPort:
+			if !core.OwnsPort(st, rep.Proto, rep.Port) {
+				return fmt.Errorf("port %d is not a current %s port", rep.Port, rep.Proto)
+			}
+		case core.ReportProtocol:
+			if st.Ports[rep.Proto] == nil {
+				return fmt.Errorf("unknown protocol %q", rep.Proto)
+			}
+		case core.ReportServer:
+			rep.Proto, rep.Port = "", 0
+		default:
+			return fmt.Errorf("unknown report kind %q", rep.Kind)
 		}
-		core.AddReport(st, core.Report{Time: now, UserID: u.ID, Proto: proto, Port: port, IP: ip})
-		r := s.Rotation
-		if !r.AutoRotateOnReport {
+		if core.RecentDuplicate(st, rep, 5*time.Minute) {
 			return nil
 		}
-		ps := st.Ports[proto]
+		core.AddReport(st, rep)
+		res.Accepted = true
+		r := s.Rotation
+		if kind == core.ReportServer || !r.AutoRotateOnReport || s.DirectMode() {
+			return nil
+		}
+		ps := st.Ports[rep.Proto]
 		if now.Sub(ps.LastRotated) < r.MinRotateGap.D() {
 			return nil
 		}
-		if core.DistinctReporters(st, proto, port, ps.LastRotated) < max(1, r.ReportThreshold) {
+		port := rep.Port
+		if kind == core.ReportProtocol {
+			port = 0
+		}
+		if core.DistinctReportersOf(st, kind, rep.Proto, port, ps.LastRotated) < max(1, r.ReportThreshold) {
 			return nil
 		}
-		core.Burn(s, st, proto, port, now)
-		if err := core.Rotate(s, st, proto, now, true); err != nil {
+		if kind == core.ReportPort {
+			// A blocked port stays blocked: never hand it out again soon.
+			core.Burn(s, st, rep.Proto, rep.Port, now)
+		}
+		if err := core.Rotate(s, st, rep.Proto, now, true); err != nil {
 			return err
 		}
-		rotated = true
+		res.Rotated = true
 		return nil
 	})
 	if err != nil {
-		return false, err
+		return ReportResult{}, err
 	}
-	if rotated {
-		log.Printf("rotation: %s port %d reported blocked, rotated", proto, port)
-		return true, h.Apply()
+	if res.Rotated {
+		log.Printf("rotation: %s %s reported blocked (port %d), rotated", rep.Proto, rep.KindOrPort(), rep.Port)
+		return res, h.Apply()
 	}
-	return false, nil
+	return res, nil
 }
 
 // FirewallError returns the last firewall error, if any.

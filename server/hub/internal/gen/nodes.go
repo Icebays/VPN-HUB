@@ -17,6 +17,16 @@ type Node struct {
 	HopEnd int `json:"hop_end,omitempty"`
 	// Ports lists every current public port (OpenVPN multi-remote).
 	Ports []int `json:"ports,omitempty"`
+	// Network is the transport the node depends on ("tcp" or "udp"),
+	// so clients can tell a UDP-restricted network from a blocked node.
+	Network string `json:"network"`
+}
+
+func nodeNetwork(pi core.ProtoInfo) string {
+	if len(pi.L4) == 1 && pi.L4[0] == "udp" {
+		return "udp"
+	}
+	return "tcp"
 }
 
 // HopRange returns "start:end" for hopping nodes.
@@ -65,6 +75,13 @@ func Nodes(s *core.Settings, st *core.State) []Node {
 		default:
 			for _, r := range ps.Current {
 				out = append(out, Node{Tag: fmt.Sprintf("%s %d", name, r.Start), Proto: pi.Proto, Host: host, Port: r.Start})
+			}
+		}
+	}
+	for i := range out {
+		for _, pi := range s.Protos() {
+			if pi.Proto == out[i].Proto {
+				out[i].Network = nodeNetwork(pi)
 			}
 		}
 	}

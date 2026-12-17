@@ -45,6 +45,7 @@ func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {
 		Users         int                   `json:"users"`
 		ActiveUsers   int                   `json:"active_users"`
 		Protocols     []protoStatus         `json:"protocols"`
+		Health        core.Health           `json:"health"`
 		ServerTime    time.Time             `json:"server_time"`
 	}
 	now := time.Now()
@@ -60,6 +61,7 @@ func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {
 			}
 			out.Protocols = append(out.Protocols, ps)
 		}
+		out.Health = core.ComputeHealth(st, now)
 	})
 	out.Version = s.Version
 	out.Firewall = s.Hub.FW.Name()
@@ -361,7 +363,8 @@ func (s *Server) handleReports(w http.ResponseWriter, r *http.Request) {
 			if u := st.FindUser(rp.UserID); u != nil {
 				name = u.Name
 			}
-			out = append(out, map[string]any{"time": rp.Time, "user": name, "proto": rp.Proto, "port": rp.Port, "ip": rp.IP})
+			out = append(out, map[string]any{"time": rp.Time, "user": name, "kind": rp.KindOrPort(), "proto": rp.Proto,
+				"port": rp.Port, "ip": rp.IP, "network": rp.Network, "detail": rp.Detail})
 		}
 	})
 	if out == nil {

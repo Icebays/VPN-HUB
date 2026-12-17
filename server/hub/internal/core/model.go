@@ -272,13 +272,41 @@ type PortState struct {
 	LastRotated time.Time   `json:"last_rotated"`
 }
 
-// Report is a client report that a port appears blocked.
+// ReportKind classifies what a client found blocked.
+type ReportKind string
+
+const (
+	// ReportPort: one port of a protocol fails while its other ports work.
+	ReportPort ReportKind = "port"
+	// ReportProtocol: every port of a protocol fails while other
+	// protocols work (likely DPI identification of the protocol).
+	ReportProtocol ReportKind = "protocol"
+	// ReportServer: nothing on the server was reachable although the
+	// client's own network worked (likely an IP block). Sent late, once
+	// the client can reach the hub again.
+	ReportServer ReportKind = "server"
+)
+
+// Report is a client report that something appears blocked.
 type Report struct {
-	Time   time.Time `json:"time"`
-	UserID string    `json:"user_id"`
-	Proto  Proto     `json:"proto"`
-	Port   int       `json:"port"`
-	IP     string    `json:"ip,omitempty"`
+	Time   time.Time  `json:"time"`
+	UserID string     `json:"user_id"`
+	Kind   ReportKind `json:"kind,omitempty"` // empty = port (older clients)
+	Proto  Proto      `json:"proto,omitempty"`
+	Port   int        `json:"port,omitempty"`
+	IP     string     `json:"ip,omitempty"`
+	// Network is the client's network type (wifi, cellular, ethernet...).
+	Network string `json:"network,omitempty"`
+	// Detail is a short client-side diagnosis, e.g. "tcp-connect-timeout".
+	Detail string `json:"detail,omitempty"`
+}
+
+// KindOrPort returns the report kind, treating empty as ReportPort.
+func (r Report) KindOrPort() ReportKind {
+	if r.Kind == "" {
+		return ReportPort
+	}
+	return r.Kind
 }
 
 // ServerKeys holds generated server-side secrets.

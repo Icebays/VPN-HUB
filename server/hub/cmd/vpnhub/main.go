@@ -4,6 +4,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"flag"
 	"fmt"
@@ -38,6 +39,8 @@ Usage:
   vpnhub rotate [protocol]          rotate all (or one protocol's) public ports now
   vpnhub passwd <new-password>      reset the admin panel password
   vpnhub render server|client <user> [--mode tun|proxy|socks] [--platform P]
+  vpnhub api <METHOD> </api/path> [JSON]   raw admin API call (used by LuCI); binary
+                                    responses are printed as a data: URL
   vpnhub version
 
 DIR defaults to $VPNHUB_DIR or /etc/vpnhub.
@@ -74,6 +77,8 @@ func main() {
 		err = cmdPasswd(args)
 	case "render":
 		err = cmdRender(args)
+	case "api":
+		err = cmdAPI(args)
 	case "version", "--version", "-v":
 		fmt.Println("vpnhub", version)
 	case "help", "-h", "--help":
@@ -203,6 +208,56 @@ func cmdServe(args []string) error {
 		cancel()
 		return err
 	}
+}
+
+// ---- raw API (LuCI) ----
+
+// cmdAPI forwards one admin API request over the control socket and prints
+// the response body. Errors are printed as {"error": ...} on stdout too, so
+// LuCI's fs.exec can show them.
+func cmdAPI(args []string) error {
+	dir, pos, _, err := dirFlag("api", args)
+	if err != nil {
+		return err
+	}
+	fail := func(msg string) error {
+		b, _ := json.Marshal(map[string]string{"error": msg})
+		fmt.Println(string(b))
+		os.Exit(1)
+		return nil
+	}
+	if len(pos) < 2 || !strings.HasPrefix(pos[1], "/api/") {
+		return fail("usage: vpnhub api <METHOD> </api/path> [JSON]")
+	}
+	var rd io.Reader
+	if len(pos) > 2 {
+		rd = strings.NewReader(pos[2])
+	}
+	req, err := http.NewRequest(strings.ToUpper(pos[0]), "http://vpnhub"+pos[1], rd)
+	if err != nil {
+		return fail(err.Error())
+	}
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := control(dir).Do(req)
+	if err != nil {
+		return fail("vpnhub serve is not running: " + err.Error())
+	}
+	defer resp.Body.Close()
+	data, _ := io.ReadAll(resp.Body)
+	ct := resp.Header.Get("Content-Type")
+	switch {
+	case strings.HasPrefix(ct, "application/json"):
+		os.Stdout.Write(data)
+		fmt.Println()
+	case strings.HasPrefix(ct, "image/"):
+		fmt.Printf("data:%s;base64,%s\n", ct, base64.StdEncoding.EncodeToString(data))
+	default:
+		os.Stdout.Write(data)
+	}
+	if resp.StatusCode >= 300 {
+		os.Exit(1)
+	}
+	return nil
 }
 
 // ---- control socket client ----
