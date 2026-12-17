@@ -1,7 +1,9 @@
 package core
 
 import (
+	"fmt"
 	"sort"
+	"strings"
 	"time"
 )
 
@@ -24,17 +26,25 @@ type Alert struct {
 	Last  time.Time  `json:"last"`
 }
 
+// BurnedPort is a port withheld from rotation after being reported blocked.
+type BurnedPort struct {
+	L4    string    `json:"l4"`
+	Port  int       `json:"port"`
+	Until time.Time `json:"until"`
+}
+
 // Health summarises client reports and blocked ports.
 type Health struct {
 	Protocols   map[Proto]*ProtoHealth `json:"protocols"`
 	Alerts      []Alert                `json:"alerts"`
 	BurnedPorts int                    `json:"burned_ports"`
+	Burned      []BurnedPort           `json:"burned"`
 	Reports24h  int                    `json:"reports_24h"`
 }
 
 // ComputeHealth derives Health from the stored reports.
 func ComputeHealth(st *State, now time.Time) Health {
-	h := Health{Protocols: map[Proto]*ProtoHealth{}, Alerts: []Alert{}}
+	h := Health{Protocols: map[Proto]*ProtoHealth{}, Alerts: []Alert{}, Burned: []BurnedPort{}}
 	since := now.Add(-HealthWindow)
 	type key struct {
 		kind  ReportKind
@@ -84,10 +94,17 @@ func ComputeHealth(st *State, now time.Time) Health {
 		}
 		return a.Last.After(b.Last)
 	})
-	for _, until := range st.Burned {
-		if until.After(now) {
-			h.BurnedPorts++
+	for k, until := range st.Burned {
+		if !until.After(now) {
+			continue
+		}
+		h.BurnedPorts++
+		var b BurnedPort
+		if _, err := fmt.Sscanf(strings.Replace(k, "/", " ", 1), "%s %d", &b.L4, &b.Port); err == nil {
+			b.Until = until
+			h.Burned = append(h.Burned, b)
 		}
 	}
+	sort.Slice(h.Burned, func(i, j int) bool { return h.Burned[i].Port < h.Burned[j].Port })
 	return h
 }

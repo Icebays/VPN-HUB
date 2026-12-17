@@ -19,6 +19,9 @@ func TestComputeHealth(t *testing.T) {
 	if h.Reports24h != 4 || h.BurnedPorts != 1 {
 		t.Fatalf("reports=%d burned=%d", h.Reports24h, h.BurnedPorts)
 	}
+	if len(h.Burned) != 1 || h.Burned[0].Port != 1 || h.Burned[0].L4 != "tcp" {
+		t.Fatalf("burned = %+v", h.Burned)
+	}
 	if got := h.Protocols[ProtoSS].PortReports; got != 2 {
 		t.Fatalf("ss port reporters = %d", got)
 	}
