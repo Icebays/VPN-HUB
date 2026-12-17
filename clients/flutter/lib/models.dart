@@ -1,0 +1,204 @@
+/// Data model of the VPN-HUB client.
+library;
+
+/// One connectable node, as reported by the hub's `/s/<token>/info`.
+class NodeInfo {
+  NodeInfo({required this.tag, required this.proto, required this.host, required this.port, this.hopEnd, String? network})
+    : network = network ?? (const {'hysteria2', 'wireguard', 'openvpn'}.contains(proto) ? 'udp' : 'tcp');
+
+  final String tag;
+  final String proto;
+  final String host;
+  final int port;
+  final int? hopEnd;
+
+  /// Transport the node depends on: `tcp` or `udp`.
+  final String network;
+
+  bool get isUdp => network == 'udp';
+
+  /// WireGuard / OpenVPN are full tunnels; the rest are proxy protocols.
+  bool get isTunnel => proto == 'wireguard' || proto == 'openvpn';
+
+  String get portLabel => hopEnd != null && hopEnd! > 0 ? '$port-$hopEnd' : '$port';
+
+  static String protoLabel(String p) =>
+      const {
+        'vless-reality': 'VLESS-Reality',
+        'hysteria2': 'Hysteria2',
+        'shadowsocks': 'Shadowsocks',
+        'vmess-ws': 'VMess-WS',
+        'wireguard': 'WireGuard',
+        'openvpn': 'OpenVPN',
+      }[p] ??
+      p;
+
+  factory NodeInfo.fromJson(Map<String, dynamic> j) => NodeInfo(
+    tag: j['tag'] as String,
+    proto: j['proto'] as String,
+    host: j['host'] as String? ?? '',
+    port: (j['port'] as num?)?.toInt() ?? 0,
+    hopEnd: (j['hop_end'] as num?)?.toInt(),
+    network: j['network'] as String?,
+  );
+
+  Map<String, dynamic> toJson() => {
+    'tag': tag,
+    'proto': proto,
+    'host': host,
+    'port': port,
+    if (hopEnd != null) 'hop_end': hopEnd,
+    'network': network,
+  };
+}
+
+/// A subscription imported from a hub.
+class Profile {
+  Profile({
+    required this.id,
+    required this.name,
+    required this.subUrl,
+    this.certSha256,
+    this.nodes = const [],
+    this.updatedAt,
+    this.expiresAt,
+    this.nextRotation,
+    this.updateHours = 1,
+  });
+
+  final String id;
+  String name;
+
+  /// `https://host:port/s/<token>`
+  final String subUrl;
+
+  /// SHA-256 (hex) of the hub's self-signed panel certificate, if pinned.
+  final String? certSha256;
+
+  List<NodeInfo> nodes;
+  DateTime? updatedAt;
+  DateTime? expiresAt;
+  DateTime? nextRotation;
+  int updateHours;
+
+  /// Parses `vpnhub://import?url=...&fp=...&name=...` or a plain https URL.
+  static Profile? fromLink(String link) {
+    link = link.trim();
+    Uri? u = Uri.tryParse(link);
+    if (u == null) return null;
+    String? sub;
+    String? fp;
+    String name = 'VPN-HUB';
+    if (u.scheme == 'vpnhub') {
+      sub = u.queryParameters['url'];
+      fp = u.queryParameters['fp'];
+      name = u.queryParameters['name'] ?? name;
+    } else if (u.scheme == 'http' || u.scheme == 'https') {
+      sub = link.split('?').first;
+      name = u.host;
+    }
+    if (sub == null || !sub.contains('/s/')) return null;
+    return Profile(
+      id: DateTime.now().microsecondsSinceEpoch.toRadixString(36),
+      name: name,
+      subUrl: sub.replaceAll(RegExp(r'/+$'), ''),
+      certSha256: (fp == null || fp.isEmpty) ? null : fp.toLowerCase(),
+    );
+  }
+
+  NodeInfo? nodeByTag(String tag) {
+    for (final n in nodes) {
+      if (n.tag == tag) return n;
+    }
+    return null;
+  }
+
+  factory Profile.fromJson(Map<String, dynamic> j) => Profile(
+    id: j['id'] as String,
+    name: j['name'] as String,
+    subUrl: j['sub_url'] as String,
+    certSha256: j['cert_sha256'] as String?,
+    nodes: ((j['nodes'] as List?) ?? []).map((e) => NodeInfo.fromJson(e as Map<String, dynamic>)).toList(),
+    updatedAt: DateTime.tryParse(j['updated_at'] as String? ?? ''),
+    expiresAt: DateTime.tryParse(j['expires_at'] as String? ?? ''),
+    nextRotation: DateTime.tryParse(j['next_rotation'] as String? ?? ''),
+    updateHours: (j['update_hours'] as num?)?.toInt() ?? 1,
+  );
+
+  Map<String, dynamic> toJson() => {
+    'id': id,
+    'name': name,
+    'sub_url': subUrl,
+    'cert_sha256': certSha256,
+    'nodes': nodes.map((e) => e.toJson()).toList(),
+    'updated_at': updatedAt?.toIso8601String(),
+    'expires_at': expiresAt?.toIso8601String(),
+    'next_rotation': nextRotation?.toIso8601String(),
+    'update_hours': updateHours,
+  };
+}
+
+/// How traffic is captured on desktop platforms.
+enum DesktopMode {
+  /// Set the OS system proxy (no admin rights needed).
+  proxy,
+
+  /// Full-device TUN (needs administrator / root).
+  tun,
+}
+
+/// How the app picks the node traffic goes through.
+enum SelectionMode {
+  /// Score every node on success rate, latency, jitter, transport and
+  /// protocol stealth; re-evaluate on network changes.
+  smart,
+
+  /// sing-box url-test: lowest latency.
+  auto,
+
+  /// The user's choice.
+  manual,
+}
+
+/// What smart selection optimises for.
+enum Preference { balanced, speed, stealth }
+
+class AppSettings {
+  AppSettings({
+    this.desktopMode = DesktopMode.proxy,
+    this.bypassCN = true,
+    this.autoReport = true,
+    this.mixedPort = 2080,
+    this.selection = SelectionMode.smart,
+    this.preference = Preference.balanced,
+  });
+
+  DesktopMode desktopMode;
+  SelectionMode selection;
+  Preference preference;
+  bool bypassCN;
+
+  /// Report nodes that fail health checks so the hub rotates their ports.
+  bool autoReport;
+  int mixedPort;
+
+  factory AppSettings.fromJson(Map<String, dynamic> j) => AppSettings(
+    desktopMode: j['desktop_mode'] == 'tun' ? DesktopMode.tun : DesktopMode.proxy,
+    bypassCN: j['bypass_cn'] as bool? ?? true,
+    autoReport: j['auto_report'] as bool? ?? true,
+    mixedPort: (j['mixed_port'] as num?)?.toInt() ?? 2080,
+    selection: SelectionMode.values.firstWhere((v) => v.name == j['selection'], orElse: () => SelectionMode.smart),
+    preference: Preference.values.firstWhere((v) => v.name == j['preference'], orElse: () => Preference.balanced),
+  );
+
+  Map<String, dynamic> toJson() => {
+    'desktop_mode': desktopMode.name,
+    'bypass_cn': bypassCN,
+    'auto_report': autoReport,
+    'mixed_port': mixedPort,
+    'selection': selection.name,
+    'preference': preference.name,
+  };
+}
+
+enum CoreStatus { stopped, connecting, connected, stopping, error }

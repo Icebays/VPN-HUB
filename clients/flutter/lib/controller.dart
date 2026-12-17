@@ -1,0 +1,508 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:math';
+
+import 'package:flutter/foundation.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import 'dart:io';
+
+import 'core/clash_api.dart';
+import 'core/diagnosis.dart';
+import 'core/vpn_core.dart';
+import 'hub_client.dart';
+import 'models.dart';
+
+/// App state: profiles, settings, the running core and the anti-blocking
+/// loop (subscription refresh after port rotation, health checks, reports).
+class AppController extends ChangeNotifier {
+  AppController({VpnCore? core}) : core = core ?? VpnCore();
+
+  final VpnCore core;
+  final List<Profile> profiles = [];
+  AppSettings settings = AppSettings();
+  String? activeId;
+
+  /// Latest latency per node tag (null = failed, absent = untested).
+  final Map<String, int?> delays = {};
+  String? selectedNode; // what the "proxy" selector currently uses
+  String? autoNode; // what "auto" (url-test) picked
+  String? message;
+  bool busy = false;
+
+  late String _apiSecret;
+  String? _runningConfig;
+  Timer? _evalTimer;
+  Timer? _netTimer;
+  Timer? _refreshTimer;
+  Timer? _netDebounce;
+  String? _netFingerprint;
+  bool _evaluating = false;
+  bool get evaluating => _evaluating;
+  final Map<String, int> _findingRounds = {};
+
+  /// Latest network diagnosis (null until the first evaluation).
+  Diagnosis? diagnosis;
+  DateTime? lastEvaluated;
+
+  /// wifi / cellular / ethernet / other.
+  String networkType = 'other';
+
+  /// Recent automatic actions, newest first (shown in the UI).
+  final List<AppEvent> events = [];
+
+  /// Probe targets; overridable for tests. [probeUrl] is tested through
+  /// each node by the core and must be https: sing-box ignores http URLs.
+  String probeUrl = 'https://www.gstatic.com/generate_204';
+  List<String> localProbeUrls = const [
+    'http://connect.rom.miui.com/generate_204',
+    'http://www.qualcomm.cn/generate_204',
+    'http://cp.cloudflare.com/generate_204',
+  ];
+  StreamSubscription<CoreStatus>? _statusSub;
+
+  CoreStatus get status => core.status;
+  bool get connected => status == CoreStatus.connected;
+  Profile? get active => profiles.where((p) => p.id == activeId).firstOrNull;
+  ClashApi get clash => ClashApi(_apiSecret);
+
+  static const _kProfiles = 'profiles';
+  static const _kSettings = 'settings';
+  static const _kActive = 'active';
+  static const _kSecret = 'api_secret';
+  static const _kPendingServer = 'pending_server_report';
+
+  Future<void> load() async {
+    final p = await SharedPreferences.getInstance();
+    final list = p.getString(_kProfiles);
+    if (list != null) {
+      profiles
+        ..clear()
+        ..addAll((jsonDecode(list) as List).map((e) => Profile.fromJson(e as Map<String, dynamic>)));
+    }
+    final s = p.getString(_kSettings);
+    if (s != null) settings = AppSettings.fromJson(jsonDecode(s) as Map<String, dynamic>);
+    activeId = p.getString(_kActive) ?? profiles.firstOrNull?.id;
+    _apiSecret = p.getString(_kSecret) ?? _randomSecret();
+    await p.setString(_kSecret, _apiSecret);
+    _statusSub = core.statusStream.listen((st) {
+      if (st == CoreStatus.connected) {
+        _startLoops();
+        unawaited(evaluate());
+      } else if (st != CoreStatus.connecting) {
+        _stopLoops();
+      }
+      if (st == CoreStatus.error) message = core.lastError;
+      notifyListeners();
+    });
+    notifyListeners();
+  }
+
+  static String _randomSecret() {
+    final r = Random.secure();
+    return List.generate(24, (_) => r.nextInt(16).toRadixString(16)).join();
+  }
+
+  Future<void> _save() async {
+    final p = await SharedPreferences.getInstance();
+    await p.setString(_kProfiles, jsonEncode(profiles.map((e) => e.toJson()).toList()));
+    await p.setString(_kSettings, jsonEncode(settings.toJson()));
+    if (activeId != null) await p.setString(_kActive, activeId!);
+  }
+
+  Future<void> saveSettings() async {
+    await _save();
+    notifyListeners();
+    if (connected) await reconnect();
+  }
+
+  /// Selection mode / preference changes need no reconnect.
+  Future<void> saveSelectionSettings() async {
+    await _save();
+    notifyListeners();
+    if (!connected) return;
+    if (settings.selection == SelectionMode.auto) {
+      await selectNode('auto', manual: false);
+    }
+    await evaluate();
+  }
+
+  HubClient _hub(Profile p) => HubClient(p, proxyPort: connected ? settings.mixedPort : null);
+
+  // ---- profiles ----
+
+  Future<Profile> importLink(String link) async {
+    final p = Profile.fromLink(link);
+    if (p == null) throw const HubException('無法識別的鏈接，請使用面板上的 VPN-HUB 導入鏈接或訂閱鏈接');
+    final existing = profiles.where((e) => e.subUrl == p.subUrl).firstOrNull;
+    final target = existing ?? p;
+    await _hub(target).refreshInfo();
+    if (existing == null) profiles.add(p);
+    activeId ??= target.id;
+    await _save();
+    notifyListeners();
+    return target;
+  }
+
+  Future<void> removeProfile(Profile p) async {
+    if (p.id == activeId && connected) await disconnect();
+    profiles.remove(p);
+    if (activeId == p.id) activeId = profiles.firstOrNull?.id;
+    await _save();
+    notifyListeners();
+  }
+
+  Future<void> selectProfile(Profile p) async {
+    final wasConnected = connected;
+    activeId = p.id;
+    await _save();
+    notifyListeners();
+    if (wasConnected) await reconnect();
+  }
+
+  Future<void> updateProfile(Profile p) async {
+    await _hub(p).refreshInfo();
+    await _save();
+    notifyListeners();
+  }
+
+  // ---- connection ----
+
+  Future<String> _fetchConfig(Profile p) async {
+    final hub = _hub(p);
+    final cfg = await hub.fetchConfig(
+      platform: core.platform,
+      mode: core.profileMode(settings),
+      bypassCN: settings.bypassCN,
+      mixedPort: settings.mixedPort,
+      apiSecret: _apiSecret,
+    );
+    try {
+      await hub.refreshInfo();
+      await _save();
+    } catch (_) {}
+    return cfg;
+  }
+
+  Future<void> connect() async {
+    final p = active;
+    if (p == null) {
+      message = '請先導入訂閱';
+      notifyListeners();
+      return;
+    }
+    await _guard(() async {
+      final cfg = await _fetchConfig(p);
+      _runningConfig = cfg;
+      delays.clear();
+      await core.start(cfg);
+    });
+  }
+
+  Future<void> disconnect() async {
+    await _guard(() async {
+      await core.stop();
+      _runningConfig = null;
+    });
+  }
+
+  Future<void> reconnect() async {
+    await disconnect();
+    await connect();
+  }
+
+  Future<void> toggle() => connected || status == CoreStatus.connecting ? disconnect() : connect();
+
+  Future<void> _guard(Future<void> Function() f) async {
+    busy = true;
+    message = null;
+    notifyListeners();
+    try {
+      await f();
+    } catch (e) {
+      message = e.toString();
+    } finally {
+      busy = false;
+      notifyListeners();
+    }
+  }
+
+  /// Selects a node. A choice by the user switches to manual mode, unless
+  /// it is "auto".
+  Future<void> selectNode(String tag, {bool manual = true}) async {
+    try {
+      await clash.select('proxy', tag);
+      selectedNode = tag;
+      if (manual) {
+        final mode = tag == 'auto' ? SelectionMode.auto : SelectionMode.manual;
+        if (settings.selection != mode) {
+          settings.selection = mode;
+          await _save();
+        }
+      }
+      notifyListeners();
+    } catch (e) {
+      message = '切換節點失敗：$e';
+      notifyListeners();
+    }
+  }
+
+  Future<void> refreshDelays() async {
+    final p = active;
+    if (p == null || !connected) return;
+    try {
+      selectedNode = await clash.now('proxy');
+      autoNode = await clash.now('auto');
+    } catch (_) {}
+    await Future.wait(
+      p.nodes.map((n) async {
+        delays[n.tag] = await clash.delay(n.tag);
+        notifyListeners();
+      }),
+    );
+    notifyListeners();
+  }
+
+  // ---- anti-blocking loop ----
+
+  void _startLoops() {
+    _stopLoops();
+    _evalTimer = Timer.periodic(const Duration(minutes: 2), (_) => evaluate());
+    _netTimer = Timer.periodic(const Duration(seconds: 10), (_) => _watchNetwork());
+    _refreshTimer = Timer.periodic(const Duration(minutes: 10), (_) => _maybeRefresh());
+    unawaited(_watchNetwork());
+  }
+
+  void _stopLoops() {
+    _evalTimer?.cancel();
+    _netTimer?.cancel();
+    _refreshTimer?.cancel();
+    _netDebounce?.cancel();
+    _evalTimer = _netTimer = _refreshTimer = _netDebounce = null;
+  }
+
+  void _log(String text, {bool warn = false}) {
+    events.insert(0, AppEvent(DateTime.now(), text, warn: warn));
+    if (events.length > 30) events.removeLast();
+    debugPrint('vpnhub: $text');
+  }
+
+  /// Re-download the profile when the hub has rotated (or will rotate)
+  /// ports, or when the advertised update interval has passed.
+  Future<void> _maybeRefresh({bool force = false}) async {
+    final p = active;
+    if (p == null || !connected) return;
+    final now = DateTime.now();
+    final due =
+        force ||
+        p.updatedAt == null ||
+        now.difference(p.updatedAt!) > Duration(hours: max(1, p.updateHours)) ||
+        (p.nextRotation != null && now.isAfter(p.nextRotation!));
+    if (!due) return;
+    try {
+      final cfg = await _fetchConfig(p);
+      if (cfg != _runningConfig) {
+        _log('伺服器端口已更新，已重新載入設定');
+        _runningConfig = cfg;
+        await core.start(cfg);
+      }
+    } catch (e) {
+      debugPrint('refresh failed: $e');
+    }
+  }
+
+  /// Re-evaluates soon after the device changes network (Wi-Fi <-> 4G,
+  /// new hotspot...), since the best protocol depends on the network.
+  Future<void> _watchNetwork() async {
+    List<NetworkInterface> list;
+    try {
+      list = await NetworkInterface.list(includeLoopback: false);
+    } catch (_) {
+      return;
+    }
+    // Ignore our own tunnel interfaces.
+    list = list.where((i) => !RegExp(r'^(tun|utun|sing|wg|ppp-vpn|vpnhub)').hasMatch(i.name)).toList();
+    final fp = (list.map((i) => '${i.name}=${i.addresses.map((a) => a.address).join(',')}').toList()..sort()).join(';');
+    final type = networkTypeOf(list.map((i) => i.name));
+    if (_netFingerprint == null) {
+      _netFingerprint = fp;
+      networkType = type;
+      return;
+    }
+    if (fp == _netFingerprint) return;
+    _netFingerprint = fp;
+    networkType = type;
+    _findingRounds.clear(); // old findings belong to the old network
+    _log('網絡已變更（${_netLabel(type)}），重新評估線路');
+    notifyListeners();
+    _netDebounce?.cancel();
+    _netDebounce = Timer(const Duration(seconds: 3), () => evaluate());
+  }
+
+  static String _netLabel(String t) => const {'wifi': 'Wi-Fi', 'cellular': '流動數據', 'ethernet': '有線網絡'}[t] ?? '其他網絡';
+
+  /// Whether the device itself can reach the internet (mainland sites).
+  ///
+  /// Done with a plain HTTP request rather than the core's delay test:
+  /// sing-box replaces `http://` test URLs with its default
+  /// (www.gstatic.com), which is blocked in mainland China, so a delay
+  /// test through `direct` would always report "offline" there.
+  Future<bool> _probeLocal() async {
+    Future<bool> one(String url) async {
+      final c = HttpClient()
+        ..findProxy = ((_) => 'DIRECT')
+        ..connectionTimeout = const Duration(seconds: 4);
+      try {
+        final req = await c.getUrl(Uri.parse(url)).timeout(const Duration(seconds: 4));
+        final resp = await req.close().timeout(const Duration(seconds: 4));
+        await resp.drain<void>();
+        return resp.statusCode < 500;
+      } catch (_) {
+        return false;
+      } finally {
+        c.close(force: true);
+      }
+    }
+
+    final results = await Future.wait(localProbeUrls.map(one));
+    return results.any((ok) => ok);
+  }
+
+  Future<NodeProbe> _probeNode(NodeInfo n) async {
+    final samples = <int?>[];
+    for (var i = 0; i < 3; i++) {
+      samples.add(await clash.delay(n.tag, url: probeUrl, timeoutMs: 5000));
+    }
+    return NodeProbe(n, samples);
+  }
+
+  /// Probes the local network and every node, then
+  ///  * picks the best node for the current network (smart mode),
+  ///  * reports ports / protocols that look blocked (after two rounds),
+  ///  * remembers a probable server IP block and reports it once the hub
+  ///    is reachable again.
+  Future<void> evaluate() async {
+    final p = active;
+    if (p == null || !connected || _evaluating || p.nodes.isEmpty) return;
+    _evaluating = true;
+    notifyListeners();
+    try {
+      final localOk = await _probeLocal();
+      final probes = await Future.wait(p.nodes.map(_probeNode));
+      if (!connected) return;
+      String? current;
+      try {
+        current = await clash.now('proxy');
+        autoNode = await clash.now('auto');
+      } catch (_) {}
+      final d = diagnose(probes: probes, localOk: localOk, current: current, preference: settings.preference);
+      final previous = diagnosis?.condition;
+      diagnosis = d;
+      lastEvaluated = DateTime.now();
+      for (final pr in probes) {
+        delays[pr.node.tag] = pr.median;
+      }
+      selectedNode = current;
+      if (d.condition != previous) {
+        switch (d.condition) {
+          case NetCondition.offline:
+            _log('本機網絡無法上網，暫停偵測', warn: true);
+          case NetCondition.udpRestricted:
+            _log('目前網絡限制 UDP，已改用 TCP 協議', warn: true);
+          case NetCondition.serverUnreachable:
+            _log('所有節點都無法連接：伺服器 IP 可能被封鎖', warn: true);
+          default:
+        }
+      }
+
+      // Selection.
+      if (settings.selection == SelectionMode.smart && d.best != null && d.best != current) {
+        await clash.select('proxy', d.best!);
+        selectedNode = d.best;
+        final n = p.nodeByTag(d.best!);
+        _log('智能選擇：${n == null ? d.best : '${NodeInfo.protoLabel(n.proto)} ${n.portLabel}'}');
+      } else if (settings.selection == SelectionMode.auto && current != 'auto') {
+        await clash.select('proxy', 'auto');
+        selectedNode = 'auto';
+      }
+
+      await _handleFindings(p, d);
+      if (d.condition == NetCondition.normal || d.condition == NetCondition.udpRestricted) {
+        await _flushServerReport(p);
+      }
+    } catch (e) {
+      debugPrint('evaluate failed: $e');
+    } finally {
+      _evaluating = false;
+      notifyListeners();
+    }
+  }
+
+  Future<void> _handleFindings(Profile p, Diagnosis d) async {
+    final keys = d.findings.map((f) => f.key).toSet();
+    _findingRounds.removeWhere((k, _) => !keys.contains(k));
+    var rotated = false;
+    for (final f in d.findings) {
+      final rounds = (_findingRounds[f.key] ?? 0) + 1;
+      _findingRounds[f.key] = rounds;
+      if (rounds != 2) continue; // act once, after it was seen twice in a row
+      switch (f.kind) {
+        case FindingKind.server:
+          final prefs = await SharedPreferences.getInstance();
+          await prefs.setString(_kPendingServer, DateTime.now().toIso8601String());
+          // The hub may have moved to a new IP: try the subscription.
+          unawaited(_maybeRefresh(force: true));
+        case FindingKind.port:
+        case FindingKind.protocol:
+          final n = f.node!;
+          final what = f.kind == FindingKind.port
+              ? '${NodeInfo.protoLabel(n.proto)} 端口 ${n.portLabel} 疑似被封'
+              : '${NodeInfo.protoLabel(n.proto)} 協議疑似被識別封鎖';
+          if (!settings.autoReport) {
+            _log(what, warn: true);
+            continue;
+          }
+          try {
+            final r = await _hub(p).report(
+              kind: f.kind.name,
+              proto: n.proto,
+              port: f.kind == FindingKind.port ? n.port : 0,
+              network: networkType,
+              detail: f.detail,
+            );
+            rotated |= r;
+            _log(r ? '$what，伺服器已更換端口' : '$what，已通知伺服器', warn: true);
+          } catch (e) {
+            _log('$what（回報失敗：$e）', warn: true);
+          }
+      }
+    }
+    if (rotated) await _maybeRefresh(force: true);
+  }
+
+  Future<void> _flushServerReport(Profile p) async {
+    final prefs = await SharedPreferences.getInstance();
+    final since = prefs.getString(_kPendingServer);
+    if (since == null || !settings.autoReport) return;
+    try {
+      await _hub(p).report(kind: 'server', network: networkType, detail: 'unreachable since $since');
+      await prefs.remove(_kPendingServer);
+      _log('已向伺服器回報先前的連接中斷');
+    } catch (_) {}
+  }
+
+  @override
+  void dispose() {
+    _stopLoops();
+    _statusSub?.cancel();
+    super.dispose();
+  }
+}
+
+/// One automatic action shown in the activity list.
+class AppEvent {
+  AppEvent(this.time, this.text, {this.warn = false});
+  final DateTime time;
+  final String text;
+  final bool warn;
+}

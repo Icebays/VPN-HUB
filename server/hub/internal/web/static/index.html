@@ -1,0 +1,156 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0F1A2B">
+<meta name="robots" content="noindex, nofollow">
+<meta name="view-transition" content="same-origin">
+<title>VPN-HUB</title>
+<link rel="preload" href="fonts/barlow-sc-500.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="style.css">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='14' fill='%230F1A2B'/%3E%3Cpath d='M16 16 L30 9 A15 15 0 0 1 30 23 Z' fill='%23F2B544'/%3E%3Ccircle cx='16' cy='16' r='4' fill='%23F2B544'/%3E%3C/svg%3E">
+</head>
+<body>
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-mark" viewBox="0 0 32 32"><circle cx="16" cy="16" r="13" fill="none" stroke="currentColor" stroke-width="2" opacity=".35"/><path d="M16 16 L31 8.5 A16 16 0 0 1 31 23.5 Z" fill="currentColor" opacity=".55"/><circle cx="16" cy="16" r="4.5" fill="currentColor"/></symbol>
+  <symbol id="i-dash" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M12 12 L18 8" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><circle cx="12" cy="12" r="1.8" fill="currentColor"/></symbol>
+  <symbol id="i-users" viewBox="0 0 24 24"><circle cx="9" cy="8.5" r="3.5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M2.8 19.5c.8-3.3 3.3-5 6.2-5s5.4 1.7 6.2 5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><path d="M15.5 5.3a3.4 3.4 0 0 1 0 6.4M18 14.8c1.7.7 2.8 2.2 3.2 4.7" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></symbol>
+  <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 2.8 4.5 5.6v5.8c0 4.7 3.1 8.3 7.5 9.8 4.4-1.5 7.5-5.1 7.5-9.8V5.6z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M12 8v5M12 16v.2" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
+  <symbol id="i-gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M12 2.5v2.6M12 18.9v2.6M21.5 12h-2.6M5.1 12H2.5M18.7 5.3l-1.8 1.8M7.1 16.9l-1.8 1.8M18.7 18.7l-1.8-1.8M7.1 7.1 5.3 5.3" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></symbol>
+  <symbol id="i-out" viewBox="0 0 24 24"><path d="M14 4h4.5A1.5 1.5 0 0 1 20 5.5v13a1.5 1.5 0 0 1-1.5 1.5H14M10 8l-4 4 4 4M6 12h10" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-rotate" viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.3-5.6M20 4v4.5h-4.5" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
+  <symbol id="i-copy" viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="12" rx="2" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M16 8V5.5A1.5 1.5 0 0 0 14.5 4h-9A1.5 1.5 0 0 0 4 5.5v9A1.5 1.5 0 0 0 5.5 16H8" fill="none" stroke="currentColor" stroke-width="1.8"/></symbol>
+</svg>
+
+<!-- Sign in -->
+<section id="login" class="login" hidden>
+  <svg class="beam" viewBox="0 0 1000 1000" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+    <defs>
+      <radialGradient id="beam-g" cx="0" cy="0.5" r="1">
+        <stop offset="0" stop-color="#F2B544" stop-opacity=".55"/>
+        <stop offset="1" stop-color="#F2B544" stop-opacity="0"/>
+      </radialGradient>
+    </defs>
+    <g class="beam-arm"><path d="M500 500 L1400 330 L1400 670 Z" fill="url(#beam-g)"/></g>
+    <circle cx="500" cy="500" r="9" fill="#F2B544"/>
+  </svg>
+  <form id="login-form" class="login-card" autocomplete="on">
+    <div class="brand"><svg><use href="#i-mark"/></svg><span>VPN-HUB</span></div>
+    <h1>登入管理面板</h1>
+    <label class="field">帳號<input name="username" autocomplete="username" required autofocus></label>
+    <label class="field">密碼<input name="password" type="password" autocomplete="current-password" required></label>
+    <button class="btn primary wide" type="submit">登入</button>
+    <p id="login-error" class="form-error" role="alert"></p>
+  </form>
+</section>
+
+<!-- App -->
+<div id="app" class="shell" hidden>
+  <nav class="rail" aria-label="主選單">
+    <a class="brand" href="#dashboard"><svg><use href="#i-mark"/></svg><span id="site-name">VPN-HUB</span></a>
+    <div class="nav" id="nav">
+      <a href="#dashboard" data-view="dashboard"><svg><use href="#i-dash"/></svg><span>總覽</span></a>
+      <a href="#users" data-view="users"><svg><use href="#i-users"/></svg><span>用戶</span></a>
+      <a href="#reports" data-view="reports"><svg><use href="#i-shield"/></svg><span>封鎖紀錄</span><b class="dot" id="report-dot" hidden></b></a>
+      <a href="#settings" data-view="settings"><svg><use href="#i-gear"/></svg><span>設定</span></a>
+    </div>
+    <button id="logout" class="nav-foot" type="button"><svg><use href="#i-out"/></svg><span>登出</span></button>
+  </nav>
+
+  <main id="main" tabindex="-1">
+    <!-- Dashboard -->
+    <section class="view" id="view-dashboard" aria-labelledby="h-dash">
+      <header class="view-head">
+        <div>
+          <h1 id="h-dash">總覽</h1>
+          <p class="lede" id="dash-lede">正在讀取伺服器狀態…</p>
+        </div>
+        <button class="btn" id="rotate-all" type="button"><svg><use href="#i-rotate"/></svg>立即輪換全部端口</button>
+      </header>
+
+      <div class="dash-top">
+        <figure class="dial-wrap">
+          <svg id="dial" class="dial" viewBox="-160 -160 320 320" role="img" aria-labelledby="dial-title">
+            <title id="dial-title">端口輪換盤</title>
+          </svg>
+          <figcaption class="dial-legend">
+            <span><i class="sw cur"></i>使用中</span>
+            <span><i class="sw ret"></i>寬限中</span>
+            <span><i class="sw burn"></i>被封（黑名單）</span>
+          </figcaption>
+        </figure>
+
+        <div class="health">
+          <h2>健康狀況</h2>
+          <ul id="alerts" class="alerts"></ul>
+          <dl id="facts" class="facts"></dl>
+        </div>
+      </div>
+
+      <h2 class="section-title">協議與端口</h2>
+      <div id="protocols" class="protocols"></div>
+    </section>
+
+    <!-- Users -->
+    <section class="view" id="view-users" aria-labelledby="h-users" hidden>
+      <header class="view-head">
+        <div>
+          <h1 id="h-users">用戶</h1>
+          <p class="lede" id="users-lede">每位用戶有獨立的訂閱鏈接和密鑰，可隨時停用或重置。</p>
+        </div>
+        <button class="btn primary" id="add-user" type="button"><svg><use href="#i-plus"/></svg>新增用戶</button>
+      </header>
+      <div id="user-list" class="user-list"></div>
+    </section>
+
+    <!-- Reports -->
+    <section class="view" id="view-reports" aria-labelledby="h-reports" hidden>
+      <header class="view-head">
+        <div>
+          <h1 id="h-reports">封鎖紀錄</h1>
+          <p class="lede">客戶端偵測到端口、協議或伺服器無法連接時會自動回報，伺服器據此即時更換端口。</p>
+        </div>
+      </header>
+      <ol id="timeline" class="timeline"></ol>
+    </section>
+
+    <!-- Settings -->
+    <section class="view" id="view-settings" aria-labelledby="h-settings" hidden>
+      <header class="view-head">
+        <div>
+          <h1 id="h-settings">設定</h1>
+          <p class="lede">修改後按「儲存並套用」，端口與協議變更即時生效，不會中斷現有連接。</p>
+        </div>
+      </header>
+      <form id="settings-form" class="settings"></form>
+      <form id="password-form" class="settings pw">
+        <section class="group">
+          <div class="group-head"><h2>管理員密碼</h2><p>更新後需要重新登入。</p></div>
+          <div class="group-body grid-2">
+            <label class="field">目前密碼<input name="old" type="password" autocomplete="current-password" required></label>
+            <label class="field">新密碼（至少 8 位）<input name="new" type="password" minlength="8" autocomplete="new-password" required></label>
+          </div>
+          <div class="group-actions"><button class="btn" type="submit">更新密碼</button></div>
+        </section>
+      </form>
+    </section>
+  </main>
+</div>
+
+<div id="drawer" class="drawer" hidden>
+  <div class="drawer-scrim" data-close></div>
+  <aside class="drawer-panel" role="dialog" aria-modal="true" aria-labelledby="drawer-title">
+    <button class="icon-btn drawer-x" type="button" data-close aria-label="關閉"><svg><use href="#i-x"/></svg></button>
+    <div id="drawer-body"></div>
+  </aside>
+</div>
+
+<dialog id="modal" class="modal"><div id="modal-body"></div></dialog>
+<div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+<script src="app.js"></script>
+</body>
+</html>

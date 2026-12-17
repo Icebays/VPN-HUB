@@ -1,0 +1,35 @@
+# VPN-HUB with Docker Compose.
+#   cd server/docker && docker compose up -d
+#   docker compose logs vpnhub        # shows the panel URL + admin password
+#   docker compose exec vpnhub vpnhub user add alice
+services:
+  vpnhub:
+    image: ghcr.io/icebays/vpn-hub:latest
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile
+    container_name: vpnhub
+    # Host networking: the hub programs port-rotation NAT rules on the host
+    # and the rotating public ports must reach sing-box directly.
+    network_mode: host
+    cap_add:
+      - NET_ADMIN
+    volumes:
+      - ./data:/etc/vpnhub
+    environment:
+      # Public IP or domain clients connect to (auto-detected when empty).
+      VPNHUB_HOST: ""
+      VPNHUB_PANEL_PORT: "8443"
+      # Leave empty to generate a random admin password (see logs).
+      VPNHUB_ADMIN_PASS: ""
+      VPNHUB_FIRST_USER: "user1"
+      # self-signed | acme (needs VPNHUB_DOMAIN + port 80) | off
+      VPNHUB_PANEL_TLS: "self-signed"
+      VPNHUB_DOMAIN: ""
+      # auto | nft | iptables | none
+      VPNHUB_FIREWALL: "auto"
+      TZ: Asia/Hong_Kong
+    restart: unless-stopped
+    logging:
+      options:
+        max-size: "10m"

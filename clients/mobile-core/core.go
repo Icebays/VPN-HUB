@@ -1,0 +1,94 @@
+// Package vpnhubcore is a small gomobile wrapper around sing-box for the
+// iOS Network Extension. The extension runs sing-box with a local SOCKS
+// inbound and moves packets from the utun device into it with
+// hev-socks5-tunnel — the same design as the Android client.
+//
+// Build: gomobile bind -target ios -tags "$TAGS" -o Vpnhubcore.xcframework .
+package vpnhubcore
+
+import (
+	"context"
+	"errors"
+	"os"
+	"runtime/debug"
+	"sync"
+
+	box "github.com/sagernet/sing-box"
+	C "github.com/sagernet/sing-box/constant"
+	"github.com/sagernet/sing-box/experimental/deprecated"
+	"github.com/sagernet/sing-box/include"
+	"github.com/sagernet/sing-box/log"
+	"github.com/sagernet/sing-box/option"
+	"github.com/sagernet/sing/common/json"
+	"github.com/sagernet/sing/service"
+)
+
+var (
+	mu       sync.Mutex
+	instance *box.Box
+	cancel   context.CancelFunc
+)
+
+// Start parses configJSON and starts sing-box. workDir holds the cache
+// file and downloaded rule-sets.
+func Start(configJSON string, workDir string) error {
+	mu.Lock()
+	defer mu.Unlock()
+	if instance != nil {
+		return errors.New("already running")
+	}
+	// Network Extensions are limited to about 50 MB.
+	debug.SetMemoryLimit(30 << 20)
+	debug.SetGCPercent(10)
+	if workDir != "" {
+		if err := os.MkdirAll(workDir, 0o755); err != nil {
+			return err
+		}
+		if err := os.Chdir(workDir); err != nil {
+			return err
+		}
+	}
+
+	ctx := include.Context(service.ContextWith(context.Background(), deprecated.NewStderrManager(log.StdLogger())))
+	options, err := json.UnmarshalExtendedContext[option.Options](ctx, []byte(configJSON))
+	if err != nil {
+		return err
+	}
+	ctx, stop := context.WithCancel(service.ExtendContext(ctx))
+	b, err := box.New(box.Options{Context: ctx, Options: options})
+	if err != nil {
+		stop()
+		return err
+	}
+	if err := b.Start(); err != nil {
+		b.Close()
+		stop()
+		return err
+	}
+	instance, cancel = b, stop
+	return nil
+}
+
+// Stop shuts sing-box down. It is safe to call when not running.
+func Stop() error {
+	mu.Lock()
+	defer mu.Unlock()
+	if instance == nil {
+		return nil
+	}
+	err := instance.Close()
+	cancel()
+	instance, cancel = nil, nil
+	debug.FreeOSMemory()
+	return err
+}
+
+// Running reports whether sing-box is started.
+func Running() bool {
+	mu.Lock()
+	defer mu.Unlock()
+	return instance != nil
+}
+
+// Version returns the bundled sing-box version.
+func Version() string { return C.Version }

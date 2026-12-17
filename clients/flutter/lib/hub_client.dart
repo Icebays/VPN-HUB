@@ -1,0 +1,123 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:crypto/crypto.dart';
+
+import 'models.dart';
+
+/// Talks to a VPN-HUB subscription endpoint.
+///
+/// Self-signed hubs are pinned by the certificate SHA-256 carried in the
+/// `vpnhub://import` link, so no CA is trusted blindly. When the VPN is up
+/// requests are first sent through the local proxy so a blocked hub
+/// address can still be reached through the tunnel.
+class HubClient {
+  HubClient(this.profile, {this.proxyPort});
+
+  final Profile profile;
+
+  /// Local mixed (HTTP/SOCKS) port of the running core, if connected.
+  final int? proxyPort;
+
+  HttpClient _client({required bool viaProxy}) {
+    final c = HttpClient()
+      ..connectionTimeout = const Duration(seconds: 12)
+      ..userAgent = 'vpnhub-app/1.0';
+    if (viaProxy && proxyPort != null) {
+      c.findProxy = (_) => 'PROXY 127.0.0.1:$proxyPort';
+    } else {
+      c.findProxy = (_) => 'DIRECT';
+    }
+    final pin = profile.certSha256;
+    if (pin != null) {
+      c.badCertificateCallback = (X509Certificate cert, String host, int port) => sha256.convert(cert.der).toString() == pin;
+    }
+    return c;
+  }
+
+  Future<String> _request(String method, Uri uri, {Object? body}) async {
+    Object? lastError;
+    for (final viaProxy in [if (proxyPort != null) true, false]) {
+      final client = _client(viaProxy: viaProxy);
+      try {
+        final req = await client.openUrl(method, uri).timeout(const Duration(seconds: 15));
+        if (body != null) {
+          req.headers.contentType = ContentType.json;
+          req.write(jsonEncode(body));
+        }
+        final resp = await req.close().timeout(const Duration(seconds: 20));
+        final text = await resp.transform(utf8.decoder).join();
+        if (resp.statusCode == 404) {
+          throw const HubException('訂閱不存在或已停用（404）');
+        }
+        if (resp.statusCode >= 300) {
+          throw HubException('伺服器錯誤 ${resp.statusCode}: $text');
+        }
+        return text;
+      } on HubException {
+        rethrow;
+      } catch (e) {
+        lastError = e;
+      } finally {
+        client.close(force: true);
+      }
+    }
+    throw HubException('無法連接訂閱伺服器：$lastError');
+  }
+
+  /// Downloads a full sing-box profile for this device.
+  Future<String> fetchConfig({
+    required String platform,
+    required String mode,
+    required bool bypassCN,
+    required int mixedPort,
+    required String apiSecret,
+  }) {
+    final uri = Uri.parse(profile.subUrl).replace(
+      queryParameters: {
+        'format': 'singbox',
+        'platform': platform,
+        'mode': mode,
+        'bypass': bypassCN ? '1' : '0',
+        'port': '$mixedPort',
+        'clash_api': '1',
+        'secret': apiSecret,
+      },
+    );
+    return _request('GET', uri);
+  }
+
+  /// Refreshes nodes / expiry / rotation time of the profile in place.
+  Future<void> refreshInfo() async {
+    final text = await _request('GET', Uri.parse('${profile.subUrl}/info'));
+    final j = jsonDecode(text) as Map<String, dynamic>;
+    profile
+      ..name = (j['name'] as String?) ?? profile.name
+      ..nodes = ((j['nodes'] as List?) ?? []).map((e) => NodeInfo.fromJson(e as Map<String, dynamic>)).toList()
+      ..expiresAt = DateTime.tryParse(j['expires_at'] as String? ?? '')
+      ..nextRotation = DateTime.tryParse(j['next_rotation'] as String? ?? '')
+      ..updateHours = (j['update_interval_hours'] as num?)?.toInt() ?? 1
+      ..updatedAt = DateTime.now();
+  }
+
+  /// Tells the hub a node's port looks blocked. Returns true if rotated.
+  /// Reports something blocked (`kind`: port, protocol or server).
+  /// Returns whether the hub rotated ports in response.
+  Future<bool> report({required String kind, String? proto, int port = 0, String? network, String? detail}) async {
+    final text = await _request(
+      'POST',
+      Uri.parse('${profile.subUrl}/report'),
+      body: {'kind': kind, 'proto': ?proto, if (port > 0) 'port': port, 'network': ?network, 'detail': ?detail},
+    );
+    final j = jsonDecode(text) as Map<String, dynamic>;
+    return j['rotated'] == true;
+  }
+}
+
+class HubException implements Exception {
+  const HubException(this.message);
+  final String message;
+  @override
+  String toString() => message;
+}

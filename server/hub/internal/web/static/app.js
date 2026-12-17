@@ -1,0 +1,604 @@
+"use strict";
+// VPN-HUB admin panel. Plain JS, no external resources (works behind the GFW).
+
+const $ = (s, el = document) => el.querySelector(s);
+const $$ = (s, el = document) => [...el.querySelectorAll(s)];
+const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
+
+const PROTO_LABEL = {
+  "vless-reality": "VLESS-Reality", "hysteria2": "Hysteria2", "shadowsocks": "Shadowsocks",
+  "vmess-ws": "VMess-WS", "wireguard": "WireGuard", "openvpn": "OpenVPN",
+};
+const label = (p) => PROTO_LABEL[p] || p;
+
+// ---------- api / helpers ----------
+async function api(method, path, body) {
+  const opt = { method, headers: {}, credentials: "same-origin" };
+  // The server requires a JSON content type on every state-changing request.
+  if (method !== "GET" && body === undefined) body = {};
+  if (body !== undefined) {
+    opt.headers["Content-Type"] = "application/json";
+    opt.body = JSON.stringify(body);
+  }
+  const r = await fetch("api/" + path, opt);
+  if (r.status === 401) { showLogin(); throw new Error("請重新登入"); }
+  const text = await r.text();
+  let data = null;
+  try { data = text ? JSON.parse(text) : null; } catch { data = text; }
+  if (!r.ok) throw new Error((data && data.error) || r.statusText);
+  const applyErr = r.headers.get("X-Apply-Error");
+  if (applyErr) toast("已儲存，但套用失敗：" + applyErr, true);
+  return data;
+}
+
+let toastTimer;
+function toast(msg, err = false) {
+  const t = $("#toast");
+  t.hidden = true;
+  void t.offsetWidth; // restart the entrance animation
+  t.textContent = msg;
+  t.className = "toast" + (err ? " err" : "");
+  t.hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { t.hidden = true; }, err ? 6000 : 2600);
+}
+
+const zero = (s) => !s || s.startsWith("0001");
+function fmtTime(s) {
+  if (zero(s)) return "—";
+  return new Date(s).toLocaleString("zh-Hant", { hour12: false, month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" });
+}
+function fmtAgo(s) {
+  if (zero(s)) return "從未";
+  const m = Math.round((Date.now() - new Date(s)) / 60000);
+  if (m < 1) return "剛剛";
+  if (m < 60) return m + " 分鐘前";
+  const h = Math.floor(m / 60);
+  if (h < 48) return h + " 小時前";
+  return Math.floor(h / 24) + " 天前";
+}
+function fmtLeft(ms) {
+  if (ms <= 0) return "即將";
+  const m = Math.round(ms / 60000);
+  if (m < 60) return m + " 分鐘";
+  const h = Math.floor(m / 60);
+  if (h < 48) return h + " 小時 " + (m % 60) + " 分";
+  return Math.round(h / 24) + " 天";
+}
+// Go duration string ("6h0m0s", "30m", "1h30m") -> ms
+function goDuration(s) {
+  let ms = 0;
+  String(s || "").replace(/([\d.]+)(h|ms|m|s)/g, (_, n, u) => { ms += parseFloat(n) * { h: 3600e3, m: 60e3, s: 1e3, ms: 1 }[u]; });
+  return ms;
+}
+// "6h0m0s" -> "6h", "1h30m0s" -> "1h30m"
+const prettyDur = (d) => String(d || "").replace(/([hm])0s$/, "$1").replace(/h0m$/, "h");
+const range = (r) => (r.start === r.end ? String(r.start) : r.start + "–" + r.end);
+
+async function copy(text) {
+  try { await navigator.clipboard.writeText(text); }
+  catch {
+    const ta = document.createElement("textarea");
+    ta.value = text; document.body.appendChild(ta); ta.select();
+    document.execCommand("copy"); ta.remove();
+  }
+  toast("已複製");
+}
+
+// ---------- auth ----------
+function showLogin() {
+  $("#app").hidden = true;
+  closeDrawer(true);
+  $("#login").hidden = false;
+  // replay the beam sweep
+  const arm = $(".beam-arm");
+  arm.style.animation = "none"; void arm.getBBox(); arm.style.animation = "";
+  setTimeout(() => $("#login-form [name=username]").focus(), 50);
+}
+function showApp() {
+  $("#login").hidden = true;
+  $("#app").hidden = false;
+}
+$("#login-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const f = new FormData(e.target);
+  const btn = $("button[type=submit]", e.target);
+  $("#login-error").textContent = "";
+  btn.disabled = true;
+  try {
+    const r = await fetch("api/login", {
+      method: "POST", headers: { "Content-Type": "application/json" }, credentials: "same-origin",
+      body: JSON.stringify({ username: f.get("username"), password: f.get("password") }),
+    });
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(d.error || "帳號或密碼不正確");
+    e.target.reset();
+    showApp();
+    go(viewFromHash(), false);
+  } catch (err) { $("#login-error").textContent = err.message; }
+  finally { btn.disabled = false; }
+});
+$("#logout").addEventListener("click", async () => { await api("POST", "logout", {}).catch(() => {}); showLogin(); });
+
+// ---------- navigation with view transitions ----------
+const VIEWS = ["dashboard", "users", "reports", "settings"];
+const LOADERS = { dashboard: loadDashboard, users: loadUsers, reports: loadReports, settings: loadSettings };
+let current = null;
+let refreshTimer;
+const viewFromHash = () => (VIEWS.includes(location.hash.slice(1)) ? location.hash.slice(1) : "dashboard");
+
+function go(view, animate = true) {
+  if (!VIEWS.includes(view)) view = "dashboard";
+  const swap = () => {
+    current = view;
+    $$("#nav a").forEach((a) => {
+      const on = a.dataset.view === view;
+      a.classList.toggle("active", on);
+      if (on) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current");
+    });
+    $$(".view").forEach((v) => { v.hidden = v.id !== "view-" + view; });
+    window.scrollTo(0, 0);
+  };
+  clearInterval(refreshTimer);
+  closeDrawer(true);
+  if ($("#modal").open) $("#modal").close();
+  const load = LOADERS[view]().catch((e) => toast(e.message, true));
+  if (view === "dashboard") refreshTimer = setInterval(() => loadDashboard().catch(() => {}), 15000);
+  if (!animate || reducedMotion.matches) { swap(); return load; }
+  if (document.startViewTransition) {
+    document.startViewTransition(swap);
+  } else {
+    swap();
+    const el = $("#view-" + view);
+    el.classList.remove("enter"); void el.offsetWidth; el.classList.add("enter");
+  }
+  return load;
+}
+window.addEventListener("hashchange", () => { if (!$("#app").hidden && viewFromHash() !== current) go(viewFromHash()); });
+
+// ---------- dashboard ----------
+const SVG = "http://www.w3.org/2000/svg";
+const R = 121; // ring radius
+function svgEl(tag, attrs, parent) {
+  const e = document.createElementNS(SVG, tag);
+  for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v);
+  if (parent) parent.appendChild(e);
+  return e;
+}
+function polar(r, deg) { const a = (deg - 90) * Math.PI / 180; return [r * Math.cos(a), r * Math.sin(a)]; }
+
+let dialBuilt = false;
+let dialRange = "";
+function buildDial(min, max) {
+  const svg = $("#dial");
+  const key = min + "-" + max;
+  if (dialBuilt && dialRange === key) return;
+  dialRange = key;
+  $$("#dial > :not(title)").forEach((n) => n.remove());
+  const defs = svgEl("defs", {}, svg);
+  const g = svgEl("radialGradient", { id: "dial-beam", cx: 0, cy: 0, r: 150, gradientUnits: "userSpaceOnUse" }, defs);
+  svgEl("stop", { offset: 0, "stop-color": "#F2B544", "stop-opacity": ".32" }, g);
+  svgEl("stop", { offset: 1, "stop-color": "#F2B544", "stop-opacity": "0" }, g);
+  // slow beam sweep: the one ambient motion on the page
+  const [x1, y1] = polar(150, -14), [x2, y2] = polar(150, 14);
+  svgEl("path", { class: "sweep", d: `M0 0 L${x1} ${y1} A150 150 0 0 1 ${x2} ${y2} Z` }, svg);
+  svgEl("circle", { class: "ring-track", r: R }, svg);
+  svgEl("circle", { class: "ring", r: R + 11 }, svg);
+  svgEl("circle", { class: "ring", r: R - 11 }, svg);
+  const span = max - min;
+  const step = span > 30000 ? 10000 : span > 12000 ? 5000 : 1000;
+  for (let p = Math.ceil(min / step) * step; p <= max; p += step) {
+    const deg = ((p - min) / span) * 360;
+    if (deg >= 359.9) continue;
+    const [a, b] = polar(R + 11, deg), [c, d] = polar(R + 17, deg);
+    svgEl("line", { class: "tick", x1: a, y1: b, x2: c, y2: d }, svg);
+    const [lx, ly] = polar(R + 29, deg);
+    svgEl("text", { class: "tick-label", x: lx, y: ly }, svg).textContent = p >= 1000 ? (p / 1000) + "k" : p;
+  }
+  svgEl("circle", { class: "ring", r: 96, opacity: ".5" }, svg);
+  svgEl("circle", { class: "progress", r: 96, transform: "rotate(-90)", id: "dial-progress" }, svg);
+  svgEl("g", { id: "dial-marks" }, svg);
+  svgEl("text", { class: "center-big", id: "dial-big", y: 6 }, svg);
+  svgEl("text", { class: "center-small", id: "dial-small", y: 32 }, svg);
+  dialBuilt = true;
+}
+
+function drawDial(s) {
+  const r = s.rotation;
+  const min = s.direct_mode ? 10000 : r.port_min, max = s.direct_mode ? 11000 : r.port_max;
+  buildDial(min, max);
+  const marks = $("#dial-marks");
+  marks.replaceChildren();
+  const deg = (p) => ((Math.min(Math.max(p, min), max) - min) / (max - min)) * 360;
+  const radial = (p, r1, r2, cls, title) => {
+    const [a, b] = polar(r1, deg(p)), [c, d] = polar(r2, deg(p));
+    const l = svgEl("line", { class: cls, x1: a, y1: b, x2: c, y2: d }, marks);
+    if (title) svgEl("title", {}, l).textContent = title;
+  };
+  for (const p of s.protocols) {
+    if (!p.enabled) continue;
+    for (const c of p.current || []) {
+      if (c.end > c.start) {
+        const [x1, y1] = polar(R, deg(c.start)), [x2, y2] = polar(R, deg(c.end));
+        const large = deg(c.end) - deg(c.start) > 180 ? 1 : 0;
+        const arc = svgEl("path", { class: "hop", d: `M${x1} ${y1} A${R} ${R} 0 ${large} 1 ${x2} ${y2}` }, marks);
+        svgEl("title", {}, arc).textContent = `${p.name} 跳躍範圍 ${range(c)}`;
+      } else {
+        radial(c.start, R - 11, R + 11, "mark-cur", `${p.name} ${c.start}（使用中）`);
+      }
+    }
+    for (const c of p.retired || []) radial(c.start, R - 7, R + 7, "mark-ret", `${p.name} ${range(c)}（寬限至 ${fmtTime(c.expires_at)}）`);
+  }
+  for (const b of (s.health && s.health.burned) || []) {
+    radial(b.port, R + 13, R + 21, "mark-burn", `${b.l4}/${b.port} 被封，黑名單至 ${fmtTime(b.until)}`);
+  }
+  // countdown ring + centre text
+  const prog = $("#dial-progress");
+  const circ = 2 * Math.PI * 96;
+  prog.setAttribute("stroke-dasharray", circ);
+  const big = $("#dial-big"), small = $("#dial-small");
+  if (s.direct_mode || !r.enabled) {
+    prog.setAttribute("stroke-dashoffset", circ);
+    big.textContent = s.direct_mode ? "直連" : "停用";
+    small.textContent = s.direct_mode ? "沒有防火牆，不輪換端口" : "定時輪換已停用";
+    return;
+  }
+  const left = new Date(s.next_rotation) - new Date(s.server_time);
+  const total = goDuration(r.interval) || 1;
+  prog.setAttribute("stroke-dashoffset", circ * (1 - Math.min(1, Math.max(0, left / total))));
+  const m = Math.max(0, Math.round(left / 60000));
+  if (m >= 60) {
+    big.textContent = Math.floor(m / 60) + ":" + String(m % 60).padStart(2, "0");
+    small.textContent = "小時後輪換端口";
+  } else {
+    big.textContent = String(m);
+    small.textContent = "分鐘後輪換端口";
+  }
+}
+
+function alertItems(s) {
+  const out = [];
+  const sb = s.sing_box || {};
+  if (!sb.running) out.push(["danger", "sing-box 沒有運行", sb.last_error || "代理服務已停止，用戶暫時無法連接。查看伺服器日誌：journalctl -u vpnhub"]);
+  if (s.firewall_error) out.push(["danger", "防火牆規則套用失敗", s.firewall_error]);
+  for (const a of (s.health && s.health.alerts) || []) {
+    const who = `${a.users} 位用戶`;
+    const when = fmtAgo(a.last);
+    if (a.kind === "server") out.push(["danger", "伺服器 IP 可能被封鎖", `${who}回報完全無法連接（最近一次 ${when}）。如持續發生，請更換伺服器 IP，然後在設定中修改公開地址。`]);
+    else if (a.kind === "protocol") out.push(["warn", `${label(a.proto)} 可能被識別`, `${who}回報這個協議的所有端口都無法連接（${when}），已自動輪換。反覆出現時可暫時停用此協議。`]);
+    else out.push(["info", `${label(a.proto)} 有端口被封`, `${who}回報（${when}），已換上新端口，舊端口列入黑名單。`]);
+  }
+  if (!out.length) out.push(["ok", "一切正常", "過去 24 小時沒有封鎖回報。"]);
+  return out;
+}
+
+async function loadDashboard() {
+  const s = await api("GET", "status");
+  $("#site-name").textContent = s.name;
+  document.title = s.name + " · 管理面板";
+  const sb = s.sing_box || {};
+  const enabled = s.protocols.filter((p) => p.enabled).length;
+  const lede = sb.running
+    ? `${enabled} 個協議正在 ${s.public_host} 上服務 ${s.active_users} 位用戶。`
+    : `代理服務沒有運行。`;
+  $("#dash-lede").textContent = lede + (s.direct_mode ? "目前為直連模式（沒有防火牆後端），端口不會輪換。" : "");
+  $("#rotate-all").hidden = s.direct_mode;
+  if (s.direct_mode) {
+    s.protocols.forEach((p) => { p.current = [{ start: p.internal_port, end: p.internal_port }]; p.retired = []; p.hop = false; });
+  }
+  drawDial(s);
+
+  const alerts = alertItems(s);
+  $("#alerts").innerHTML = alerts.map(([lv, t, d]) => `<li class="alert ${lv}"><div><b>${esc(t)}</b><span>${esc(d)}</span></div></li>`).join("");
+  $("#report-dot").hidden = !alerts.some(([lv]) => lv === "danger" || lv === "warn");
+  const fact = (k, v, cls = "") => `<div><dt>${esc(k)}</dt><dd class="${cls}">${esc(v)}</dd></div>`;
+  $("#facts").innerHTML = [
+    fact("公開地址", s.public_host),
+    fact("有效用戶", `${s.active_users} / ${s.users}`),
+    fact("sing-box", sb.running ? `運行中${sb.restarts ? `（重啟 ${sb.restarts} 次）` : ""}` : "已停止", sb.running ? "ok" : "bad"),
+    fact("防火牆", s.firewall + (s.firewall_error ? "（錯誤）" : ""), s.firewall_error ? "bad" : ""),
+    fact("黑名單端口", String((s.health && s.health.burned_ports) || 0)),
+    fact("版本", s.version),
+  ].join("");
+
+  const health = (s.health && s.health.protocols) || {};
+  $("#protocols").innerHTML = s.protocols.map((p) => {
+    const h = health[p.proto];
+    const cur = (p.current || []).map((r) => `<span class="chip cur">${range(r)}</span>`).join("");
+    const ret = (p.retired || []).map((r) => `<span class="chip ret" title="寬限至 ${esc(fmtTime(r.expires_at))}">${range(r)}</span>`).join("");
+    const rep = h ? `<span class="chip bad">${h.protocol_reports ? "協議疑被識別" : `${h.port_reports} 人回報被封`}</span>` : "";
+    return `<div class="proto-row${p.enabled ? "" : " disabled"}">
+      <div class="proto-name"><b>${esc(p.name)}</b><span>${esc(p.l4.join("+"))} · 內部 ${p.internal_port}</span></div>
+      <div class="proto-ports">${p.enabled ? cur + ret + (p.hop ? '<span class="note">端口跳躍</span>' : "") + rep : '<span class="chip off">已停用</span>'}</div>
+      <div class="proto-actions">${p.enabled && !s.direct_mode ? `<span title="${esc(fmtTime(p.last_rotated))}">${esc(fmtAgo(p.last_rotated))}輪換</span>
+        <button class="btn sm" data-rotate="${esc(p.proto)}" type="button"><svg><use href="#i-rotate"/></svg>輪換</button>` : ""}</div>
+    </div>`;
+  }).join("");
+  $$("[data-rotate]").forEach((b) => b.addEventListener("click", () => rotate(b.dataset.rotate, b)));
+}
+async function rotate(proto, btn) {
+  const what = proto ? label(proto) : "全部協議";
+  if (!confirm(`立即為 ${what} 換上新端口？舊端口會保留寬限期，已連接的用戶不受影響。`)) return;
+  if (btn) btn.disabled = true;
+  try { await api("POST", "rotate", { proto }); toast(`${what} 已換上新端口`); await loadDashboard(); }
+  catch (e) { toast(e.message, true); }
+  finally { if (btn) btn.disabled = false; }
+}
+$("#rotate-all").addEventListener("click", (e) => rotate("", e.currentTarget));
+
+// ---------- users ----------
+let usersById = {};
+function userState(u) {
+  if (u.active) return '<span class="chip ok">有效</span>';
+  if (u.enabled) return '<span class="chip bad">已過期</span>';
+  return '<span class="chip off">已停用</span>';
+}
+async function loadUsers() {
+  const users = await api("GET", "users");
+  usersById = Object.fromEntries(users.map((u) => [u.id, u]));
+  if (!users.length) {
+    $("#user-list").innerHTML = `<div class="empty"><b>還沒有用戶</b>新增一位用戶，就會得到可分享的訂閱鏈接和二維碼。</div>`;
+    return;
+  }
+  $("#user-list").innerHTML = users.map((u) => `
+    <div class="user-row">
+      <div class="name"><b>${esc(u.name)}</b>${u.note ? `<span>${esc(u.note)}</span>` : ""}</div>
+      <div>${userState(u)}</div>
+      <div class="meta">到期<b>${esc(u.expires_at ? fmtTime(u.expires_at) : "永久")}</b></div>
+      <div class="meta">最後更新訂閱<b>${esc(fmtAgo(u.last_seen))}</b></div>
+      <div class="acts">
+        <button class="btn sm primary" data-show="${esc(u.id)}" type="button">鏈接與二維碼</button>
+        <button class="btn sm" data-edit="${esc(u.id)}" type="button">編輯</button>
+      </div>
+    </div>`).join("");
+  $$("[data-show]").forEach((b) => b.addEventListener("click", () => showUser(b.dataset.show)));
+  $$("[data-edit]").forEach((b) => b.addEventListener("click", () => editUser(usersById[b.dataset.edit])));
+}
+
+function modal(html) {
+  $("#modal-body").innerHTML = html;
+  const d = $("#modal");
+  if (!d.open) d.showModal();
+  return d;
+}
+const closeModal = () => $("#modal").close();
+
+function userForm(u) {
+  const exp = u && u.expires_at ? u.expires_at.slice(0, 10) : "";
+  return `
+    <h2>${u ? "編輯 " + esc(u.name) : "新增用戶"}</h2>
+    <form id="user-form">
+      <label class="field">名稱<input name="name" required maxlength="32" value="${esc(u ? u.name : "")}" placeholder="例如 alice" autofocus></label>
+      <label class="field">到期日<input name="exp" type="date" value="${esc(exp)}"><small>留空表示永久有效。</small></label>
+      <label class="field">備註<input name="note" value="${esc(u ? u.note : "")}" placeholder="例如：媽媽的手機"></label>
+      <div class="modal-foot">
+        <button class="btn" type="button" id="cancel">取消</button>
+        <button class="btn primary" type="submit">${u ? "儲存" : "建立用戶"}</button>
+      </div>
+    </form>`;
+}
+function bindUserForm(onSubmit) {
+  $("#cancel").addEventListener("click", closeModal);
+  $("#user-form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const f = new FormData(e.target);
+    const exp = f.get("exp");
+    const body = { name: f.get("name").trim(), note: f.get("note"), expires_at: exp ? new Date(exp + "T23:59:59").toISOString() : "" };
+    try { await onSubmit(body); closeModal(); loadUsers(); }
+    catch (err) { toast(err.message, true); }
+  });
+}
+$("#add-user").addEventListener("click", () => {
+  modal(userForm(null));
+  bindUserForm(async (b) => { const u = await api("POST", "users", b); toast(`已建立 ${u.name}`); setTimeout(() => showUser(u.id), 120); });
+});
+function editUser(u) {
+  modal(userForm(u));
+  bindUserForm(async (b) => { await api("PATCH", "users/" + u.id, b); toast("已儲存"); });
+}
+
+// drawer
+function openDrawer(html) {
+  $("#drawer-body").innerHTML = html;
+  const d = $("#drawer");
+  d.classList.remove("closing");
+  d.hidden = false;
+  $(".drawer-x").focus();
+}
+function closeDrawer(instant = false) {
+  const d = $("#drawer");
+  if (d.hidden) return;
+  if (instant || reducedMotion.matches) { d.hidden = true; return; }
+  d.classList.add("closing");
+  setTimeout(() => { d.hidden = true; d.classList.remove("closing"); }, 220);
+}
+$$("#drawer [data-close]").forEach((b) => b.addEventListener("click", () => closeDrawer()));
+document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !$("#drawer").hidden) closeDrawer(); });
+
+const QR_KINDS = [
+  ["app", "VPN-HUB App", "用 VPN-HUB App 掃描即可匯入，已包含伺服器證書指紋。"],
+  ["sub", "通用訂閱", "適用 Clash、sing-box、v2rayN、Shadowrocket 等客戶端，端口輪換後會自動更新。"],
+  ["wireguard", "WireGuard", "用 WireGuard 官方 App 掃描。WireGuard 在內地容易被識別，建議只作備用。"],
+];
+async function showUser(id) {
+  const u = usersById[id] || (await api("GET", "users")).find((x) => x.id === id);
+  const l = await api("GET", "users/" + id + "/links");
+  const line = (t, v) => `<label class="field">${esc(t)}<div class="copy-line"><input readonly value="${esc(v)}"><button type="button" class="btn sm" data-copy="${esc(v)}"><svg><use href="#i-copy"/></svg>複製</button></div></label>`;
+  openDrawer(`
+    <h2 id="drawer-title">${esc(u ? u.name : "用戶")}</h2>
+    <p class="sub">${u ? (u.active ? "有效" : u.enabled ? "已過期" : "已停用") + "，" + (u.expires_at ? "到期 " + fmtTime(u.expires_at) : "永久有效") : ""}</p>
+    <div class="qr-pick" role="group" aria-label="二維碼類型">
+      ${QR_KINDS.map(([k, t], i) => `<button type="button" data-qr="${k}" aria-pressed="${i === 0}">${t}</button>`).join("")}
+    </div>
+    <div class="qr-box">
+      <img id="qr-img" alt="二維碼" width="200" height="200">
+      <p id="qr-text"></p>
+    </div>
+    <div class="links">
+      ${line("VPN-HUB App 匯入鏈接", l.app_link)}
+      ${line("通用訂閱鏈接（自動判斷格式）", l.sub_url)}
+    </div>
+    <details class="more"><summary>其他格式與單節點鏈接</summary>
+      <div class="links">
+        ${line("sing-box / Hiddify / SFA / SFI", l.sub_url + "?format=singbox")}
+        ${line("Clash Meta / mihomo / Clash Verge / Stash", l.sub_url + "?format=clash")}
+        ${line("v2rayN / v2rayNG / Shadowrocket（Base64）", l.sub_url + "?format=v2ray")}
+        ${line("WireGuard 設定檔", l.sub_url + "/wireguard.conf")}
+        ${line("OpenVPN 設定檔 (.ovpn)", l.sub_url + "/openvpn.ovpn")}
+        ${(l.links || []).map((x) => line(x.tag + "（端口輪換後失效）", x.link)).join("")}
+      </div>
+    </details>
+    ${u ? `<details class="more"><summary>管理</summary>
+      <div class="links" style="grid-auto-flow:column;justify-content:start">
+        <button class="btn sm" type="button" id="u-toggle">${u.enabled ? "停用" : "啟用"}</button>
+        <button class="btn sm" type="button" id="u-reset">重置密鑰與鏈接</button>
+        <button class="btn sm danger" type="button" id="u-del">刪除用戶</button>
+      </div></details>` : ""}`);
+  const setQR = (k) => {
+    $$("[data-qr]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.qr === k)));
+    const [, t, d] = QR_KINDS.find((x) => x[0] === k);
+    const img = $("#qr-img");
+    img.style.opacity = ".2";
+    img.onload = () => { img.style.transition = "opacity .25s"; img.style.opacity = "1"; };
+    img.src = `api/users/${encodeURIComponent(id)}/qr?kind=${k}&t=${Date.now()}`;
+    $("#qr-text").innerHTML = `<b>${esc(t)}</b>${esc(d)}`;
+  };
+  $$("[data-qr]").forEach((b) => b.addEventListener("click", () => setQR(b.dataset.qr)));
+  setQR("app");
+  $$("#drawer [data-copy]").forEach((b) => b.addEventListener("click", () => copy(b.dataset.copy)));
+  if (!u) return;
+  $("#u-toggle").addEventListener("click", async () => {
+    try { await api("PATCH", "users/" + id, { enabled: !u.enabled }); toast(u.enabled ? "已停用" : "已啟用"); closeDrawer(); loadUsers(); }
+    catch (e) { toast(e.message, true); }
+  });
+  $("#u-reset").addEventListener("click", async () => {
+    if (!confirm(`重置 ${u.name} 後，舊的訂閱鏈接和所有密鑰立即失效，需要重新匯入。繼續？`)) return;
+    try { await api("POST", "users/" + id + "/reset", {}); toast("已重置，請把新鏈接發給用戶"); await loadUsers(); showUser(id); }
+    catch (e) { toast(e.message, true); }
+  });
+  $("#u-del").addEventListener("click", async () => {
+    if (!confirm(`刪除用戶 ${u.name}？此操作無法復原。`)) return;
+    try { await api("DELETE", "users/" + id); toast(`已刪除 ${u.name}`); closeDrawer(); loadUsers(); }
+    catch (e) { toast(e.message, true); }
+  });
+}
+
+// ---------- reports ----------
+async function loadReports() {
+  const rs = await api("GET", "reports");
+  if (!rs.length) {
+    $("#timeline").innerHTML = `<li class="empty" style="list-style:none"><b>暫時沒有封鎖紀錄</b>客戶端偵測到端口被封時，紀錄會顯示在這裏。</li>`;
+    return;
+  }
+  const NET = { wifi: "Wi-Fi", cellular: "流動數據", ethernet: "有線網絡" };
+  $("#timeline").innerHTML = rs.map((r) => {
+    const kind = r.kind || "port";
+    const title = kind === "server" ? "完全無法連接伺服器"
+      : kind === "protocol" ? `${label(r.proto)} 所有端口無法連接`
+      : `${label(r.proto)} 端口 ${r.port} 被封`;
+    const bits = [r.user, NET[r.network] || r.network, r.ip].filter(Boolean).join("，");
+    return `<li class="${esc(kind)}"><time datetime="${esc(r.time)}">${esc(fmtTime(r.time))}</time><b>${esc(title)}</b><span>${esc(bits)}${r.detail ? "：" + esc(r.detail) : ""}</span></li>`;
+  }).join("");
+}
+
+// ---------- settings ----------
+let settings;
+const num = (v) => (v === "" || v == null ? 0 : Number(v));
+function group(title, desc, body, cls = "") {
+  return `<section class="group"><div class="group-head"><h2>${esc(title)}</h2>${desc ? `<p>${esc(desc)}</p>` : ""}</div><div class="group-body ${cls}">${body}</div></section>`;
+}
+async function loadSettings() {
+  settings = await api("GET", "settings");
+  const s = settings, p = s.protocols, r = s.rotation, c = s.client;
+  const sw = (name, v, text) => `<label class="switch"><input type="checkbox" name="${name}" ${v ? "checked" : ""}>${esc(text)}</label>`;
+  const inp = (name, v, text, type = "text", hint = "") => `<label class="field">${esc(text)}<input name="${name}" type="${type}" value="${esc(v)}">${hint ? `<small>${esc(hint)}</small>` : ""}</label>`;
+  const sel = (name, v, text, opts) => `<label class="field">${esc(text)}<select name="${name}">${opts.map((m) => `<option ${m === v ? "selected" : ""}>${m}</option>`).join("")}</select></label>`;
+  const proto = (on, name, fields) => `<div class="proto-set">${sw(on, eval0(on), name)}${fields}</div>`;
+  const eval0 = (k) => ({ vl_on: p.vless_reality.enabled, hy_on: p.hysteria2.enabled, ss_on: p.shadowsocks.enabled, vm_on: p.vmess_ws.enabled, wg_on: p.wireguard.enabled, ov_on: p.openvpn.enabled }[k]);
+  $("#settings-form").innerHTML =
+    group("伺服器", "客戶端連接時使用的名稱和地址。更換 IP 後在這裏修改，訂閱會自動更新。",
+      inp("name", s.name, "名稱（顯示在客戶端）") + inp("public_host", s.public_host, "公開 IP 或域名"), "grid-2") +
+    group("端口輪換", "定時為每個協議換上新的隨機端口；舊端口在寬限期內繼續可用，客戶端有時間更新。",
+      `<div class="grid-3" style="display:grid;gap:16px">${sw("rot_enabled", r.enabled, "啟用定時輪換")}
+        ${inp("rot_interval", prettyDur(r.interval), "輪換間隔", "text", "例如 6h、90m")}
+        ${inp("rot_grace", prettyDur(r.grace), "舊端口寬限期", "text", "例如 48h")}</div>
+      <div class="grid-3" style="display:grid;gap:16px">
+        ${inp("rot_min", r.port_min, "端口範圍起點", "number")}
+        ${inp("rot_max", r.port_max, "端口範圍終點", "number")}
+        ${inp("rot_ppp", r.ports_per_protocol, "每個協議同時開放", "number", "個端口")}</div>
+      <div class="grid-2" style="display:grid;gap:16px">
+        ${inp("rot_hop", r.hop_range_size, "Hysteria2 跳躍範圍大小", "number")}
+        ${inp("rot_exclude", (r.exclude_ports || []).join(","), "不使用的端口", "text", "逗號分隔")}</div>`) +
+    group("封鎖回報", "客戶端偵測到端口或協議被封時會回報。達到人數門檻後立即換端口，被封端口列入黑名單。",
+      `${sw("rot_auto", r.auto_rotate_on_report, "收到回報時自動輪換")}
+      <div class="grid-3" style="display:grid;gap:16px">
+        ${inp("rot_threshold", r.report_threshold, "觸發所需回報人數", "number")}
+        ${inp("rot_gap", prettyDur(r.min_rotate_gap), "兩次自動輪換最短間隔")}
+        ${inp("rot_burn", prettyDur(r.burn_for), "被封端口黑名單時長")}</div>`) +
+    group("協議", "WireGuard 和 OpenVPN 特徵明顯，在內地容易被識別，建議優先使用 VLESS-Reality 和 Hysteria2。",
+      proto("vl_on", "VLESS-Reality", inp("vl_port", p.vless_reality.port, "內部端口", "number") + inp("vl_sni", p.vless_reality.server_name, "偽裝網站 (SNI)") + inp("vl_dest", p.vless_reality.handshake_server, "握手目標")) +
+      proto("hy_on", "Hysteria2", inp("hy_port", p.hysteria2.port, "內部端口", "number") + inp("hy_up", p.hysteria2.up_mbps, "客戶端上行 Mbps", "number") + inp("hy_down", p.hysteria2.down_mbps, "客戶端下行 Mbps", "number")) +
+      proto("ss_on", "Shadowsocks", inp("ss_port", p.shadowsocks.port, "內部端口", "number") + sel("ss_method", p.shadowsocks.method, "加密方式", ["2022-blake3-aes-128-gcm", "2022-blake3-aes-256-gcm", "2022-blake3-chacha20-poly1305"]) + "<span></span>") +
+      proto("vm_on", "VMess-WS", inp("vm_port", p.vmess_ws.port, "內部端口", "number") + inp("vm_path", p.vmess_ws.path, "WebSocket 路徑") + inp("vm_host", p.vmess_ws.host || "", "Host（套 CDN 時填）")) +
+      proto("wg_on", "WireGuard", inp("wg_port", p.wireguard.port, "內部端口", "number") + inp("wg_subnet", p.wireguard.subnet, "內網網段") + inp("wg_dns", p.wireguard.dns, "DNS")) +
+      proto("ov_on", "OpenVPN", inp("ov_port", p.openvpn.port, "內部端口", "number") + sel("ov_net", p.openvpn.network, "傳輸", ["udp", "tcp"]) + inp("ov_subnet", p.openvpn.subnet, "內網網段"))) +
+    group("客戶端", "寫入每位用戶的訂閱設定。",
+      `${sw("cl_bypass", c.bypass_cn, "國內網站直連（分流）")}
+      <div class="grid-3" style="display:grid;gap:16px">
+        ${inp("cl_remote", c.remote_dns, "海外 DNS")}
+        ${inp("cl_local", c.local_dns, "國內 DNS")}
+        ${inp("cl_update", c.update_interval_hours, "訂閱更新間隔（小時）", "number")}</div>`) +
+    group("面板與防火牆", "這部分的修改需要重新啟動 vpnhub 才生效。",
+      `<div class="grid-2" style="display:grid;gap:16px">
+        ${inp("pn_listen", s.panel.listen, "監聽地址")}
+        ${inp("pn_path", s.panel.path, "面板路徑")}
+        ${sel("pn_tls", s.panel.tls, "TLS", ["self-signed", "acme", "file", "off"])}
+        ${inp("pn_domain", s.panel.domain || "", "域名（acme 用）")}
+        ${inp("pn_public", s.panel.public_url || "", "對外訂閱網址", "text", "使用 CDN 或反向代理時填寫")}
+        ${sel("fw_backend", s.firewall.backend, "防火牆後端", ["auto", "nft", "iptables", "none"])}</div>
+      ${sw("fw_hide", s.firewall.hide_internal_ports, "隱藏內部端口（防掃描）")}`) +
+    `<div class="save-bar"><span>端口與協議的修改會即時套用。</span><button class="btn primary" type="submit">儲存並套用</button></div>`;
+}
+$("#settings-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const f = new FormData(e.target);
+  const g = (k) => f.get(k);
+  const on = (k) => f.get(k) === "on";
+  const s = structuredClone(settings);
+  s.name = g("name"); s.public_host = g("public_host").trim();
+  Object.assign(s.rotation, {
+    enabled: on("rot_enabled"), interval: g("rot_interval"), grace: g("rot_grace"),
+    ports_per_protocol: num(g("rot_ppp")), port_min: num(g("rot_min")), port_max: num(g("rot_max")),
+    hop_range_size: num(g("rot_hop")), auto_rotate_on_report: on("rot_auto"),
+    report_threshold: num(g("rot_threshold")), min_rotate_gap: g("rot_gap"), burn_for: g("rot_burn"),
+    exclude_ports: g("rot_exclude").split(",").map((x) => parseInt(x, 10)).filter((x) => x > 0),
+  });
+  const p = s.protocols;
+  Object.assign(p.vless_reality, { enabled: on("vl_on"), port: num(g("vl_port")), server_name: g("vl_sni"), handshake_server: g("vl_dest") });
+  Object.assign(p.hysteria2, { enabled: on("hy_on"), port: num(g("hy_port")), up_mbps: num(g("hy_up")), down_mbps: num(g("hy_down")) });
+  Object.assign(p.shadowsocks, { enabled: on("ss_on"), port: num(g("ss_port")), method: g("ss_method") });
+  Object.assign(p.vmess_ws, { enabled: on("vm_on"), port: num(g("vm_port")), path: g("vm_path"), host: g("vm_host") });
+  Object.assign(p.wireguard, { enabled: on("wg_on"), port: num(g("wg_port")), subnet: g("wg_subnet"), dns: g("wg_dns") });
+  Object.assign(p.openvpn, { enabled: on("ov_on"), port: num(g("ov_port")), network: g("ov_net"), subnet: g("ov_subnet") });
+  Object.assign(s.client, { bypass_cn: on("cl_bypass"), remote_dns: g("cl_remote"), local_dns: g("cl_local"), update_interval_hours: num(g("cl_update")) });
+  Object.assign(s.panel, { listen: g("pn_listen"), path: g("pn_path"), tls: g("pn_tls"), domain: g("pn_domain"), public_url: g("pn_public") });
+  Object.assign(s.firewall, { backend: g("fw_backend"), hide_internal_ports: on("fw_hide") });
+  const btn = $(".save-bar button", e.target);
+  btn.disabled = true;
+  try {
+    const r = await api("PUT", "settings", s);
+    toast(r.restart_needed ? "已儲存。面板設定需重新啟動 vpnhub 才生效" : "已儲存並套用");
+    await loadSettings();
+  } catch (err) { toast(err.message, true); }
+  finally { btn.disabled = false; }
+});
+$("#password-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const f = new FormData(e.target);
+  try { await api("POST", "password", { old: f.get("old"), new: f.get("new") }); toast("密碼已更新，請重新登入"); e.target.reset(); showLogin(); }
+  catch (err) { toast(err.message, true); }
+});
+
+// ---------- boot ----------
+api("GET", "status").then(() => { showApp(); go(viewFromHash(), false); }).catch(() => showLogin());
