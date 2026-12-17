@@ -5,6 +5,8 @@
 #
 # Options: --host H  --panel-port P  --admin-pass PW  --user NAME
 #          --protocols LIST  --version TAG  --sing-box VER  --uninstall
+#          --package  (set up an install from the .ipk/.apk packages: no downloads;
+#                      the packages run this as `vpnhub-setup`)
 #
 # Runs the same vpnhub + sing-box as the Linux/Docker server. The router
 # must have a public IPv4 (or IPv6) address or port forwarding from the
@@ -21,6 +23,7 @@ FIRST_USER=""
 PROTOCOLS=""
 DATA_DIR=/etc/vpnhub
 BIN_DIR=/usr/bin
+PKG_MODE=0
 
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -31,6 +34,7 @@ while [ $# -gt 0 ]; do
     --protocols) PROTOCOLS=$2; shift 2 ;;
     --version) VERSION=$2; shift 2 ;;
     --sing-box) SING_BOX_VERSION=${2#v}; shift 2 ;;
+    --package) PKG_MODE=1; shift ;;
     --uninstall)
       /etc/init.d/vpnhub stop 2>/dev/null || true
       /etc/init.d/vpnhub disable 2>/dev/null || true
@@ -72,6 +76,7 @@ openwrt_arch() {
 ARCH=$(openwrt_arch) || { echo "unsupported architecture $DISTRIB_ARCH"; exit 1; }
 echo "==> OpenWrt $DISTRIB_RELEASE ($DISTRIB_ARCH -> $ARCH)"
 
+if [ "$PKG_MODE" = 0 ]; then
 if command -v apk >/dev/null 2>&1; then PM="apk add"; apk update >/dev/null; else PM="opkg install"; opkg update >/dev/null; fi
 for pkg in ca-bundle curl kmod-nft-nat kmod-tun; do
   $PM $pkg >/dev/null 2>&1 || true
@@ -82,10 +87,17 @@ TMP=$(mktemp -d)
 trap 'rm -rf "$TMP"' EXIT
 
 echo "==> sing-box $SING_BOX_VERSION"
-curl -fL --retry 3 -o "$TMP/sb.tgz" \
-  "https://github.com/SagerNet/sing-box/releases/download/v${SING_BOX_VERSION}/sing-box-${SING_BOX_VERSION}-linux-${ARCH}.tar.gz"
+# OpenWrt uses musl: take the static -musl build where there is one.
+SB_ARCH=""
+for v in "$ARCH-musl" "$ARCH"; do
+  if curl -fsL --retry 3 -o "$TMP/sb.tgz" \
+    "https://github.com/SagerNet/sing-box/releases/download/v${SING_BOX_VERSION}/sing-box-${SING_BOX_VERSION}-linux-${v}.tar.gz"; then
+    SB_ARCH=$v; break
+  fi
+done
+[ -n "$SB_ARCH" ] || { echo "could not download sing-box $SING_BOX_VERSION for $ARCH"; exit 1; }
 tar -xzf "$TMP/sb.tgz" -C "$TMP"
-cp "$TMP/sing-box-${SING_BOX_VERSION}-linux-${ARCH}/sing-box" "$BIN_DIR/sing-box"
+cp "$TMP/sing-box-${SING_BOX_VERSION}-linux-${SB_ARCH}/sing-box" "$BIN_DIR/sing-box"
 chmod 755 "$BIN_DIR/sing-box"
 
 echo "==> vpnhub"
@@ -98,6 +110,8 @@ curl -fL --retry 3 -o "$TMP/vh.tgz" "$URL"
 tar -xzf "$TMP/vh.tgz" -C "$TMP"
 cp "$TMP/vpnhub" "$BIN_DIR/vpnhub"
 chmod 755 "$BIN_DIR/vpnhub"
+fi
+command -v nft >/dev/null || { echo "nftables (fw4) is required (OpenWrt 22.03+)"; exit 1; }
 
 if [ ! -f "$DATA_DIR/state.json" ]; then
   if [ -z "$HOST" ]; then
@@ -139,41 +153,19 @@ EOF
 /etc/init.d/firewall reload >/dev/null 2>&1 || true
 
 echo "==> procd service"
-cat > /etc/init.d/vpnhub <<'EOF'
-#!/bin/sh /etc/rc.common
-# VPN-HUB control plane (sing-box + port rotation)
-START=99
-STOP=10
-USE_PROCD=1
-
-start_service() {
-	procd_open_instance
-	procd_set_param command /usr/bin/vpnhub serve --dir /etc/vpnhub
-	procd_set_param env VPNHUB_DIR=/etc/vpnhub
-	procd_set_param respawn 3600 5 0
-	procd_set_param limits nofile="65535 65535"
-	procd_set_param stdout 1
-	procd_set_param stderr 1
-	procd_close_instance
-}
-
-service_triggers() {
-	# fw4 flushes nft tables on reload; re-apply our redirect table.
-	procd_add_reload_trigger "firewall"
-}
-
-reload_service() {
-	stop
-	start
-}
-EOF
+if [ "$PKG_MODE" = 0 ]; then
+  RAW="https://raw.githubusercontent.com/$REPO/main/server/openwrt"
+  SELF_DIR=$(cd "$(dirname "$0")" 2>/dev/null && pwd || true)
+  if [ -f "$SELF_DIR/files/vpnhub.init" ]; then cp "$SELF_DIR/files/vpnhub.init" /etc/init.d/vpnhub
+  else curl -fsSL -o /etc/init.d/vpnhub "$RAW/files/vpnhub.init"; fi
+fi
 chmod +x /etc/init.d/vpnhub
 /etc/init.d/vpnhub enable
 /etc/init.d/vpnhub restart
 sleep 3
 
 # LuCI app: 服務 → VPN-HUB
-if [ -d /www/luci-static/resources ]; then
+if [ "$PKG_MODE" = 0 ] && [ -d /www/luci-static/resources ]; then
   echo "==> luci-app-vpnhub"
   RAW="https://raw.githubusercontent.com/$REPO/main/server/openwrt"
   SELF_DIR=$(cd "$(dirname "$0")" 2>/dev/null && pwd || true)

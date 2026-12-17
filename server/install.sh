@@ -117,10 +117,15 @@ TMP=$(mktemp -d)
 trap 'rm -rf "$TMP"' EXIT
 
 # ---- sing-box ----
-SB_ARCH=$ARCH
-info "Installing sing-box $SING_BOX_VERSION ($SB_ARCH)"
-SB_URL="https://github.com/SagerNet/sing-box/releases/download/v${SING_BOX_VERSION}/sing-box-${SING_BOX_VERSION}-linux-${SB_ARCH}.tar.gz"
-curl -fL --retry 3 -o "$TMP/sb.tgz" "$SB_URL" || die "download failed: $SB_URL"
+info "Installing sing-box $SING_BOX_VERSION ($ARCH)"
+# The -musl builds are static (the plain amd64/arm64 ones need glibc); not
+# every CPU has one, so fall back to the plain build.
+SB_ARCH=""
+for v in "$ARCH-musl" "$ARCH"; do
+  SB_URL="https://github.com/SagerNet/sing-box/releases/download/v${SING_BOX_VERSION}/sing-box-${SING_BOX_VERSION}-linux-${v}.tar.gz"
+  if curl -fsL --retry 3 -o "$TMP/sb.tgz" "$SB_URL"; then SB_ARCH=$v; break; fi
+done
+[ -n "$SB_ARCH" ] || die "could not download sing-box $SING_BOX_VERSION for $ARCH"
 tar -xzf "$TMP/sb.tgz" -C "$TMP"
 install -m 755 "$TMP/sing-box-${SING_BOX_VERSION}-linux-${SB_ARCH}/sing-box" "$BIN_DIR/sing-box"
 "$BIN_DIR/sing-box" version | head -1

@@ -49,9 +49,16 @@ for p in ca-bundle curl kmod-tun kmod-nft-tproxy kmod-nft-socket; do $PM $p >/de
 if ! sing-box version 2>/dev/null | grep -q "$SING_BOX_VERSION"; then
   echo "==> sing-box $SING_BOX_VERSION ($ARCH)"
   TMP=$(mktemp -d)
-  curl -fL --retry 3 -o "$TMP/sb.tgz" "https://github.com/SagerNet/sing-box/releases/download/v${SING_BOX_VERSION}/sing-box-${SING_BOX_VERSION}-linux-${ARCH}.tar.gz"
+  # OpenWrt uses musl: take the static -musl build where there is one.
+  SB_ARCH=""
+  for v in "$ARCH-musl" "$ARCH"; do
+    if curl -fsL --retry 3 -o "$TMP/sb.tgz" "https://github.com/SagerNet/sing-box/releases/download/v${SING_BOX_VERSION}/sing-box-${SING_BOX_VERSION}-linux-${v}.tar.gz"; then
+      SB_ARCH=$v; break
+    fi
+  done
+  [ -n "$SB_ARCH" ] || { echo "could not download sing-box $SING_BOX_VERSION for $ARCH"; exit 1; }
   tar -xzf "$TMP/sb.tgz" -C "$TMP"
-  cp "$TMP/sing-box-${SING_BOX_VERSION}-linux-${ARCH}/sing-box" /usr/bin/sing-box
+  cp "$TMP/sing-box-${SING_BOX_VERSION}-linux-${SB_ARCH}/sing-box" /usr/bin/sing-box
   chmod 755 /usr/bin/sing-box
   rm -rf "$TMP"
 fi
@@ -70,37 +77,8 @@ else curl -fsSL -o /www/cgi-bin/vpnhub "$RAW/vpnhub-router-api"; fi
 chmod 755 /www/cgi-bin/vpnhub
 /usr/bin/vpnhub-client announce || true
 
-cat > /etc/init.d/vpnhub-client <<'INIT'
-#!/bin/sh /etc/rc.common
-# VPN-HUB sing-box client
-START=99
-STOP=10
-USE_PROCD=1
-
-start_service() {
-	[ -f /etc/vpnhub-client/sing-box.json ] || return 0
-	[ "$(uci -q get vpnhub_client.main.enabled)" = 0 ] && return 0
-	procd_open_instance
-	procd_set_param command /usr/bin/sing-box run -c /etc/vpnhub-client/sing-box.json -D /etc/vpnhub-client
-	procd_set_param respawn 3600 5 0
-	procd_set_param limits nofile="65535 65535"
-	procd_set_param stdout 1
-	procd_set_param stderr 1
-	procd_close_instance
-}
-
-service_triggers() {
-	# LuCI "Save & Apply" on /etc/config/vpnhub_client.
-	procd_add_reload_trigger vpnhub_client
-}
-
-reload_service() {
-	# Regenerates the profile (bypass_cn) and restarts or stops sing-box
-	# (enabled), then re-probes the nodes with the new preference.
-	/usr/bin/vpnhub-client update
-	( /usr/bin/vpnhub-client check >/dev/null 2>&1 & )
-}
-INIT
+if [ -f "$SELF_DIR/files/vpnhub-client.init" ]; then cp "$SELF_DIR/files/vpnhub-client.init" /etc/init.d/vpnhub-client
+else curl -fsSL -o /etc/init.d/vpnhub-client "$RAW/files/vpnhub-client.init"; fi
 chmod +x /etc/init.d/vpnhub-client
 /etc/init.d/vpnhub-client enable
 

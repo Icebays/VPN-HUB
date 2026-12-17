@@ -1,0 +1,41 @@
+## 下載哪個檔案？
+
+| 裝置 | 檔案 |
+|---|---|
+| Android 手機（絕大部分） | `VPN-HUB-android-arm64.apk` |
+| Android 模擬器 / x86 平板 | `VPN-HUB-android-x86_64.apk` |
+| iPhone / iPad | `VPN-HUB-ios-unsigned.ipa`（未簽名，需用自己的 Apple 開發者帳號重新簽名，見 README「iOS 簽名」） |
+| Mac（Intel 及 Apple 晶片） | `VPN-HUB-macos-universal.dmg`（未簽名：拖入「應用程式」後執行 `xattr -cr /Applications/VPN-HUB.app`） |
+| Windows 10/11 | `VPN-HUB-windows-x64.zip` |
+| Linux 桌面 | `VPN-HUB-linux-x64.tar.gz` |
+
+### OpenWrt 路由器
+
+先查路由器 CPU：`. /etc/openwrt_release; echo $DISTRIB_ARCH`
+
+| `DISTRIB_ARCH` 開頭 | 檔名結尾 |
+|---|---|
+| `x86_64` | `_amd64` |
+| `aarch64_` | `_arm64` |
+| `arm_cortex-a7`、`arm_cortex-a9`、`arm_cortex-a15` 等 | `_armv7` |
+| `mipsel_` | `_mipsle-softfloat` |
+| `mips_` | `_mips-softfloat` |
+
+OpenWrt 24.10 或更舊用 `.ipk`（opkg），OpenWrt 25.12 或更新用 `.apk`（apk）。
+
+**全屋翻牆（客戶端）**：`sing-box-vpnhub_<CPU>`、`vpnhub-client`、`luci-app-vpnhub-client`
+
+```sh
+opkg update && opkg install ./sing-box-vpnhub_*.ipk ./vpnhub-client_*.ipk ./luci-app-vpnhub-client_*.ipk
+# OpenWrt 25.12+：apk update && apk add --allow-untrusted ./sing-box-vpnhub-*.apk ./vpnhub-client-*.apk ./luci-app-vpnhub-client-*.apk
+```
+
+然後在 LuCI「服務 → VPN-HUB 客戶端」貼上管理員給你的 `vpnhub://` 鏈接。
+
+**路由器當伺服器**：`sing-box-vpnhub_<CPU>`、`vpnhub_<CPU>`、`luci-app-vpnhub`，安裝後執行 `vpnhub-setup --host <公網 IP 或 DDNS>`。
+
+其他 CPU 請用一鍵安裝腳本（見 README）。
+
+### 伺服器
+
+Linux 一鍵安裝、Docker 映像 `ghcr.io/icebays/vpn-hub` 及 OpenWrt 腳本見 README。已安裝的伺服器可在面板「設定 → 軟件更新」直接更新（會核對 `SHA256SUMS`）。

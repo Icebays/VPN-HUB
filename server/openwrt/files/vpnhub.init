@@ -1,0 +1,26 @@
+#!/bin/sh /etc/rc.common
+# VPN-HUB control plane (sing-box + port rotation)
+START=99
+STOP=10
+USE_PROCD=1
+
+start_service() {
+	procd_open_instance
+	procd_set_param command /usr/bin/vpnhub serve --dir /etc/vpnhub
+	procd_set_param env VPNHUB_DIR=/etc/vpnhub
+	procd_set_param respawn 3600 5 0
+	procd_set_param limits nofile="65535 65535"
+	procd_set_param stdout 1
+	procd_set_param stderr 1
+	procd_close_instance
+}
+
+service_triggers() {
+	# fw4 flushes nft tables on reload; re-apply our redirect table.
+	procd_add_reload_trigger "firewall"
+}
+
+reload_service() {
+	stop
+	start
+}

@@ -218,14 +218,16 @@ jobs:
           cache: true
       - run: scripts/fetch-cores.sh macos
       - run: flutter build macos --release
-      - name: Package
+      - name: Package DMG
         run: |
-          mkdir -p out
-          ditto -c -k --keepParent build/macos/Build/Products/Release/VPN-HUB.app out/VPN-HUB-macos-universal.zip
+          mkdir -p out dmg
+          cp -R build/macos/Build/Products/Release/VPN-HUB.app dmg/
+          ln -s /Applications dmg/Applications
+          hdiutil create -volname "VPN-HUB" -srcfolder dmg -ov -format UDZO out/VPN-HUB-macos-universal.dmg
       - uses: actions/upload-artifact@v4
         with:
           name: macos
-          path: clients/flutter/out/*.zip
+          path: clients/flutter/out/*.dmg
 
   windows:
     name: Windows app
@@ -301,8 +303,9 @@ jobs:
           name: linux-desktop
           path: clients/flutter/out/*.tar.gz
 
-  openwrt-client:
-    name: OpenWrt client package
+  openwrt-packages:
+    name: OpenWrt packages (ipk / apk)
+    needs: server-binaries
     runs-on: ubuntu-latest
     steps:
       # This repository uses SHA-256 object IDs, which actions/checkout
@@ -318,18 +321,33 @@ jobs:
           auth="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$TOKEN" | base64 | tr -d '\n')"
           git -c http.extraheader="$auth" fetch -q --depth 1 origin "${GITHUB_SHA}"
           git checkout -q --detach FETCH_HEAD
-      - run: |
-          mkdir -p out
-          tar -C clients/openwrt -czf out/vpnhub-openwrt-client.tar.gz install.sh vpnhub-client
+      - uses: actions/download-artifact@v4
+        with:
+          name: server
+          path: dist
+      - name: apk-tools 3 (static build from Alpine)
+        run: |
+          base=https://dl-cdn.alpinelinux.org/alpine/v3.23/main/x86_64
+          f=$(curl -fsSL "$base/" | grep -o 'apk-tools-static-3[^"]*\.apk' | sort -uV | tail -1)
+          curl -fsSL -o /tmp/apk-tools.apk "$base/$f"
+          mkdir -p /tmp/apk-tools
+          tar -xzf /tmp/apk-tools.apk -C /tmp/apk-tools 2>/dev/null || true
+          /tmp/apk-tools/sbin/apk.static --version
+      - name: Build packages
+        run: VERSION="${GITHUB_REF_NAME}" APK=/tmp/apk-tools/sbin/apk.static packaging/openwrt/build-packages.sh dist out
+      - name: Script bundles
+        run: |
+          tar -C clients/openwrt -czf out/vpnhub-openwrt-client.tar.gz install.sh vpnhub-client vpnhub-router-api files luci-app-vpnhub-client
+          tar -C server/openwrt -czf out/vpnhub-openwrt-server.tar.gz install.sh files luci-app-vpnhub
       - uses: actions/upload-artifact@v4
         with:
-          name: openwrt-client
-          path: out/*.tar.gz
+          name: openwrt
+          path: out/*
 
   publish:
     name: Publish release
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [server-binaries, docker, android, ios, macos, windows, linux-desktop, openwrt-client]
+    needs: [server-binaries, docker, android, ios, macos, windows, linux-desktop, openwrt-packages]
     runs-on: ubuntu-latest
     steps:
       # This repository uses SHA-256 object IDs, which actions/checkout
@@ -356,4 +374,6 @@ jobs:
       - uses: softprops/action-gh-release@v2
         with:
           files: artifacts/*
+          body_path: .github/release-body.md
           generate_release_notes: true
+          make_latest: true
