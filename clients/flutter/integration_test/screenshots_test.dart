@@ -4,7 +4,8 @@
 //     --dart-define=VPNHUB_LINK='vpnhub://import?...' \
 //     --dart-define=PROBE_URL=https://probe.example/ \
 //     --dart-define=LOCAL_PROBE_URL=http://probe.example/ \
-//     --dart-define=OUT=/tmp/shots
+//     --dart-define=OUT=/tmp/shots \
+//     --dart-define=ROUTER_HOST=192.168.1.1 --dart-define=ROUTER_PASS=...   (optional)
 //
 // Each screen is rendered twice: at a phone size (the Android / iOS
 // layout) and at a desktop window size.
@@ -19,24 +20,34 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:vpnhub/controller.dart';
 import 'package:vpnhub/main.dart';
 import 'package:vpnhub/models.dart';
+import 'package:vpnhub/router_client.dart';
+import 'package:vpnhub/ui/router_page.dart';
+import 'package:vpnhub/ui/theme.dart';
 
 const link = String.fromEnvironment('VPNHUB_LINK');
 const probe = String.fromEnvironment('PROBE_URL');
 const localProbe = String.fromEnvironment('LOCAL_PROBE_URL');
 const out = String.fromEnvironment('OUT', defaultValue: 'build/screenshots');
+const routerHost = String.fromEnvironment('ROUTER_HOST');
+const routerPass = String.fromEnvironment('ROUTER_PASS');
 
 final _boundary = GlobalKey();
 
 /// Lays the app out at [size] and scales it into the test window, so taps
 /// still land; the screenshot is taken at the layout size.
-Widget frame(AppController c, Size size, {int tab = 0}) => Directionality(
+Widget frame(AppController c, Size size, {int tab = 0, Widget? page}) => Directionality(
   textDirection: TextDirection.ltr,
   child: SizedBox.expand(
     child: FittedBox(
       alignment: Alignment.topLeft,
       child: SizedBox.fromSize(
         size: size,
-        child: RepaintBoundary(key: _boundary, child: VpnHubApp(key: ValueKey('$size$tab'), controller: c, initialTab: tab)),
+        child: RepaintBoundary(
+          key: _boundary,
+          child: page == null
+              ? VpnHubApp(key: ValueKey('$size$tab'), controller: c, initialTab: tab)
+              : MaterialApp(debugShowCheckedModeBanner: false, theme: buildTheme(), home: page),
+        ),
       ),
     ),
   ),
@@ -89,6 +100,41 @@ void main() {
         await tester.pump(const Duration(seconds: 1));
         await shot(tester, '$prefix-$name');
       }
+    }
+
+    if (routerHost.isNotEmpty) {
+      // On a VPN-HUB router's network: paired, auto-paused, router page.
+      late PairedRouter r;
+      await tester.runAsync(() async {
+        r = await c.pairRouter(routerHost, password: routerPass);
+        await c.scanRouter();
+        await Future<void>.delayed(const Duration(seconds: 2));
+      });
+      expect(c.autoPaused, isTrue);
+      await tester.pumpWidget(frame(c, phone));
+      await tester.pump(const Duration(seconds: 1));
+      await shot(tester, 'phone-home-router');
+      await tester.pumpWidget(frame(c, phone, page: RouterPage(controller: c, router: r)));
+      for (var i = 0; i < 20; i++) {
+        await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 300)));
+        await tester.pump();
+      }
+      await shot(tester, 'phone-router');
+
+      // Turned on by hand on the router's network, then paused for 30 min.
+      await tester.runAsync(() async {
+        await c.connect(user: true);
+        for (var i = 0; i < 100 && !c.connected; i++) {
+          await Future<void>.delayed(const Duration(milliseconds: 100));
+        }
+        await Future<void>.delayed(const Duration(seconds: 1));
+        await c.pause(const Duration(minutes: 30));
+        await Future<void>.delayed(const Duration(seconds: 1));
+      });
+      await tester.pumpWidget(frame(c, phone));
+      await tester.pump(const Duration(seconds: 1));
+      await shot(tester, 'phone-home-paused');
+      await tester.runAsync(() => RouterClient(r).unpair());
     }
 
     await tester.runAsync(c.disconnect);

@@ -571,7 +571,7 @@ async function loadReports() {
     $("#timeline").innerHTML = `<li class="empty" style="list-style:none"><b>暫時沒有封鎖紀錄</b>客戶端偵測到端口被封時，紀錄會顯示在這裏。</li>`;
     return;
   }
-  const NET = { wifi: "Wi-Fi", cellular: "流動數據", ethernet: "有線網絡" };
+  const NET = { wifi: "Wi-Fi", cellular: "流動數據", ethernet: "有線網絡", router: "OpenWrt 路由器" };
   $("#timeline").innerHTML = rs.map((r) => {
     const kind = r.kind || "port";
     const title = kind === "server" ? "完全無法連接伺服器"

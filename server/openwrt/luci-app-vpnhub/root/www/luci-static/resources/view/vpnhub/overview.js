@@ -123,7 +123,7 @@ return view.extend({
 			]));
 		}, this);
 
-		var NET = { wifi: 'Wi-Fi', cellular: '流動數據', ethernet: '有線網絡' };
+		var NET = { wifi: 'Wi-Fi', cellular: '流動數據', ethernet: '有線網絡', router: 'OpenWrt 路由器' };
 		var repRows = [ E('tr', { 'class': 'tr table-titles' }, [
 			E('th', { 'class': 'th' }, '時間'), E('th', { 'class': 'th' }, '事件'), E('th', { 'class': 'th' }, '用戶'), E('th', { 'class': 'th' }, '詳情')
 		]) ];

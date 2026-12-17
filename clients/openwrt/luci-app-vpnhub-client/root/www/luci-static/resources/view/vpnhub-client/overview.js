@@ -101,7 +101,7 @@ return view.extend({
 	},
 
 	appBox: function(s) {
-		return E('div', { 'class': 'cbi-section' }, [
+		return E('div', { 'class': 'cbi-section', 'style': 'margin-top:2em' }, [
 			E('h3', {}, '手機和電腦 App'),
 			E('p', { 'class': 'cbi-section-descr' }, '配對一次後，App 可以查看線路、切換節點和修改設定。連上這部路由器（包括其下的子路由或旁路由）的 Wi-Fi 時，App 會自動暫停本機 VPN，避免重複翻牆。'),
 			E('div', {}, [
@@ -113,7 +113,7 @@ return view.extend({
 	},
 
 	importBox: function(first) {
-		return E('div', { 'class': 'cbi-section' }, [
+		return E('div', { 'class': 'cbi-section', 'style': 'margin-top:2em' }, [
 			E('h3', {}, first ? '匯入訂閱' : '更換訂閱'),
 			E('p', { 'class': 'cbi-section-descr' }, '貼上管理員給你的 vpnhub:// 鏈接（在管理面板「用戶 → 鏈接與二維碼」），或 https://…/s/… 訂閱網址。'),
 			E('div', { 'class': 'vh-link', 'style': 'display:flex;gap:6px' }, [

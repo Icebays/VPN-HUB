@@ -26,12 +26,88 @@
 | 協議 | VLESS-Reality (Vision)、Hysteria2 (Salamander 混淆 + 端口跳躍)、Shadowsocks 2022、VMess over WebSocket、WireGuard、OpenVPN（全部由單一 sing-box 核心提供） |
 | 端口輪換 | 每個協議同時開放多個隨機公開端口，按設定間隔（預設 6 小時）更換；舊端口保留寬限期（預設 48 小時）讓未更新的客戶端繼續可用 |
 | 端口跳躍 | Hysteria2 使用一段 UDP 端口範圍（預設 1000 個），客戶端每隔一段時間自動跳到另一個端口 |
-| 封鎖回報 | 客戶端偵測到某端口連不上（其他端口正常）時回報伺服器，伺服器把該端口列入黑名單並立即換新端口 |
+| 封鎖偵測 | 客戶端每隔幾分鐘測試所有節點，分辨「單一端口被封」「整個協議被識別」「伺服器 IP 被封」「本地網絡斷線」，自動回報伺服器；伺服器把端口列入黑名單並立即換新端口 |
+| 智能選擇協議 | 按當前網絡（Wi-Fi / 流動數據 / 有線）分別記錄各協議的成功率、延遲和穩定度，自動挑選最合適的協議；網絡變更時重新評估 |
 | 隱藏內部端口 | sing-box 的真實端口只接受經 NAT 轉入的連接，直接掃描內部端口無回應 |
 | 多用戶 | 每個用戶獨立 UUID / 密碼 / WireGuard 金鑰 / 訂閱 token，可設定到期日、停用、重置 |
-| 管理面板 | 繁體中文網頁面板：總覽、用戶管理（QR 碼、鏈接）、設定、封鎖回報、手動輪換 |
+| 管理面板 | 繁體中文網頁面板：總覽（輪換時鐘、健康狀況）、用戶管理（QR 碼、鏈接）、封鎖紀錄、設定、手動輪換；可放在 Cloudflare / nginx 等 CDN 或反向代理後面 |
+| 軟件更新 | 面板一鍵從 GitHub 更新：修正版即時自動安裝，功能更新在凌晨維護時段安裝，核對 SHA256 |
+| OpenWrt LuCI | 伺服器和客戶端都有 LuCI 介面（服務 → VPN-HUB），亦提供 `.ipk`（opkg）和 `.apk`（OpenWrt 25.12+）套件 |
+| 暫停 VPN | App 可暫停 15 分鐘 / 30 分鐘 / 2 小時，時間到自動恢復 |
+| 路由器聯動 | App 自動發現區域網絡內的 VPN-HUB 路由器（包括子路由 / 旁路由之下），密碼或二維碼配對一次後可在 App 內查看線路、切換節點、改設定；連上這部路由器的網絡時 App 自動暫停本機 VPN，避免重複翻牆（手動開啟則不會暫停） |
 | 訂閱 | 同一鏈接按 User-Agent 自動輸出 sing-box JSON / Clash (mihomo) YAML / V2Ray base64；另有 WireGuard `.conf` 與 OpenVPN `.ovpn` |
 | 分流 | 客戶端可選「國內網站直連」（geosite-cn / geoip-cn） |
+
+## 截圖
+
+> 以下截圖全部取自實際運行的程式：伺服器在網絡命名空間內運行，OpenWrt 為 24.10 容器，App 為 Linux 桌面版（手機畫面以手機尺寸視窗渲染，Flutter 介面與 Android / iOS 相同）。
+
+### 手機 App（Android / iOS）
+
+<table>
+<tr>
+<td align="center"><img src="docs/screenshots/app/phone-home.png" width="230"><br>已連接，智能選擇協議</td>
+<td align="center"><img src="docs/screenshots/app/phone-home-router.png" width="230"><br>連上 VPN-HUB 路由器的 Wi-Fi，自動暫停</td>
+<td align="center"><img src="docs/screenshots/app/phone-router.png" width="230"><br>在 App 內控制路由器</td>
+</tr>
+<tr>
+<td align="center"><img src="docs/screenshots/app/phone-home-paused.png" width="230"><br>暫停 30 分鐘</td>
+<td align="center"><img src="docs/screenshots/app/phone-profiles.png" width="230"><br>訂閱</td>
+<td align="center"><img src="docs/screenshots/app/phone-settings.png" width="230"><br>設定</td>
+</tr>
+</table>
+
+### 電腦 App（macOS / Windows / Linux）
+
+<img src="docs/screenshots/app/desktop-home.png" width="860">
+
+<table>
+<tr>
+<td><img src="docs/screenshots/app/desktop-profiles.png" width="420"></td>
+<td><img src="docs/screenshots/app/desktop-settings.png" width="420"></td>
+</tr>
+</table>
+
+### 伺服器管理面板
+
+<img src="docs/screenshots/panel/desk-dashboard.png" width="860">
+
+<table>
+<tr>
+<td align="center"><img src="docs/screenshots/panel/desk-drawer.png" width="420"><br>用戶的鏈接和二維碼</td>
+<td align="center"><img src="docs/screenshots/panel/desk-reports.png" width="420"><br>封鎖紀錄</td>
+</tr>
+<tr>
+<td align="center"><img src="docs/screenshots/panel/desk-update.png" width="420"><br>軟件更新</td>
+<td align="center"><img src="docs/screenshots/panel/mobile-dashboard.png" width="200"><br>手機瀏覽</td>
+</tr>
+<tr>
+<td align="center"><img src="docs/screenshots/panel/desk-login.png" width="420"><br>登入</td>
+<td align="center"><img src="docs/screenshots/panel/desk-users.png" width="420"><br>用戶</td>
+</tr>
+</table>
+
+### OpenWrt 伺服器（LuCI）
+
+<table>
+<tr>
+<td align="center"><img src="docs/screenshots/luci/server-overview.png" width="420"><br>總覽</td>
+<td align="center"><img src="docs/screenshots/luci/server-user-qr.png" width="420"><br>用戶二維碼</td>
+</tr>
+</table>
+
+### OpenWrt 客戶端（LuCI）
+
+<table>
+<tr>
+<td align="center"><img src="docs/screenshots/luci/client-overview.png" width="420"><br>線路、封鎖偵測、最近動態</td>
+<td align="center"><img src="docs/screenshots/luci/client-pairing.png" width="420"><br>App 配對二維碼</td>
+</tr>
+<tr>
+<td align="center"><img src="docs/screenshots/luci/client-settings.png" width="420"><br>設定</td>
+<td></td>
+</tr>
+</table>
 
 ## 協議怎麼選
 
@@ -44,7 +120,8 @@
 | **WireGuard** | ★ | ★★★★★ | 特徵明顯，在中國大陸**很容易被識別封鎖**，適合海外 / 非審查網絡或作備用 |
 | **OpenVPN** | ★ | ★★ | 同上，主要為相容需要 OpenVPN 的設備 |
 
-客戶端預設使用「自動選擇」：按延遲挑選可用節點，被封鎖的端口會自動切走。
+客戶端預設使用「智能選擇」：按目前網絡的成功率、延遲、穩定度和防識別能力挑選協議，被封鎖的端口會自動切走；
+亦可改為「最低延遲」或手動選擇。
 
 ## ⚠️ 先讀：限制與注意事項
 
@@ -100,6 +177,9 @@ docker compose exec vpnhub vpnhub user add bob
 sh -c "$(wget -qO- https://raw.githubusercontent.com/icebays/vpn-hub/main/server/openwrt/install.sh)" -- --host <WAN IP 或 DDNS> --user alice
 ```
 
+或從 Releases 下載套件（`.ipk` 給 OpenWrt 24.10 或更舊，`.apk` 給 25.12 或更新）：`sing-box-vpnhub_<CPU>`、`vpnhub_<CPU>`、`luci-app-vpnhub`，
+安裝後執行 `vpnhub-setup --host <WAN IP 或 DDNS>`。CPU 對照表見 Release 頁面。管理介面在 LuCI「服務 → VPN-HUB」。
+
 路由器需有公網 IP（或上層光貓把輪換範圍端口轉發到路由器）。支援 x86_64、aarch64、armv7/v6/v5、mipsel/mips（softfloat）、mips64、riscv64、loongarch64。
 
 ### 管理
@@ -128,15 +208,17 @@ vpnhub update                     # 檢查 GitHub 新版本（update now 立即�
 位於 `clients/flutter`，Flutter + sing-box 核心，功能：
 
 - 掃 QR 碼 / 貼上 / 點擊 `vpnhub://` 鏈接匯入訂閱（自動驗證伺服器證書指紋）
-- 一鍵連接；自動選擇或手動選節點，顯示延遲
-- **防封自動化**：連接期間每 10 分鐘檢查伺服器是否已輪換端口並自動更新設定；每 5 分鐘測試節點，持續失效的端口自動回報伺服器換新
+- 一鍵連接；**智能選擇**（按目前網絡的成功率、延遲、穩定度挑協議）、最低延遲或手動選節點
+- **防封自動化**：連接期間每 10 分鐘檢查伺服器是否已輪換端口並自動更新設定；定時測試節點，分辨端口被封、協議被識別、伺服器 IP 被封和本地斷網，自動回報伺服器換新
+- **暫停**：15 分鐘 / 30 分鐘 / 2 小時後自動恢復（Android 由系統服務計時，iOS / 電腦版需 App 保持運行）
+- **VPN-HUB 路由器**：自動發現區域網絡內裝了 VPN-HUB 客戶端的 OpenWrt（包括其下的子路由 / 旁路由），輸入路由器密碼或掃 LuCI 上的二維碼配對一次，之後可在 App 查看線路、切換節點、修改設定、立即偵測；連上這部路由器的網絡時自動暫停本機 VPN，離開後自動恢復；如在路由器網絡內手動開啟則不會被暫停（可在設定關閉自動暫停）
 - 國內網站直連（可關閉）
 
 | 平台 | 安裝 | 說明 |
 |---|---|---|
 | Android 7+ | Releases 下載 `VPN-HUB-android-arm64.apk` | 系統 VPN（VpnService），需允許 VPN 權限 |
 | iOS 15+ | 需自行簽名（見下） | NetworkExtension 封包隧道 |
-| macOS 12+ | `VPN-HUB-macos-universal.zip` | 未簽名：首次打開前執行 `xattr -cr /Applications/VPN-HUB.app` |
+| macOS 12+ | `VPN-HUB-macos-universal.dmg` | 拖入「應用程式」；未簽名：首次打開前執行 `xattr -cr /Applications/VPN-HUB.app` |
 | Windows 10+ | `VPN-HUB-windows-x64.zip` | 解壓後執行 `vpnhub.exe`；TUN 模式需「以系統管理員身分執行」 |
 | Linux | `VPN-HUB-linux-x64.tar.gz` | 代理模式：在系統 / 瀏覽器設定 SOCKS5/HTTP `127.0.0.1:2080`；TUN 模式會要求 root 密碼 |
 
@@ -163,8 +245,14 @@ CI 產出的 `VPN-HUB-ios-unsigned.ipa` 也可用 Sideloadly 等工具配合你�
 sh -c "$(wget -qO- https://raw.githubusercontent.com/icebays/vpn-hub/main/clients/openwrt/install.sh)" -- 'vpnhub://import?...'
 ```
 
-安裝 sing-box（TUN + auto_redirect），每 30 分鐘更新訂閱、每 5 分鐘測試節點並回報被封端口。
-指令：`vpnhub-client status | update | check | import '<鏈接>'`。`--no-bypass` 讓國內流量也走代理。
+或從 Releases 下載套件：`sing-box-vpnhub_<CPU>`、`vpnhub-client`、`luci-app-vpnhub-client`（`.ipk` 給 OpenWrt 24.10 或更舊，`.apk` 給 25.12 或更新）。
+
+安裝 sing-box（TUN + auto_redirect），每 30 分鐘更新訂閱、每 3 分鐘測試所有節點：按成功率、延遲和穩定度智能選擇線路，
+連續失敗的端口 / 協議自動回報伺服器換新。
+
+- **LuCI**：「服務 → VPN-HUB 客戶端」查看線路和最近動態、切換節點、匯入訂閱；「設定」頁可改選擇方式、偏好（平衡 / 速度 / 穩定）、國內直連、自動回報。
+- **App 配對**：LuCI 按「顯示配對二維碼」，用手機 App 掃描；或在 App 輸入路由器管理密碼。只需配對一次。
+- 指令：`vpnhub-client status | update | check | import '<鏈接>' | pair-code | devices | unpair all`。`--no-bypass` 讓國內流量也走代理。
 
 ### 第三方客戶端（訂閱鏈接）
 
@@ -208,7 +296,7 @@ flutter build apk --split-per-abi --target-platform android-arm64,android-x64
 
 - `.github/workflows/ci.yml`：每次推送執行伺服器單元測試（所有產生的設定都經 `sing-box check` 驗證）、端到端測試（nftables 與 iptables 兩種後端）、Flutter 靜態分析、shellcheck。
 - `.github/workflows/release.yml`：推送 `v*` tag（例如 `git tag v1.0.0 && git push origin v1.0.0`）後自動編譯並發佈：
-  vpnhub 全架構壓縮包、Docker 映像（ghcr.io）、APK、未簽名 IPA、macOS / Windows / Linux App、OpenWrt 客戶端。
+  vpnhub 全架構壓縮包、Docker 映像（ghcr.io）、APK、未簽名 IPA、macOS DMG、Windows / Linux App、OpenWrt `.ipk` / `.apk` 套件（`packaging/openwrt/build-packages.sh`）。
   - Android 正式簽名（可選）：在 repo Secrets 設定 `ANDROID_KEYSTORE_BASE64`、`ANDROID_KEYSTORE_PASSWORD`、`ANDROID_KEY_ALIAS`、`ANDROID_KEY_PASSWORD`，否則使用 debug 簽名。
 
 ## 測試狀態
@@ -216,7 +304,9 @@ flutter build apk --split-per-abi --target-platform android-arm64,android-x64
 | 部分 | 驗證情況 |
 |---|---|
 | 伺服器控制面、端口輪換、防火牆（nft / iptables） | 單元測試 + 端到端測試：6 個協議在輪換前後皆可連通、寬限期舊端口可用、回報觸發換端口、內部端口隱藏、官方 OpenVPN 客戶端可連 |
-| 管理面板 | 瀏覽器自動化測試（登入、新增用戶、QR 碼、修改設定、手動輪換） |
+| 管理面板 | 瀏覽器自動化測試（登入、新增用戶、QR 碼、修改設定、手動輪換）；經反向代理 / 子路徑登入；從假 GitHub 發佈一鍵更新（同一 PID 重新執行） |
+| OpenWrt 套件與 LuCI | `.ipk` 在 OpenWrt 24.10、`.apk` 在 OpenWrt 25.12 容器實際安裝、初始化、連接、移除；LuCI 兩個 App 以瀏覽器測試；路由器偵測到被封端口並回報，伺服器即時換端口 |
+| App ↔ 路由器 | 整合測試：密碼配對、一次性二維碼配對、讀取狀態、修改設定、自動暫停、取消配對 |
 | Docker 映像 | 實際建置並啟動，自動初始化、規則生效、面板可訪問 |
 | App 核心邏輯（Linux 桌面版） | 整合測試 `integration_test/connect_test.dart`：匯入 → 連接 → 6 個協議逐一切換並實際傳輸 → 斷開 |
 | Android | 編譯通過（debug / release APK），原生 VPN 部分未在真機測試 |
@@ -229,13 +319,15 @@ server/
   hub/                 vpnhub 控制面（Go）：設定產生、端口輪換、防火牆、訂閱、管理面板
   docker/              Dockerfile、docker-compose.yml、entrypoint
   install.sh           Linux 一鍵安裝
-  openwrt/install.sh   OpenWrt 伺服器安裝
+  openwrt/             OpenWrt 伺服器安裝腳本、LuCI App（luci-app-vpnhub）
   scripts/             發佈編譯腳本
   test/e2e.sh          端到端測試（網絡命名空間模擬客戶端 / 伺服器）
 clients/
   flutter/             跨平台 App（Android / iOS / macOS / Windows / Linux）
   mobile-core/         iOS 用的 sing-box gomobile 封裝
-  openwrt/             OpenWrt 路由器客戶端
+  openwrt/             OpenWrt 路由器客戶端、App 用的區域網絡 API、LuCI App（luci-app-vpnhub-client）
+packaging/openwrt/     .ipk / .apk 套件建置
+docs/                  反向代理設定、截圖
 ```
 
 ## 致謝

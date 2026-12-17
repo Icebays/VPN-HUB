@@ -315,7 +315,7 @@ cmd_check() {
 			port|protocol)
 				[ "$AUTO_REPORT" = 1 ] || continue
 				what="$pr"; [ "$kind" = port ] && what="$pr 端口 $po"
-				resp=$(hub_post report "{\"kind\":\"$kind\",\"proto\":\"$pr\",\"port\":$po,\"network\":\"$nw\",\"detail\":\"openwrt: probes failed in two rounds\"}" 2>/dev/null) ||
+				resp=$(hub_post report "{\"kind\":\"$kind\",\"proto\":\"$pr\",\"port\":$po,\"network\":\"router\",\"detail\":\"連續兩輪偵測失敗\"}" 2>/dev/null) ||
 					{ log "report failed: $kind $pr $po"; continue; }
 				if [ "$(echo "$resp" | jsonfilter -e '@.rotated' 2>/dev/null)" = true ]; then
 					event warn "已回報 $what 被封，伺服器已更換端口"; rotated=1
@@ -330,8 +330,8 @@ cmd_check() {
 
 	# A server block noted earlier is reported once the hub answers again.
 	if [ -f "$CONF_DIR/pending_server" ] && { [ "$cond" = normal ] || [ "$cond" = udpRestricted ]; }; then
-		since=$(cat "$CONF_DIR/pending_server")
-		hub_post report "{\"kind\":\"server\",\"detail\":\"openwrt: all nodes failed since $since\"}" >/dev/null 2>&1 &&
+		since=$(date -d "@$(cat "$CONF_DIR/pending_server")" "+%m-%d %H:%M" 2>/dev/null)
+		hub_post report "{\"kind\":\"server\",\"network\":\"router\",\"detail\":\"自 $since 起所有線路無法連接\"}" >/dev/null 2>&1 &&
 			rm -f "$CONF_DIR/pending_server"
 	fi
 
