@@ -7,12 +7,20 @@ on:
   push:
     tags: ["v*"]
   workflow_dispatch:
+    inputs:
+      tag:
+        description: "Existing tag (e.g. v1.0.0): rebuild it and upload to its release. Empty: build only."
+        required: false
+        default: ""
 
 permissions:
   contents: write
   packages: write
 
 env:
+  # The tag being released: the pushed tag, or the tag given to a manual run.
+  RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
+  CHECKOUT_REF: ${{ inputs.tag && format('refs/tags/{0}', inputs.tag) || github.sha }}
   SING_BOX_VERSION: "1.14.9"
   FLUTTER_VERSION: "3.50.3"
   NDK_VERSION: "28.2.13676358"
@@ -33,13 +41,13 @@ jobs:
           git init -q --object-format=sha256 .
           git remote add origin "https://github.com/${GITHUB_REPOSITORY}.git"
           auth="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$TOKEN" | base64 | tr -d '\n')"
-          git -c http.extraheader="$auth" fetch -q --depth 1 origin "${GITHUB_SHA}"
+          git -c http.extraheader="$auth" fetch -q --depth 1 origin "${CHECKOUT_REF}"
           git checkout -q --detach FETCH_HEAD
       - uses: actions/setup-go@v5
         with:
           go-version-file: server/hub/go.mod
           cache-dependency-path: server/hub/go.sum
-      - run: VERSION="${GITHUB_REF_NAME}" server/scripts/build-release.sh
+      - run: VERSION="${RELEASE_TAG}" server/scripts/build-release.sh
       - uses: actions/upload-artifact@v4
         with:
           name: server
@@ -60,7 +68,7 @@ jobs:
           git init -q --object-format=sha256 .
           git remote add origin "https://github.com/${GITHUB_REPOSITORY}.git"
           auth="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$TOKEN" | base64 | tr -d '\n')"
-          git -c http.extraheader="$auth" fetch -q --depth 1 origin "${GITHUB_SHA}"
+          git -c http.extraheader="$auth" fetch -q --depth 1 origin "${CHECKOUT_REF}"
           git checkout -q --detach FETCH_HEAD
       - uses: docker/setup-qemu-action@v3
       - uses: docker/setup-buildx-action@v3
@@ -74,17 +82,20 @@ jobs:
         with:
           images: ghcr.io/${{ github.repository }}
           tags: |
-            type=semver,pattern={{version}}
-            type=raw,value=latest,enable=${{ startsWith(github.ref, 'refs/tags/v') }}
+            type=semver,pattern={{version}},value=${{ env.RELEASE_TAG }}
+            type=raw,value=latest,enable=${{ startsWith(env.RELEASE_TAG, 'v') }}
             type=sha
       - uses: docker/build-push-action@v6
+        env:
+          # The build record artifact breaks "download all artifacts" in publish.
+          DOCKER_BUILD_RECORD_UPLOAD: false
         with:
           context: server
           file: server/docker/Dockerfile
           platforms: linux/amd64,linux/arm64,linux/arm/v7
           push: true
           build-args: |
-            VERSION=${{ github.ref_name }}
+            VERSION=${{ env.RELEASE_TAG }}
             SING_BOX_VERSION=v${{ env.SING_BOX_VERSION }}
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
@@ -109,7 +120,7 @@ jobs:
           git init -q --object-format=sha256 .
           git remote add origin "https://github.com/${GITHUB_REPOSITORY}.git"
           auth="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$TOKEN" | base64 | tr -d '\n')"
-          git -c http.extraheader="$auth" fetch -q --depth 1 origin "${GITHUB_SHA}"
+          git -c http.extraheader="$auth" fetch -q --depth 1 origin "${CHECKOUT_REF}"
           git checkout -q --detach FETCH_HEAD
       - uses: actions/setup-java@v4
         with:
@@ -169,7 +180,7 @@ jobs:
           git init -q --object-format=sha256 .
           git remote add origin "https://github.com/${GITHUB_REPOSITORY}.git"
           auth="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$TOKEN" | base64 | tr -d '\n')"
-          git -c http.extraheader="$auth" fetch -q --depth 1 origin "${GITHUB_SHA}"
+          git -c http.extraheader="$auth" fetch -q --depth 1 origin "${CHECKOUT_REF}"
           git checkout -q --detach FETCH_HEAD
       - uses: actions/setup-go@v5
         with:
@@ -210,7 +221,7 @@ jobs:
           git init -q --object-format=sha256 .
           git remote add origin "https://github.com/${GITHUB_REPOSITORY}.git"
           auth="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$TOKEN" | base64 | tr -d '\n')"
-          git -c http.extraheader="$auth" fetch -q --depth 1 origin "${GITHUB_SHA}"
+          git -c http.extraheader="$auth" fetch -q --depth 1 origin "${CHECKOUT_REF}"
           git checkout -q --detach FETCH_HEAD
       - uses: subosito/flutter-action@v2
         with:
@@ -247,7 +258,7 @@ jobs:
           git init -q --object-format=sha256 .
           git remote add origin "https://github.com/${GITHUB_REPOSITORY}.git"
           auth="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$TOKEN" | base64 | tr -d '\n')"
-          git -c http.extraheader="$auth" fetch -q --depth 1 origin "${GITHUB_SHA}"
+          git -c http.extraheader="$auth" fetch -q --depth 1 origin "${CHECKOUT_REF}"
           git checkout -q --detach FETCH_HEAD
       - uses: subosito/flutter-action@v2
         with:
@@ -284,7 +295,7 @@ jobs:
           git init -q --object-format=sha256 .
           git remote add origin "https://github.com/${GITHUB_REPOSITORY}.git"
           auth="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$TOKEN" | base64 | tr -d '\n')"
-          git -c http.extraheader="$auth" fetch -q --depth 1 origin "${GITHUB_SHA}"
+          git -c http.extraheader="$auth" fetch -q --depth 1 origin "${CHECKOUT_REF}"
           git checkout -q --detach FETCH_HEAD
       - uses: subosito/flutter-action@v2
         with:
@@ -319,7 +330,7 @@ jobs:
           git init -q --object-format=sha256 .
           git remote add origin "https://github.com/${GITHUB_REPOSITORY}.git"
           auth="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$TOKEN" | base64 | tr -d '\n')"
-          git -c http.extraheader="$auth" fetch -q --depth 1 origin "${GITHUB_SHA}"
+          git -c http.extraheader="$auth" fetch -q --depth 1 origin "${CHECKOUT_REF}"
           git checkout -q --detach FETCH_HEAD
       - uses: actions/download-artifact@v4
         with:
@@ -334,7 +345,7 @@ jobs:
           tar -xzf /tmp/apk-tools.apk -C /tmp/apk-tools 2>/dev/null || true
           /tmp/apk-tools/sbin/apk.static --version
       - name: Build packages
-        run: VERSION="${GITHUB_REF_NAME}" APK=/tmp/apk-tools/sbin/apk.static packaging/openwrt/build-packages.sh dist out
+        run: VERSION="${RELEASE_TAG}" APK=/tmp/apk-tools/sbin/apk.static packaging/openwrt/build-packages.sh dist out
       - name: Script bundles
         run: |
           tar -C clients/openwrt -czf out/vpnhub-openwrt-client.tar.gz install.sh vpnhub-client vpnhub-router-api files luci-app-vpnhub-client
@@ -346,7 +357,7 @@ jobs:
 
   publish:
     name: Publish release
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: startsWith(github.ref, 'refs/tags/v') || inputs.tag != ''
     needs: [server-binaries, docker, android, ios, macos, windows, linux-desktop, openwrt-packages]
     runs-on: ubuntu-latest
     steps:
@@ -361,11 +372,12 @@ jobs:
           git init -q --object-format=sha256 .
           git remote add origin "https://github.com/${GITHUB_REPOSITORY}.git"
           auth="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$TOKEN" | base64 | tr -d '\n')"
-          git -c http.extraheader="$auth" fetch -q --depth 1 origin "${GITHUB_SHA}"
+          git -c http.extraheader="$auth" fetch -q --depth 1 origin "${CHECKOUT_REF}"
           git checkout -q --detach FETCH_HEAD
       - uses: actions/download-artifact@v4
         with:
           path: artifacts
+          pattern: "!(*.dockerbuild)"
           merge-multiple: true
       - run: |
           cp server/install.sh artifacts/install.sh
@@ -373,6 +385,7 @@ jobs:
           (cd artifacts && sha256sum * > SHA256SUMS)
       - uses: softprops/action-gh-release@v2
         with:
+          tag_name: ${{ env.RELEASE_TAG }}
           files: artifacts/*
           body_path: .github/release-body.md
           generate_release_notes: true
