@@ -126,3 +126,14 @@ if(NOT CMAKE_BUILD_TYPE MATCHES "Debug")
   install(FILES "${AOT_LIBRARY}" DESTINATION "${INSTALL_BUNDLE_LIB_DIR}"
     COMPONENT Runtime)
 endif()
+
+# VPN-HUB: ship the sing-box core next to the executable
+# (fetched by scripts/fetch-cores.sh into <platform>/core/).
+file(GLOB VPNHUB_CORE_FILES "${CMAKE_CURRENT_SOURCE_DIR}/core/*")
+if(VPNHUB_CORE_FILES)
+  install(FILES ${VPNHUB_CORE_FILES} DESTINATION "${CMAKE_INSTALL_PREFIX}"
+    PERMISSIONS OWNER_READ OWNER_WRITE OWNER_EXECUTE GROUP_READ GROUP_EXECUTE WORLD_READ WORLD_EXECUTE
+    COMPONENT Runtime)
+else()
+  message(WARNING "sing-box core not found in ${CMAKE_CURRENT_SOURCE_DIR}/core; run scripts/fetch-cores.sh")
+endif()

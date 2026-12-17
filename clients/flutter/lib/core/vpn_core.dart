@@ -27,8 +27,9 @@ abstract class VpnCore {
   Future<void> stop();
 }
 
-/// Android (VpnService + tun2socks + sing-box) and iOS (NetworkExtension +
-/// libbox) are implemented natively; this side only passes the profile.
+/// Android (VpnService) and iOS (NetworkExtension) are implemented natively:
+/// both run sing-box with a local SOCKS inbound and feed it packets from the
+/// TUN device with hev-socks5-tunnel; this side only passes the profile.
 class ChannelCore implements VpnCore {
   ChannelCore() {
     _events.receiveBroadcastStream().listen((e) {
@@ -63,10 +64,8 @@ class ChannelCore implements VpnCore {
   @override
   String get platform => Platform.isAndroid ? 'android' : 'ios';
 
-  // Android captures traffic with a tun2socks bridge into sing-box's local
-  // SOCKS inbound; iOS hands the TUN fd to sing-box directly.
   @override
-  String profileMode(AppSettings s) => Platform.isAndroid ? 'socks' : 'tun';
+  String profileMode(AppSettings s) => 'socks';
 
   @override
   CoreStatus get status => _status;

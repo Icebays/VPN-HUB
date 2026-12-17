@@ -31,7 +31,9 @@ class SettingsPage extends StatelessWidget {
                       RadioListTile<DesktopMode>(
                         value: DesktopMode.proxy,
                         title: const Text('系統代理模式'),
-                        subtitle: const Text('不需要管理員權限；瀏覽器和大部分應用可用'),
+                        subtitle: Text(
+                          Platform.isLinux ? '在 127.0.0.1:${s.mixedPort} 提供 SOCKS5/HTTP 代理，請在系統或瀏覽器設定中填寫' : '不需要管理員權限；瀏覽器和大部分應用可用',
+                        ),
                       ),
                       RadioListTile<DesktopMode>(
                         value: DesktopMode.tun,

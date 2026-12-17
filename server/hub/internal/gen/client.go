@@ -204,7 +204,12 @@ func ClientConfig(s *core.Settings, st *core.State, u *core.User, o ClientOption
 		}
 		inbounds = append(inbounds, tun, mixed)
 	case "proxy":
-		mixed["set_system_proxy"] = true
+		// On Linux, sing-box can only set the GNOME/KDE proxy and treats
+		// any failure (other desktops, running as root) as fatal, so the
+		// app shows the local proxy address there instead.
+		if o.Platform != "linux" {
+			mixed["set_system_proxy"] = true
+		}
 		inbounds = append(inbounds, mixed)
 	default: // socks
 		inbounds = append(inbounds, mixed)

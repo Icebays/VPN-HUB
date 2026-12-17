@@ -7,7 +7,7 @@
 	<key>CFBundleDevelopmentRegion</key>
 	<string>$(DEVELOPMENT_LANGUAGE)</string>
 	<key>CFBundleDisplayName</key>
-	<string>Vpnhub</string>
+	<string>VPN-HUB</string>
 	<key>CFBundleExecutable</key>
 	<string>$(EXECUTABLE_NAME)</string>
 	<key>CFBundleIdentifier</key>
@@ -65,6 +65,23 @@
 		<string>UIInterfaceOrientationPortraitUpsideDown</string>
 		<string>UIInterfaceOrientationLandscapeLeft</string>
 		<string>UIInterfaceOrientationLandscapeRight</string>
+	</array>
+	<key>VPNHubAppGroup</key>
+	<string>$(APP_GROUP)</string>
+	<key>NSCameraUsageDescription</key>
+	<string>用於掃描訂閱二維碼</string>
+	<key>FlutterDeepLinkingEnabled</key>
+	<false/>
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleURLName</key>
+			<string>com.vpnhub.import</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>vpnhub</string>
+			</array>
+		</dict>
 	</array>
 </dict>
 </plist>

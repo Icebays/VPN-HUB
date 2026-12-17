@@ -13,3 +13,8 @@ clients/flutter/.flutter-plugins*
 clients/flutter/**/Pods/
 clients/flutter/android/app/src/main/jniLibs/
 clients/flutter/assets/core/
+clients/flutter/ios/Frameworks/
+clients/flutter/macos/Runner/core/
+clients/flutter/windows/core/
+clients/flutter/linux/core/
+clients/flutter/android/build/
