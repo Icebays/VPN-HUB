@@ -4,6 +4,19 @@
 'require ui';
 'require poll';
 
+// LuCI-styled confirmation instead of window.confirm(). Resolves true for OK.
+function ask(title, text, ok, danger) {
+	return new Promise(function(resolve) {
+		ui.showModal(title, [
+			E('p', {}, text),
+			E('div', { 'class': 'right' }, [
+				E('button', { 'class': 'btn', 'click': function() { ui.hideModal(); resolve(false); } }, '取消'), ' ',
+				E('button', { 'class': 'btn ' + (danger ? 'cbi-button-negative' : 'cbi-button-action'), 'click': function() { ui.hideModal(); resolve(true); } }, ok)
+			])
+		]);
+	});
+}
+
 // VPN-HUB server: status, ports and block reports, through the local
 // control socket (`vpnhub api`), so nothing is exposed beyond LuCI.
 
@@ -54,11 +67,13 @@ return view.extend({
 
 	rotate: function(proto) {
 		var what = proto ? (PROTO[proto] || proto) : '全部協議';
-		if (!confirm('立即為 ' + what + ' 換上新端口？舊端口保留寬限期，已連接的用戶不受影響。')) return;
-		return api('POST', '/api/rotate', { proto: proto || '' }).then(function() {
-			ui.addNotification(null, E('p', what + ' 已換上新端口'), 'info');
-			return this.refresh();
-		}.bind(this)).catch(function(e) { ui.addNotification(null, E('p', e.message), 'danger'); });
+		return ask(proto ? '輪換 ' + what + ' 的端口？' : '輪換全部端口？', '立即換上新端口。舊端口會保留寬限期，已連接的用戶不受影響。', '立即輪換').then(function(ok) {
+			if (!ok) return;
+			return api('POST', '/api/rotate', { proto: proto || '' }).then(function() {
+				ui.addNotification(null, E('p', what + ' 已換上新端口'), 'info');
+				return this.refresh();
+			}.bind(this)).catch(function(e) { ui.addNotification(null, E('p', e.message), 'danger'); });
+		}.bind(this));
 	},
 
 	refresh: function() {

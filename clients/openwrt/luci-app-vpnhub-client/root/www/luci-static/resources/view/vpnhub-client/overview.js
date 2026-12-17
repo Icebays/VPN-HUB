@@ -4,6 +4,19 @@
 'require ui';
 'require poll';
 
+// LuCI-styled confirmation instead of window.confirm(). Resolves true for OK.
+function ask(title, text, ok, danger) {
+	return new Promise(function(resolve) {
+		ui.showModal(title, [
+			E('p', {}, text),
+			E('div', { 'class': 'right' }, [
+				E('button', { 'class': 'btn', 'click': function() { ui.hideModal(); resolve(false); } }, '取消'), ' ',
+				E('button', { 'class': 'btn ' + (danger ? 'cbi-button-negative' : 'cbi-button-action'), 'click': function() { ui.hideModal(); resolve(true); } }, ok)
+			])
+		]);
+	});
+}
+
 // VPN-HUB router client: connection, node health and recent events.
 
 var BIN = '/usr/bin/vpnhub-client';
@@ -96,8 +109,9 @@ return view.extend({
 	},
 
 	unpairAll: function() {
-		if (!confirm('取消所有已配對的 App？它們需要重新配對才能控制這部路由器。')) return;
-		return this.action([ 'unpair', 'all' ], '已取消所有配對');
+		return ask('取消所有配對？', '已配對的 App 需要重新配對才能控制這部路由器。', '取消所有配對', true).then(function(ok) {
+			if (ok) return this.action([ 'unpair', 'all' ], '已取消所有配對');
+		}.bind(this));
 	},
 
 	appBox: function(s) {

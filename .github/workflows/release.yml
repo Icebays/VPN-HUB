@@ -164,7 +164,7 @@ jobs:
 
   ios:
     name: iOS IPA (unsigned)
-    runs-on: macos-15
+    runs-on: macos-26  # Xcode 26 SDK: Liquid Glass tab bar and window chrome
     defaults:
       run:
         working-directory: clients/flutter
@@ -190,6 +190,7 @@ jobs:
         with:
           flutter-version: ${{ env.FLUTTER_VERSION }}
           cache: true
+      - run: xcodebuild -version
       - name: Build Vpnhubcore + HevSocks5Tunnel frameworks
         run: ios/scripts/build-frameworks.sh
       - run: flutter build ios --release --no-codesign
@@ -205,7 +206,7 @@ jobs:
 
   macos:
     name: macOS app
-    runs-on: macos-15
+    runs-on: macos-26  # Xcode 26 SDK: Liquid Glass tab bar and window chrome
     defaults:
       run:
         working-directory: clients/flutter

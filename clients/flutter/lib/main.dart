@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'controller.dart';
 import 'ui/home_page.dart';
+import 'ui/nav.dart';
 import 'ui/profiles_page.dart';
 import 'ui/settings_page.dart';
 import 'ui/theme.dart';
@@ -67,7 +68,11 @@ class _VpnHubAppState extends State<VpnHubApp> {
     super.dispose();
   }
 
-  static const _dest = [(Icons.shield_outlined, Icons.shield, '連接'), (Icons.dns_outlined, Icons.dns, '訂閱'), (Icons.tune_outlined, Icons.tune, '設定')];
+  static const List<Dest> _dest = [
+    (icon: Icons.shield_outlined, selectedIcon: Icons.shield, label: '連接', symbol: 'shield', selectedSymbol: 'shield.fill'),
+    (icon: Icons.dns_outlined, selectedIcon: Icons.dns, label: '訂閱', symbol: 'server.rack', selectedSymbol: 'server.rack'),
+    (icon: Icons.tune_outlined, selectedIcon: Icons.tune, label: '設定', symbol: 'gearshape', selectedSymbol: 'gearshape.fill'),
+  ];
 
   @override
   Widget build(BuildContext context) {
@@ -81,57 +86,47 @@ class _VpnHubAppState extends State<VpnHubApp> {
         builder: (context, box) {
           final wide = box.maxWidth >= 720;
           // Fade-through between tabs; pages stay alive so lists keep
-          // their scroll position.
+          // their scroll position. The fade sits outside TickerMode so the
+          // page being left can finish fading out.
           final body = Stack(
             children: [
               for (final (i, page) in pages.indexed)
                 IgnorePointer(
                   ignoring: i != _tab,
-                  child: TickerMode(
-                    enabled: i == _tab,
-                    child: AnimatedOpacity(
-                      opacity: i == _tab ? 1 : 0,
-                      duration: const Duration(milliseconds: 220),
+                  child: AnimatedOpacity(
+                    opacity: i == _tab ? 1 : 0,
+                    duration: const Duration(milliseconds: 200),
+                    curve: Curves.easeOutCubic,
+                    child: AnimatedSlide(
+                      offset: i == _tab ? Offset.zero : const Offset(0, .012),
+                      duration: const Duration(milliseconds: 240),
                       curve: Curves.easeOutCubic,
-                      child: AnimatedSlide(
-                        offset: i == _tab ? Offset.zero : const Offset(0, .015),
-                        duration: const Duration(milliseconds: 260),
-                        curve: Curves.easeOutCubic,
-                        child: page,
-                      ),
+                      child: TickerMode(enabled: i == _tab, child: page),
                     ),
                   ),
                 ),
             ],
           );
-          void go(int i) => setState(() => _tab = i);
+          void go(int i) {
+            if (i != _tab) setState(() => _tab = i);
+          }
+
           if (wide) {
             return Scaffold(
-              body: SafeArea(
-                child: Row(
-                  children: [
-                    NavigationRail(
-                      selectedIndex: _tab,
-                      onDestinationSelected: go,
-                      labelType: NavigationRailLabelType.all,
-                      leading: const Padding(padding: EdgeInsets.fromLTRB(0, 8, 0, 20), child: BrandMark(size: 32)),
-                      destinations: [for (final d in _dest) NavigationRailDestination(icon: Icon(d.$1), selectedIcon: Icon(d.$2), label: Text(d.$3))],
-                    ),
-                    const VerticalDivider(width: 1),
-                    Expanded(child: body),
-                  ],
-                ),
+              body: Row(
+                children: [
+                  SideBar(dests: _dest, index: _tab, onSelect: go),
+                  Expanded(child: SafeArea(left: false, child: body)),
+                ],
               ),
             );
           }
+          final glass = GlassTabBar(dests: _dest, index: _tab, onSelect: go);
           return Scaffold(
-            body: SafeArea(child: body),
-            bottomNavigationBar: NavigationBar(
-              selectedIndex: _tab,
-              onDestinationSelected: go,
-              height: 66,
-              destinations: [for (final d in _dest) NavigationDestination(icon: Icon(d.$1), selectedIcon: Icon(d.$2), label: d.$3)],
-            ),
+            // Pages scroll under the floating bar.
+            extendBody: true,
+            body: SafeArea(bottom: false, child: body),
+            bottomNavigationBar: nativeGlassTabBar ? NativeTabBar(dests: _dest, index: _tab, onSelect: go, fallback: glass) : glass,
           );
         },
       ),

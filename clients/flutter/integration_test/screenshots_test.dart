@@ -20,6 +20,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:vpnhub/controller.dart';
 import 'package:vpnhub/main.dart';
 import 'package:vpnhub/models.dart';
+import 'package:vpnhub/ui/home_page.dart';
 import 'package:vpnhub/router_client.dart';
 import 'package:vpnhub/ui/router_page.dart';
 import 'package:vpnhub/ui/theme.dart';
@@ -73,6 +74,8 @@ void main() {
     SharedPreferences.setMockInitialValues({});
     final c = AppController();
     await c.load();
+    // Stop the core even when an expectation fails, so it does not hold the ports.
+    addTearDown(c.disconnect);
     if (probe.isNotEmpty) c.probeUrl = probe;
     if (localProbe.isNotEmpty) c.localProbeUrls = [localProbe];
     c.settings.autoReport = false;
@@ -102,6 +105,25 @@ void main() {
       }
     }
 
+    // Switching tabs must not leave the previous page drawn underneath.
+    await tester.pumpWidget(const SizedBox());
+    await tester.pumpWidget(frame(c, phone));
+    await tester.pump(const Duration(seconds: 1));
+    await tester.tap(find.text('設定').hitTestable().last);
+    await tester.pump(const Duration(seconds: 1));
+    await shot(tester, 'check-tab-switch');
+    final homeFade = tester.renderObject<RenderAnimatedOpacity>(find.ancestor(of: find.byType(HomePage), matching: find.byType(AnimatedOpacity)).first);
+    expect(homeFade.opacity.value, 0, reason: 'the home page is still painted');
+
+    // The line picker (bottom sheet), from a fresh app on the home tab.
+    await tester.pumpWidget(const SizedBox());
+    await tester.pumpWidget(frame(c, phone));
+    await tester.pump(const Duration(seconds: 1));
+    await tester.tap(find.byIcon(Icons.chevron_right).hitTestable().first);
+    await tester.pump(const Duration(seconds: 1));
+    await shot(tester, 'phone-lines');
+    await tester.pumpWidget(const SizedBox());
+
     if (routerHost.isNotEmpty) {
       // On a VPN-HUB router's network: paired, auto-paused, router page.
       late PairedRouter r;
@@ -114,7 +136,13 @@ void main() {
       await tester.pumpWidget(frame(c, phone));
       await tester.pump(const Duration(seconds: 1));
       await shot(tester, 'phone-home-router');
-      await tester.pumpWidget(frame(c, phone, page: RouterPage(controller: c, router: r)));
+      await tester.pumpWidget(
+        frame(
+          c,
+          phone,
+          page: RouterPage(controller: c, router: r),
+        ),
+      );
       for (var i = 0; i < 20; i++) {
         await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 300)));
         await tester.pump();

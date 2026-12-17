@@ -20,7 +20,7 @@ class SettingsPage extends StatelessWidget {
       builder: (context, _) {
         final s = controller.settings;
         return ListView(
-          padding: const EdgeInsets.fromLTRB(18, 18, 18, 32),
+          padding: EdgeInsets.fromLTRB(18, 10, 18, MediaQuery.paddingOf(context).bottom + 28),
           children: [
             const PageTitle('設定'),
             const SectionTitle('線路選擇'),
@@ -138,7 +138,7 @@ class SettingsPage extends StatelessWidget {
                 '伺服器會定時更換公開端口，舊端口保留一段寬限期。連接期間 App 每兩分鐘測試一次所有線路，'
                 '網絡變更（例如 Wi-Fi 轉流動數據）時立即重新評估：本機網絡不通時不會誤報；'
                 '只有 UDP 協議失敗時判斷為網絡限制 UDP；所有線路都失敗時判斷為伺服器 IP 被封，並在恢復後通知管理員。'
-                '\n\n本地代理：SOCKS5 / HTTP 127.0.0.1:${s.mixedPort}',
+                '${desktop ? '\n\n本地代理：SOCKS5 / HTTP 127.0.0.1:${s.mixedPort}' : ''}',
                 style: t.bodySmall?.copyWith(height: 1.6),
               ),
             ),

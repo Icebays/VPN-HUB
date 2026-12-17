@@ -99,9 +99,9 @@ function showLogin() {
   $("#app").hidden = true;
   closeDrawer(true);
   $("#login").hidden = false;
-  // replay the beam sweep
-  const arm = $(".beam-arm");
-  arm.style.animation = "none"; void arm.getBBox(); arm.style.animation = "";
+  // replay the ripple
+  const ring = $(".beam .ripple");
+  ring.style.animation = "none"; void ring.getBBox(); ring.style.animation = "";
   setTimeout(() => $("#login-form [name=username]").focus(), 50);
 }
 function showApp() {
@@ -128,11 +128,13 @@ $("#login-form").addEventListener("submit", async (e) => {
   } catch (err) { $("#login-error").textContent = err.message; }
   finally { btn.disabled = false; }
 });
-$("#logout").addEventListener("click", async () => {
+const logout = async () => {
   await api("POST", "logout", {}).catch(() => {});
   sessionStorage.removeItem(TOKEN_KEY);
   showLogin();
-});
+};
+$("#logout").addEventListener("click", logout);
+$("#logout-m").addEventListener("click", logout);
 
 // ---------- navigation with view transitions ----------
 const VIEWS = ["dashboard", "users", "reports", "settings"];
@@ -191,8 +193,8 @@ function buildDial(min, max) {
   $$("#dial > :not(title)").forEach((n) => n.remove());
   const defs = svgEl("defs", {}, svg);
   const g = svgEl("radialGradient", { id: "dial-beam", cx: 0, cy: 0, r: 150, gradientUnits: "userSpaceOnUse" }, defs);
-  svgEl("stop", { offset: 0, "stop-color": "#F2B544", "stop-opacity": ".32" }, g);
-  svgEl("stop", { offset: 1, "stop-color": "#F2B544", "stop-opacity": "0" }, g);
+  svgEl("stop", { offset: 0, "stop-color": "#3FE0C5", "stop-opacity": ".32" }, g);
+  svgEl("stop", { offset: 1, "stop-color": "#3FE0C5", "stop-opacity": "0" }, g);
   // slow beam sweep: the one ambient motion on the page
   const [x1, y1] = polar(150, -14), [x2, y2] = polar(150, 14);
   svgEl("path", { class: "sweep", d: `M0 0 L${x1} ${y1} A150 150 0 0 1 ${x2} ${y2} Z` }, svg);
@@ -295,6 +297,7 @@ async function loadDashboard() {
   const [s, u] = await Promise.all([api("GET", "status"), api("GET", "update").catch(() => null)]);
   s.update = u;
   $("#site-name").textContent = s.name;
+  $("#site-name-m").textContent = s.name;
   document.title = s.name + " · 管理面板";
   const sb = s.sing_box || {};
   const enabled = s.protocols.filter((p) => p.enabled).length;
@@ -338,7 +341,7 @@ async function loadDashboard() {
 }
 async function rotate(proto, btn) {
   const what = proto ? label(proto) : "全部協議";
-  if (!confirm(`立即為 ${what} 換上新端口？舊端口會保留寬限期，已連接的用戶不受影響。`)) return;
+  if (!(await ask(proto ? `輪換 ${what} 的端口？` : "輪換全部端口？", "立即換上新端口。舊端口會保留寬限期，已連接的用戶不受影響。", "立即輪換"))) return;
   if (btn) btn.disabled = true;
   try { await api("POST", "rotate", { proto }); toast(`${what} 已換上新端口`); await loadDashboard(); }
   catch (e) { toast(e.message, true); }
@@ -363,7 +366,7 @@ async function loadUsers() {
   $("#user-list").innerHTML = users.map((u) => `
     <div class="user-row">
       <div class="name"><b>${esc(u.name)}</b>${u.note ? `<span>${esc(u.note)}</span>` : ""}</div>
-      <div>${userState(u)}</div>
+      <div class="state">${userState(u)}</div>
       <div class="meta">到期<b>${esc(u.expires_at ? fmtTime(u.expires_at) : "永久")}</b></div>
       <div class="meta">最後更新訂閱<b>${esc(fmtAgo(u.last_seen))}</b></div>
       <div class="acts">
@@ -373,6 +376,20 @@ async function loadUsers() {
     </div>`).join("");
   $$("[data-show]").forEach((b) => b.addEventListener("click", () => showUser(b.dataset.show)));
   $$("[data-edit]").forEach((b) => b.addEventListener("click", () => editUser(usersById[b.dataset.edit])));
+}
+
+/** In-page confirmation (instead of window.confirm). Resolves true for OK. */
+function ask(title, text, ok = "確定", danger = false) {
+  const d = $("#confirm");
+  $("#confirm-title").textContent = title;
+  $("#confirm-text").textContent = text;
+  const b = $("#confirm-ok");
+  b.textContent = ok;
+  b.className = "btn " + (danger ? "danger-fill" : "primary");
+  d.returnValue = "";
+  d.showModal();
+  b.focus();
+  return new Promise((resolve) => d.addEventListener("close", () => resolve(d.returnValue === "yes"), { once: true }));
 }
 
 function modal(html) {
@@ -496,12 +513,12 @@ async function showUser(id) {
     catch (e) { toast(e.message, true); }
   });
   $("#u-reset").addEventListener("click", async () => {
-    if (!confirm(`重置 ${u.name} 後，舊的訂閱鏈接和所有密鑰立即失效，需要重新匯入。繼續？`)) return;
+    if (!(await ask(`重置 ${u.name}？`, "舊的訂閱鏈接和所有密鑰會立即失效，用戶需要重新匯入新鏈接。", "重置", true))) return;
     try { await api("POST", "users/" + id + "/reset", {}); toast("已重置，請把新鏈接發給用戶"); await loadUsers(); showUser(id); }
     catch (e) { toast(e.message, true); }
   });
   $("#u-del").addEventListener("click", async () => {
-    if (!confirm(`刪除用戶 ${u.name}？此操作無法復原。`)) return;
+    if (!(await ask(`刪除 ${u.name}？`, "這位用戶的鏈接會立即失效，此操作無法復原。", "刪除用戶", true))) return;
     try { await api("DELETE", "users/" + id); toast(`已刪除 ${u.name}`); closeDrawer(); loadUsers(); }
     catch (e) { toast(e.message, true); }
   });
@@ -540,7 +557,7 @@ function renderUpdate(u) {
   if (u.state === "restarting") waitForRestart(u.current);
 }
 async function updateAction(when, b) {
-  if (when === "now" && !confirm("現在更新？服務會中斷幾秒，已連接的用戶會自動重連。")) return;
+  if (when === "now" && !(await ask("現在更新？", "服務會中斷幾秒，已連接的用戶會自動重連。", "立即更新"))) return;
   b.disabled = true;
   try {
     const u = when === "check" ? await api("POST", "update/check") : await api("POST", "update/apply", { when });

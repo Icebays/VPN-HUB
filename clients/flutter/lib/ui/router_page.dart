@@ -87,7 +87,7 @@ class _PairDialogState extends State<_PairDialog> {
               const SizedBox(height: 6),
               Text('二維碼在路由器 LuCI「服務 → VPN-HUB 客戶端 → 顯示配對二維碼」。', style: t.bodySmall),
             ],
-            if (_error != null) ...[const SizedBox(height: 12), Text(_error!, style: t.bodyMedium?.copyWith(color: Hue.signal))],
+            if (_error != null) ...[const SizedBox(height: 12), Text(_error!, style: t.bodyMedium?.copyWith(color: Hue.coral))],
           ],
         ),
       ),
@@ -186,7 +186,7 @@ class _RouterPageState extends State<RouterPage> {
     return Scaffold(
       appBar: AppBar(title: Text(widget.router.name)),
       body: RefreshIndicator(
-        color: Hue.beacon,
+        color: Hue.aqua,
         onRefresh: _load,
         child: ListView(
           padding: const EdgeInsets.fromLTRB(18, 8, 18, 32),
@@ -194,7 +194,7 @@ class _RouterPageState extends State<RouterPage> {
             if (_error != null)
               Card(
                 child: ListTile(
-                  leading: const Icon(Icons.wifi_off, color: Hue.signal),
+                  leading: const Icon(Icons.wifi_off, color: Hue.coral),
                   title: Text(_error!),
                 ),
               ),
@@ -208,8 +208,8 @@ class _RouterPageState extends State<RouterPage> {
             Center(
               child: TextButton.icon(
                 onPressed: _forget,
-                icon: const Icon(Icons.link_off, color: Hue.signal),
-                label: const Text('取消配對', style: TextStyle(color: Hue.signal)),
+                icon: const Icon(Icons.link_off, color: Hue.coral),
+                label: const Text('取消配對', style: TextStyle(color: Hue.coral)),
               ),
             ),
           ],
@@ -227,10 +227,10 @@ class _RouterPageState extends State<RouterPage> {
     final selection = s['selection'] as String? ?? 'smart';
     final cond = st['condition'] as String? ?? 'unknown';
     final (condText, condColor) = switch (cond) {
-      'normal' => ('正常', Hue.glass),
-      'udpRestricted' => ('UDP 受限', Hue.beacon),
-      'serverUnreachable' => ('伺服器無法連接', Hue.signal),
-      'offline' => ('路由器沒有網絡', Hue.signal),
+      'normal' => ('正常', Hue.aqua),
+      'udpRestricted' => ('UDP 受限', Hue.amber),
+      'serverUnreachable' => ('伺服器無法連接', Hue.coral),
+      'offline' => ('路由器沒有網絡', Hue.coral),
       _ => ('未偵測', Hue.muted),
     };
     return [
@@ -242,7 +242,7 @@ class _RouterPageState extends State<RouterPage> {
             children: [
               Row(
                 children: [
-                  Icon(Icons.router, color: running ? Hue.beacon : Hue.muted),
+                  Icon(Icons.router, color: running ? Hue.aqua : Hue.muted),
                   const SizedBox(width: 10),
                   Expanded(
                     child: Text(
@@ -294,12 +294,12 @@ class _RouterPageState extends State<RouterPage> {
                   spacing: 6,
                   crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
-                    if (n['tag'] == cur) const Tag('使用中', color: Hue.glass),
-                    if (selection == 'smart' && n['tag'] == st['best']) const Tag('最佳', color: Hue.beacon, filled: true),
-                    if (n['suspect'] == true) const Tag('疑似被封', color: Hue.signal),
+                    if (n['tag'] == cur) const Tag('使用中', color: Hue.aqua),
+                    if (selection == 'smart' && n['tag'] == st['best']) const Tag('最佳', color: Hue.aqua),
+                    if (n['suspect'] == true) const Tag('疑似被封', color: Hue.coral),
                     Text(
                       (n['delay'] as num? ?? -1) < 0 ? '逾時' : '${n['delay']} ms',
-                      style: t.bodyMedium?.copyWith(color: (n['delay'] as num? ?? -1) < 0 ? Hue.signal : Hue.text),
+                      style: t.bodyMedium?.copyWith(color: (n['delay'] as num? ?? -1) < 0 ? Hue.coral : Hue.text),
                     ),
                   ],
                 ),

@@ -44,16 +44,23 @@
 
 ### 手機 App（Android / iOS）
 
+海軍藍配色，首頁按鈕、線路和暫停集中在同一張卡片。iOS 26 起底部分頁用系統原生的 Liquid Glass 分頁列；Android 和較舊的 iOS 用同款浮動玻璃分頁列。
+
 <table>
 <tr>
-<td align="center"><img src="docs/screenshots/app/phone-home.png" width="230"><br>已連接，智能選擇協議</td>
-<td align="center"><img src="docs/screenshots/app/phone-home-router.png" width="230"><br>連上 VPN-HUB 路由器的 Wi-Fi，自動暫停</td>
-<td align="center"><img src="docs/screenshots/app/phone-router.png" width="230"><br>在 App 內控制路由器</td>
+<td align="center"><img src="docs/screenshots/app/phone-home.png" width="230"><br>已受保護，智能選擇協議</td>
+<td align="center"><img src="docs/screenshots/app/phone-home-off.png" width="230"><br>未連接</td>
+<td align="center"><img src="docs/screenshots/app/phone-lines.png" width="230"><br>選擇線路</td>
 </tr>
 <tr>
+<td align="center"><img src="docs/screenshots/app/phone-home-router.png" width="230"><br>連上 VPN-HUB 路由器的 Wi-Fi，自動暫停</td>
+<td align="center"><img src="docs/screenshots/app/phone-router.png" width="230"><br>在 App 內控制路由器</td>
 <td align="center"><img src="docs/screenshots/app/phone-home-paused.png" width="230"><br>暫停 30 分鐘</td>
+</tr>
+<tr>
 <td align="center"><img src="docs/screenshots/app/phone-profiles.png" width="230"><br>訂閱</td>
 <td align="center"><img src="docs/screenshots/app/phone-settings.png" width="230"><br>設定</td>
+<td align="center"><img src="docs/screenshots/app/icon.png" width="230"><br>App 圖示：一般、深色、單色</td>
 </tr>
 </table>
 
@@ -79,7 +86,7 @@
 </tr>
 <tr>
 <td align="center"><img src="docs/screenshots/panel/desk-update.png" width="420"><br>軟件更新</td>
-<td align="center"><img src="docs/screenshots/panel/mobile-dashboard.png" width="200"><br>手機瀏覽</td>
+<td align="center"><img src="docs/screenshots/panel/mobile-dashboard.png" width="200"> <img src="docs/screenshots/panel/mobile-users.png" width="200"><br>手機瀏覽</td>
 </tr>
 <tr>
 <td align="center"><img src="docs/screenshots/panel/desk-login.png" width="420"><br>登入</td>
