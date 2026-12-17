@@ -11,10 +11,15 @@
 #   vpnhub-client log              recent events
 #   vpnhub-client pair-code        one-time code + link for pairing the app (QR in LuCI)
 #   vpnhub-client devices | unpair <all|id>   paired apps
+#   vpnhub-client lan [--json]     LAN devices and their mode (global|split|direct)
+#   vpnhub-client device <mac> <global|split|direct> [name]
+#   vpnhub-client domain <add|del> <proxy|direct> <domain or IP/CIDR>
+#   vpnhub-client apply            rebuild the running config from the local rules
 #
 # Settings live in UCI (/etc/config/vpnhub_client, section "main"):
 #   sub_url pin bypass_cn selection(smart|auto|manual)
 #   preference(balanced|speed|stealth) auto_report enabled
+#   proxy_domain direct_domain (lists); "device" sections: mac name mode
 
 CONF_DIR=/etc/vpnhub-client
 PROFILE=$CONF_DIR/sing-box.json
@@ -178,7 +183,7 @@ cmd_update() {
 	fi
 	if [ "$1" != force ] && [ -f "$PROFILE" ] && cmp -s "$tmp" "$PROFILE"; then
 		rm -f "$tmp"
-		running || /etc/init.d/vpnhub-client start
+		cmd_apply # local rules may have changed
 		return 0
 	fi
 	mv "$tmp" "$PROFILE"
@@ -490,6 +495,143 @@ cmd_unpair() {
 	esac
 }
 
+# ---- local rules: per-device modes and custom domains ----
+
+RUN_PROFILE=$RUN/run.json
+COMPOSER=/usr/share/vpnhub-client/compose.uc
+
+# compose: hub profile + local rules -> $RUN_PROFILE (what sing-box runs).
+# Falls back to the plain hub profile if the result does not pass the check.
+cmd_compose() {
+	[ -f "$PROFILE" ] || return 1
+	mkdir -p "$RUN"
+	if [ -f "$COMPOSER" ] && command -v ucode >/dev/null 2>&1 &&
+		ucode "$COMPOSER" "$PROFILE" "$RUN_PROFILE.new" >/dev/null 2>&1 &&
+		sing-box check -c "$RUN_PROFILE.new" -D "$CONF_DIR" >/dev/null 2>&1; then
+		mv "$RUN_PROFILE.new" "$RUN_PROFILE"
+	else
+		rm -f "$RUN_PROFILE.new"
+		if [ -n "$(uci -q show vpnhub_client | grep -E '=device$|_domain=')" ]; then
+			event warn "裝置／網域規則無法套用，暫時使用伺服器預設規則"
+		fi
+		cp "$PROFILE" "$RUN_PROFILE"
+	fi
+	chmod 600 "$RUN_PROFILE"
+}
+
+# apply: restart sing-box when the composed config changed.
+cmd_apply() {
+	[ "$ENABLED" = 0 ] && return 0
+	[ -f "$PROFILE" ] || return 0
+	old=$RUN/run.prev
+	[ -f "$RUN_PROFILE" ] && cp "$RUN_PROFILE" "$old"
+	cmd_compose
+	if ! running; then
+		/etc/init.d/vpnhub-client start
+	elif ! cmp -s "$RUN_PROFILE" "$old" 2>/dev/null; then
+		/etc/init.d/vpnhub-client restart
+	fi
+	rm -f "$old"
+}
+
+mac_ok() { echo "$1" | grep -qE '^[0-9a-f]{2}(:[0-9a-f]{2}){5}$'; }
+mac_sec() { echo "d_$(echo "$1" | tr -d ':')"; }
+
+cmd_device() { # <mac> <global|split|direct> [name]
+	mac=$(echo "$1" | tr 'A-F-' 'a-f:')
+	mac_ok "$mac" || { echo "usage: vpnhub-client device <mac> <global|split|direct> [name]"; exit 1; }
+	s=$(mac_sec "$mac")
+	name=$(printf '%s' "$3" | tr -d '\t\n\r"\\' | cut -c1-40)
+	case "$2" in
+		global|direct)
+			uci -q set "vpnhub_client.$s=device"
+			uci -q set "vpnhub_client.$s.mac=$mac"
+			uci -q set "vpnhub_client.$s.mode=$2"
+			;;
+		split)
+			if [ -n "$name" ] || [ -n "$(uci -q get "vpnhub_client.$s.name")" ]; then
+				uci -q set "vpnhub_client.$s=device"
+				uci -q set "vpnhub_client.$s.mac=$mac"
+				uci -q delete "vpnhub_client.$s.mode"
+			else
+				uci -q delete "vpnhub_client.$s"
+			fi
+			;;
+		*) echo "mode must be global, split or direct"; exit 1 ;;
+	esac
+	[ -n "$name" ] && uci -q set "vpnhub_client.$s.name=$name"
+	uci -q commit vpnhub_client
+	who=${name:-$(uci -q get "vpnhub_client.$s.name")}; who=${who:-$mac}
+	case "$2" in global) m=全局 ;; direct) m=直連 ;; *) m=分流 ;; esac
+	event info "$who 改為$m"
+	cmd_apply
+}
+
+domain_ok() {
+	echo "$1" | grep -qE '^([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)+[a-z0-9]([a-z0-9-]*[a-z0-9])?$|^[0-9.]+(/[0-9]{1,2})?$|^[0-9a-f:]+:[0-9a-f:]*(/[0-9]{1,3})?$'
+}
+norm_domain() { echo "$1" | tr 'A-Z' 'a-z' | sed 's/^[[:space:]]*//; s/[[:space:]]*$//; s/^\*\{0,1\}\.//'; }
+
+cmd_domain() { # <add|del> <proxy|direct> <domain>
+	case "$2" in proxy|direct) ;; *) echo "usage: vpnhub-client domain <add|del> <proxy|direct> <domain or IP/CIDR>"; exit 1 ;; esac
+	d=$(norm_domain "$3")
+	domain_ok "$d" || { echo "invalid domain: $3"; exit 1; }
+	case "$1" in
+		add)
+			# A domain sits on one list only.
+			uci -q del_list "vpnhub_client.main.proxy_domain=$d"
+			uci -q del_list "vpnhub_client.main.direct_domain=$d"
+			uci -q add_list "vpnhub_client.main.$2_domain=$d"
+			;;
+		del) uci -q del_list "vpnhub_client.main.$2_domain=$d" ;;
+		*) echo "usage: vpnhub-client domain <add|del> <proxy|direct> <domain>"; exit 1 ;;
+	esac
+	uci -q commit vpnhub_client
+	cmd_apply
+}
+
+# lan: devices seen on the LAN (DHCP leases, neighbour table) plus the ones
+# with a saved mode, merged by MAC.
+cmd_lan() {
+	leases=$(uci -q get 'dhcp.@dnsmasq[0].leasefile'); leases=${leases:-/tmp/dhcp.leases}
+	landev=$(uci -q get network.lan.device); landev=${landev:-br-lan}
+	{
+		[ -f "$leases" ] && awk '{ n = ($4 == "*") ? "" : $4; print "L\t" tolower($2) "\t" $3 "\t" n }' "$leases"
+		awk -v d="$landev" 'NR > 1 && $6 == d && $3 != "0x0" && $4 != "00:00:00:00:00:00" { print "N\t" tolower($4) "\t" $1 }' /proc/net/arp
+		for s in $(uci -q show vpnhub_client | sed -n 's/^vpnhub_client\.\([^.=]*\)=device$/\1/p'); do
+			printf 'C\t%s\t%s\t%s\n' "$(uci -q get "vpnhub_client.$s.mac")" "$(uci -q get "vpnhub_client.$s.mode")" "$(uci -q get "vpnhub_client.$s.name")"
+		done
+	} | awk -F '\t' -v json="$([ "$1" = --json ] && echo 1)" '
+		function add(m) { if (!(m in seen)) { seen[m] = 1; order[++n] = m } }
+		function q(s) { gsub(/\\/, "\\\\", s); gsub(/"/, "\\\"", s); return "\"" s "\"" }
+		$1 == "L" { add($2); ip[$2] = $3; if ($4 != "") host[$2] = $4 }
+		$1 == "N" { add($2); ip[$2] = $3; online[$2] = 1 }
+		$1 == "C" && $2 != "" { add($2); if ($3 != "") mode[$2] = $3; if ($4 != "") label[$2] = $4 }
+		END {
+			if (json) printf "["
+			for (i = 1; i <= n; i++) {
+				m = order[i]; md = (m in mode) ? mode[m] : "split"
+				nm = (m in label) ? label[m] : host[m]
+				if (json) printf "%s{\"mac\":%s,\"ip\":%s,\"name\":%s,\"hostname\":%s,\"mode\":%s,\"online\":%s}", (i > 1 ? "," : ""), q(m), q(ip[m]), q(nm), q(host[m]), q(md), (online[m] ? "true" : "false")
+				else printf "%-17s  %-15s  %-7s  %s%s\n", m, ip[m], md, nm, (online[m] ? "" : "  (offline)")
+			}
+			if (json) print "]"
+		}'
+}
+
+# rules_json: the custom domain lists as {"proxy":[...],"direct":[...]}
+rules_json() {
+	printf '{'
+	sep=""
+	for k in proxy direct; do
+		printf '%s"%s":[' "$sep" "$k"
+		s2=""
+		for d in $(uci -q get "vpnhub_client.main.${k}_domain"); do printf '%s%s' "$s2" "$(jstr "$d")"; s2=","; done
+		printf ']'; sep=","
+	done
+	printf '}\n'
+}
+
 cmd_log() {
 	[ -f "$EVENTS" ] || return 0
 	while IFS="$TAB" read -r ts lv tx; do
@@ -509,6 +651,12 @@ case "$1" in
 	announce) cmd_announce ;;
 	pair-code) cmd_pair_code ;;
 	devices) cmd_devices ;;
+	compose) cmd_compose ;;
+	apply) cmd_apply ;;
+	lan) cmd_lan "$2" ;;
+	device) cmd_device "$2" "$3" "$4" ;;
+	domain) cmd_domain "$2" "$3" "$4" ;;
+	rules) rules_json ;;
 	unpair) cmd_unpair "$2" ;;
-	*) sed -n '2,17p' "$0"; exit 1 ;;
+	*) sed -n '2,22p' "$0"; exit 1 ;;
 esac

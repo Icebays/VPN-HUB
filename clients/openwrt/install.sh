@@ -18,7 +18,7 @@ while [ $# -gt 0 ]; do
     --uninstall)
       /etc/init.d/vpnhub-client stop 2>/dev/null || true
       /etc/init.d/vpnhub-client disable 2>/dev/null || true
-      rm -f /etc/init.d/vpnhub-client /usr/bin/vpnhub-client /www/cgi-bin/vpnhub
+      rm -f /etc/init.d/vpnhub-client /usr/bin/vpnhub-client /www/cgi-bin/vpnhub /usr/share/vpnhub-client/compose.uc
       for a in $(uci -q get dhcp.@dnsmasq[0].address); do
         case "$a" in /vpnhub-router.internal/*) uci -q del_list "dhcp.@dnsmasq[0].address=$a" ;; esac
       done
@@ -44,7 +44,7 @@ case "$DISTRIB_ARCH" in
 esac
 
 if command -v apk >/dev/null 2>&1; then apk update >/dev/null; PM="apk add"; else opkg update >/dev/null; PM="opkg install"; fi
-for p in ca-bundle curl kmod-tun kmod-nft-tproxy kmod-nft-socket; do $PM $p >/dev/null 2>&1 || true; done
+for p in ca-bundle curl kmod-tun kmod-nft-tproxy kmod-nft-socket ucode ucode-mod-fs ucode-mod-uci; do $PM $p >/dev/null 2>&1 || true; done
 
 if ! sing-box version 2>/dev/null | grep -q "$SING_BOX_VERSION"; then
   echo "==> sing-box $SING_BOX_VERSION ($ARCH)"
@@ -69,6 +69,11 @@ if [ -f "$SELF_DIR/vpnhub-client" ]; then cp "$SELF_DIR/vpnhub-client" /usr/bin/
 else curl -fsSL -o /usr/bin/vpnhub-client "$RAW/vpnhub-client"; fi
 chmod 755 /usr/bin/vpnhub-client
 mkdir -p /etc/vpnhub-client
+
+# Per-device and per-domain rules (vpnhub-client device / domain)
+mkdir -p /usr/share/vpnhub-client
+if [ -f "$SELF_DIR/files/compose.uc" ]; then cp "$SELF_DIR/files/compose.uc" /usr/share/vpnhub-client/compose.uc
+else curl -fsSL -o /usr/share/vpnhub-client/compose.uc "$RAW/files/compose.uc"; fi
 
 # LAN API for the app (pairing and remote control): /cgi-bin/vpnhub
 mkdir -p /www/cgi-bin

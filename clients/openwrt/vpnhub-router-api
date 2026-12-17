@@ -9,6 +9,9 @@
 #   POST ?op=check | update      start a probe round / refresh the subscription
 #   POST ?op=select   {node}     node tag, "smart" or "auto"
 #   POST ?op=settings {enabled, selection, preference, bypass_cn, auto_report}
+#   GET  ?op=lan                 LAN devices with their mode + custom domain lists
+#   POST ?op=device   {mac, mode: global|split|direct, name}
+#   POST ?op=domains  {proxy: [...], direct: [...]}   replaces both lists
 #   POST ?op=unpair              forget the calling device
 #
 # Everything but hello and pair needs "Authorization: Bearer <token>" (the
@@ -169,6 +172,47 @@ settings)
 		( $CLIENT check >/dev/null 2>&1 & )
 	fi
 	reply "200 OK" '{"ok":true}'
+	;;
+lan)
+	need_auth
+	reply "200 OK" "{\"devices\":$($CLIENT lan --json),\"rules\":$($CLIENT rules)}"
+	;;
+device)
+	need_auth; need_post
+	json_get_var mac mac
+	json_get_var mode mode
+	json_get_var name name
+	out=$($CLIENT device "$mac" "$mode" "$name" 2>&1) || fail "400 Bad Request" "$out"
+	reply "200 OK" '{"ok":true}'
+	;;
+domains)
+	# {"proxy":[...],"direct":[...]}: replaces both lists.
+	need_auth; need_post
+	new_proxy=""; new_direct=""
+	for k in proxy direct; do
+		json_select "$k" 2>/dev/null || continue
+		json_get_keys keys
+		for i in $keys; do
+			json_get_var d "$i"
+			d=$(echo "$d" | tr 'A-Z' 'a-z' | sed 's/^[[:space:]]*//; s/[[:space:]]*$//; s/^\*\{0,1\}\.//')
+			[ -n "$d" ] || continue
+			echo "$d" | grep -qE '^([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)+[a-z0-9]([a-z0-9-]*[a-z0-9])?$|^[0-9.]+(/[0-9]{1,2})?$|^[0-9a-f:]+:[0-9a-f:]*(/[0-9]{1,3})?$' ||
+				fail "400 Bad Request" "無效的網域：$d"
+			if [ "$k" = proxy ]; then new_proxy="$new_proxy $d"; else new_direct="$new_direct $d"; fi
+		done
+		json_select ..
+	done
+	uci -q delete vpnhub_client.main.proxy_domain
+	uci -q delete vpnhub_client.main.direct_domain
+	for d in $new_proxy; do uci -q add_list "vpnhub_client.main.proxy_domain=$d"; done
+	for d in $new_direct; do
+		# A domain listed on both: the VPN list wins.
+		case " $new_proxy " in *" $d "*) continue ;; esac
+		uci -q add_list "vpnhub_client.main.direct_domain=$d"
+	done
+	uci -q commit vpnhub_client
+	( $CLIENT apply >/dev/null 2>&1 & )
+	reply "200 OK" "$($CLIENT rules)"
 	;;
 unpair)
 	need_auth; need_post
