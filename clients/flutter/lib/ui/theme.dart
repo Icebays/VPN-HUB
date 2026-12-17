@@ -19,8 +19,6 @@ class Palette {
     required this.ok,
     required this.amber,
     required this.coral,
-    required this.brick,
-    required this.steel,
   });
   final Brightness brightness;
 
@@ -38,7 +36,6 @@ class Palette {
   final Color ok, amber, coral;
 
   /// The brick wall and the wrecking ball on the home screen.
-  final Color brick, steel;
 
   bool get dark => brightness == Brightness.dark;
 
@@ -55,8 +52,6 @@ class Palette {
     ok: Color(0xFF12935F),
     amber: Color(0xFFC07A00),
     coral: Color(0xFFD63F48),
-    brick: Color(0xFFE0663F),
-    steel: Color(0xFF26304A),
   );
 
   static const darkMode = Palette(
@@ -72,8 +67,6 @@ class Palette {
     ok: Color(0xFF35D49A),
     amber: Color(0xFFF2B84B),
     coral: Color(0xFFFF6B6B),
-    brick: Color(0xFFD45A36),
-    steel: Color(0xFF4A5675),
   );
 
   static Palette of(Brightness b) => b == Brightness.dark ? darkMode : light;

@@ -27,7 +27,7 @@ enum Siege {
 /// behind it. On [Siege.breach] the ball bursts out through the wall
 /// and the bricks fly towards you; on [Siege.repelled] the wall bulges,
 /// cracks and the ball falls back; back to [Siege.idle] the bricks fly
-/// back into place. Drawn flat, like a cartoon.
+/// back into place. Line art in one colour.
 class WreckingScene extends StatefulWidget {
   const WreckingScene({super.key, required this.siege, this.height = 220});
   final Siege siege;
@@ -115,23 +115,27 @@ class WreckingSceneState extends State<WreckingScene> with SingleTickerProviderS
   }
 }
 
-// ---------- simulation (front view, in a 340 × 220 design box) ----------
+// ---------- simulation (front view, in a 300 × 200 design box) ----------
 
-const _w = 340.0, _h = 180.0;
-const _ground = 168.0;
-const _cols = 8, _rows = 4;
+const _w = 300.0, _h = 200.0;
+const _ground = 190.0;
+const _cols = 5, _rows = 6;
 const _bw = 30.0, _bh = 17.0;
 const _wallL = (_w - _cols * _bw) / 2;
 const _wallTop = _ground - _rows * _bh;
-const _pivot = Offset(158, 22);
-const _chain = 100.0;
 const _r = 24.0;
+
+/// The ball swings on an unseen pendulum: hanging still, its top peeks
+/// over the wall; swinging back it rises and shrinks, forward it rises
+/// and grows until it meets the wall.
+const _chain = 100.0;
+const _pivot = Offset(_w / 2, _wallTop + 12 - _chain);
 
 /// Depth of the wall's back face from the ball's resting point.
 const _wallZ = 30.0;
 
-/// The swing runs diagonally: towards you and to the right.
-const _side = .9;
+/// The swing drifts a little to the right as it comes towards you.
+const _side = .3;
 const _g = 16.0; // gravity / chain length
 const _windUp = .27;
 
@@ -249,7 +253,7 @@ class _Yard extends ChangeNotifier {
     impact = at;
     for (final b in bricks) {
       final d = b.home - at;
-      final inHole = b.row > 0 && ((d.dx / 66) * (d.dx / 66) + (d.dy / 40) * (d.dy / 40) < 1 || (d.dy < 0 && d.dx.abs() < 72));
+      final inHole = b.row > 0 && ((d.dx / 58) * (d.dx / 58) + (d.dy / 74) * (d.dy / 74) < 1 || (d.dy < 0 && d.dx.abs() < 60));
       if (!inHole) continue;
       final f = 1 - (d.distance / 90).clamp(0.0, 1.0);
       final dir = d.distance < 1 ? const Offset(0, -1) : d / d.distance;
@@ -260,7 +264,7 @@ class _Yard extends ChangeNotifier {
       b.vz = 50 + 90 * f + 40 * _rnd.nextDouble();
       b.spin = (_rnd.nextDouble() * 2 - 1) * (3 + 7 * f);
       // Where it comes to rest on the ground in front of the wall.
-      b.floor = _ground + 1 + 8 * _rnd.nextDouble();
+      b.floor = _ground - 7 + 6 * _rnd.nextDouble();
     }
     _puff(at, 12);
     burst = 1;
@@ -399,12 +403,15 @@ class _Yard extends ChangeNotifier {
   }
 }
 
-// ---------- drawing: flat, solid colours, no outlines ----------
+// ---------- drawing: line art in one colour ----------
 
 class _ScenePainter extends CustomPainter {
   _ScenePainter(this.y, this.p) : super(repaint: y);
   final _Yard y;
   final Palette p;
+
+  /// Everything is drawn in this one colour: navy on light, soft blue on dark.
+  Color get _ink => p.dark ? p.accent : p.fill;
 
   Paint _fill(Color c) => Paint()..color = c;
 
@@ -412,7 +419,8 @@ class _ScenePainter extends CustomPainter {
     ..color = c
     ..style = PaintingStyle.stroke
     ..strokeWidth = w
-    ..strokeCap = StrokeCap.round;
+    ..strokeCap = StrokeCap.round
+    ..strokeJoin = StrokeJoin.round;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -420,22 +428,12 @@ class _ScenePainter extends CustomPainter {
     canvas.save();
     canvas.translate((size.width - _w * k) / 2, (size.height - _h * k) / 2);
     canvas.scale(k);
-
-    // Open sky through the hole.
-    if (y.glow > .01) {
-      canvas.drawCircle(y.impact, 64, _fill(p.ok.withValues(alpha: .16 * y.glow)));
-      canvas.drawCircle(y.impact, 40, _fill(p.ok.withValues(alpha: .22 * y.glow)));
-    }
-
-    // Crane: one rounded bar from behind the wall to the hook.
-    final arm = p.muted.withValues(alpha: p.dark ? .45 : .4);
-    canvas.drawLine(const Offset(_w + 6, _wallTop + 20), _pivot, _stroke(7, arm));
-    canvas.drawCircle(_pivot, 5, _fill(arm));
+    final ink = _ink;
 
     if (!y.ballInFront) _ball(canvas);
 
     // Ground.
-    canvas.drawLine(const Offset(_wallL - 30, _ground + 1.5), const Offset(_wallL + _cols * _bw + 30, _ground + 1.5), _stroke(3, p.line));
+    canvas.drawLine(const Offset(_wallL - 34, _ground + 1.5), const Offset(_wallL + _cols * _bw + 34, _ground + 1.5), _stroke(2, ink.withValues(alpha: .35)));
 
     // Wall, bulging a little where a failed hit landed.
     final shake = y.shake > 0 ? math.sin(y.clock * 70) * 2.5 * y.shake : 0.0;
@@ -451,14 +449,14 @@ class _ScenePainter extends CustomPainter {
           s += .08 * f;
         }
       }
-      _brick(canvas, b, at, s);
+      _brick(canvas, b, at, s, ink, cover: true);
     }
 
-    // Cracks: thin gaps cut into the bricks.
+    // Cracks.
     if (y.crack > 0 && !y.broken) {
       final c = y.impact + Offset(shake, 0);
-      final cut = _stroke(2.2, p.bg)..strokeJoin = StrokeJoin.round;
-      for (final (a, len) in [(-2.6, 24.0), (-1.3, 18.0), (.15, 26.0), (1.5, 16.0), (2.6, 22.0)]) {
+      final line = _stroke(2, ink);
+      for (final (a, len) in [(-2.6, 22.0), (-.5, 18.0), (.4, 24.0), (1.5, 20.0), (2.6, 18.0)]) {
         final path = Path()..moveTo(c.dx, c.dy);
         var q = c;
         for (var i = 1; i <= 3; i++) {
@@ -466,7 +464,7 @@ class _ScenePainter extends CustomPainter {
           q += Offset(math.cos(a + jag), math.sin(a + jag)) * len / 3;
           path.lineTo(q.dx, q.dy);
         }
-        canvas.drawPath(path, cut);
+        canvas.drawPath(path, line);
       }
     }
 
@@ -475,38 +473,37 @@ class _ScenePainter extends CustomPainter {
     // Flying and fallen bricks, the nearest last.
     final loose = y.bricks.where((b) => b.loose || b.z > .5).toList()..sort((a, b) => a.z.compareTo(b.z));
     for (final b in loose) {
-      _brick(canvas, b, b.pos, _scale(b.z));
-    }
-
-    // Dust.
-    for (final d in y.dust) {
-      final a = (1 - d.age / .7).clamp(0.0, 1.0);
-      canvas.drawCircle(d.p, d.size * (.6 + d.age), _fill(p.muted.withValues(alpha: .3 * a)));
+      _brick(canvas, b, b.pos, _scale(b.z), ink);
     }
 
     // Impact: a ring that spreads and fades.
     if (y.burst > 0) {
       final t = Curves.easeOutCubic.transform(1 - y.burst);
-      canvas.drawCircle(y.impact, 10 + 40 * t, _stroke(4 * y.burst + 1, (y.broken ? p.ok : p.coral).withValues(alpha: y.burst)));
+      canvas.drawCircle(y.impact, 12 + 40 * t, _stroke(1 + 2 * y.burst, ink.withValues(alpha: y.burst)));
     }
     canvas.restore();
   }
 
+  // Hollow shapes are filled with the page colour, so whatever is behind
+  // them stays hidden.
   void _ball(Canvas canvas) {
     final b = y.ball;
-    final s = _scale(y.ballZ);
-    final r = _r * s;
-    canvas.drawLine(_pivot, b, _stroke(2.4, p.muted.withValues(alpha: .7)));
-    canvas.drawCircle(b, r, _fill(p.dark ? const Color(0xFF3A5BB8) : p.fill));
+    final r = _r * _scale(y.ballZ);
+    canvas.drawCircle(b, r, _fill(p.bg));
+    canvas.drawCircle(b, r - 1.25, _stroke(2.5, _ink));
   }
 
-  void _brick(Canvas canvas, _Brick b, Offset at, double s) {
+  // A brick standing in the wall [cover]s its mortar gap too, so the ball
+  // behind it never shows through.
+  void _brick(Canvas canvas, _Brick b, Offset at, double s, Color ink, {bool cover = false}) {
     canvas.save();
     canvas.translate(at.dx, at.dy);
     canvas.rotate(b.angle);
     canvas.scale(s);
-    final r = RRect.fromRectAndRadius(Rect.fromCenter(center: Offset.zero, width: b.width - 3, height: _bh - 3), const Radius.circular(4));
-    canvas.drawRRect(r, _fill(p.brick));
+    final r = RRect.fromRectAndRadius(Rect.fromCenter(center: Offset.zero, width: b.width - 4, height: _bh - 4), const Radius.circular(3.5));
+    if (cover) canvas.drawRect(Rect.fromCenter(center: Offset.zero, width: b.width + .5, height: _bh + .5), _fill(p.bg));
+    canvas.drawRRect(r, _fill(p.bg));
+    canvas.drawRRect(r, _stroke(2 / s, ink));
     canvas.restore();
   }
 
