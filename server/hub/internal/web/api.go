@@ -14,6 +14,7 @@ import (
 
 	"github.com/icebays/vpn-hub/server/hub/internal/core"
 	"github.com/icebays/vpn-hub/server/hub/internal/gen"
+	"github.com/icebays/vpn-hub/server/hub/internal/hub"
 )
 
 // ---- status ----
@@ -77,14 +78,15 @@ func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {
 
 type userView struct {
 	*core.User
-	Active  bool   `json:"active"`
-	SubURL  string `json:"sub_url"`
-	AppLink string `json:"app_link"`
+	Active  bool     `json:"active"`
+	SubURL  string   `json:"sub_url"`
+	AppLink string   `json:"app_link"`
+	Live    hub.Live `json:"live"`
 }
 
 func (s *Server) view(set core.Settings, st *core.State, u *core.User) userView {
 	sub := BaseURL(set) + "/s/" + u.Token
-	return userView{User: u, Active: u.Active(time.Now()), SubURL: sub, AppLink: AppImportLink(set, st, sub)}
+	return userView{User: u, Active: u.Active(time.Now()), SubURL: sub, AppLink: AppImportLink(set, st, sub), Live: s.Hub.Stats.Snapshot(u)}
 }
 
 // AppImportLink is the deep link understood by the VPN-HUB client. It

@@ -92,14 +92,14 @@ class _ProfileTile extends StatelessWidget {
     final updated = profile.updatedAt == null ? '從未' : '${profile.updatedAt!.toLocal()}'.substring(0, 16);
     return Card(
       margin: const EdgeInsets.only(bottom: 10),
-      color: selected ? Hue.deck2 : null,
+      color: selected ? Hue.raised : null,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(20),
-        side: BorderSide(color: selected ? Hue.aqua.withValues(alpha: .6) : Colors.transparent),
+        side: BorderSide(color: selected ? Hue.accent.withValues(alpha: .6) : Colors.transparent),
       ),
       child: ListTile(
         contentPadding: const EdgeInsets.fromLTRB(16, 6, 8, 6),
-        leading: Icon(selected ? Icons.radio_button_checked : Icons.radio_button_off, color: selected ? Hue.aqua : Hue.muted),
+        leading: Icon(selected ? Icons.radio_button_checked : Icons.radio_button_off, color: selected ? Hue.accent : Hue.muted),
         title: Text(profile.name),
         subtitle: Text(
           '$host　${profile.nodes.length} 條線路　更新於 $updated${profile.certSha256 != null ? '\n伺服器證書已鎖定' : ''}',

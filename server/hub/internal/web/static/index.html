@@ -3,7 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#071330">
+<meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#F1F3F8" media="(prefers-color-scheme: light)">
 <meta name="robots" content="noindex, nofollow">
 <meta name="view-transition" content="same-origin">
 <title>VPN-HUB</title>
@@ -30,18 +31,13 @@
 <section id="login" class="login" hidden>
   <svg class="beam" viewBox="0 0 1000 1000" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
     <defs>
-      <radialGradient id="beam-g" cx=".5" cy=".5" r=".5">
-        <stop offset="0" stop-color="#3D6BFF" stop-opacity=".32"/>
-        <stop offset="1" stop-color="#3D6BFF" stop-opacity="0"/>
+      <radialGradient id="beam-g" cx="0" cy="0.5" r="1">
+        <stop offset="0" stop-opacity=".5"/>
+        <stop offset="1" stop-opacity="0"/>
       </radialGradient>
     </defs>
-    <circle cx="500" cy="500" r="480" fill="url(#beam-g)"/>
-    <g class="rings" fill="none" stroke="#FFFFFF">
-      <circle cx="500" cy="500" r="250" stroke-opacity=".10"/>
-      <circle cx="500" cy="500" r="330" stroke-opacity=".07"/>
-      <circle cx="500" cy="500" r="410" stroke-opacity=".05"/>
-      <circle class="ripple" cx="500" cy="500" r="250" stroke="#3FE0C5" stroke-width="2"/>
-    </g>
+    <g class="beam-arm"><path d="M500 500 L1400 330 L1400 670 Z" fill="url(#beam-g)"/></g>
+    <circle class="beam-dot" cx="500" cy="500" r="9"/>
   </svg>
   <form id="login-form" class="login-card" autocomplete="on">
     <div class="brand"><svg><use href="#i-mark"/></svg><span>VPN-HUB</span></div>

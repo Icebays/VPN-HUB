@@ -9,6 +9,7 @@
 //
 // Each screen is rendered twice: at a phone size (the Android / iOS
 // layout) and at a desktop window size.
+import 'dart:async';
 import 'dart:io';
 import 'dart:ui' as ui;
 
@@ -34,6 +35,9 @@ const routerPass = String.fromEnvironment('ROUTER_PASS');
 
 final _boundary = GlobalKey();
 
+/// Light or dark mode for the next frames.
+var _mode = Brightness.dark;
+
 /// Lays the app out at [size] and scales it into the test window, so taps
 /// still land; the screenshot is taken at the layout size.
 Widget frame(AppController c, Size size, {int tab = 0, Widget? page}) => Directionality(
@@ -46,8 +50,8 @@ Widget frame(AppController c, Size size, {int tab = 0, Widget? page}) => Directi
         child: RepaintBoundary(
           key: _boundary,
           child: page == null
-              ? VpnHubApp(key: ValueKey('$size$tab'), controller: c, initialTab: tab)
-              : MaterialApp(debugShowCheckedModeBanner: false, theme: buildTheme(), home: page),
+              ? VpnHubApp(key: ValueKey('$size$tab$_mode'), controller: c, initialTab: tab, brightness: _mode, intro: false)
+              : MaterialApp(debugShowCheckedModeBanner: false, theme: buildTheme(Hue.p = Palette.of(_mode)), home: page),
         ),
       ),
     ),
@@ -90,6 +94,49 @@ void main() {
     // Disconnected.
     await tester.pumpWidget(frame(c, phone));
     await shot(tester, 'phone-home-off');
+    _mode = Brightness.light;
+    await tester.pumpWidget(frame(c, phone));
+    await shot(tester, 'phone-home-off-light');
+
+    // The opening animation, part way through.
+    await tester.pumpWidget(
+      Directionality(
+        textDirection: TextDirection.ltr,
+        child: SizedBox.expand(
+          child: FittedBox(
+            alignment: Alignment.topLeft,
+            child: SizedBox.fromSize(
+              size: phone,
+              child: RepaintBoundary(
+                key: _boundary,
+                child: VpnHubApp(key: const ValueKey('intro'), controller: c, brightness: Brightness.dark),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pump(const Duration(milliseconds: 700));
+    final introImage = await (_boundary.currentContext!.findRenderObject()! as RenderRepaintBoundary).toImage(pixelRatio: 2);
+    await File('$out/phone-intro.png').writeAsBytes((await introImage.toByteData(format: ui.ImageByteFormat.png))!.buffer.asUint8List());
+    await tester.pump(const Duration(seconds: 2));
+    _mode = Brightness.dark;
+    await tester.pumpWidget(const SizedBox());
+
+    // The ball swings into the wall as the connection comes up.
+    await tester.pumpWidget(frame(c, phone));
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.runAsync(() async {
+      unawaited(c.connect());
+      for (var i = 0; i < 100 && !c.connected; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 100));
+      }
+    });
+    for (var i = 0; i < 6; i++) {
+      await tester.pump(const Duration(milliseconds: 90));
+      final f = await (_boundary.currentContext!.findRenderObject()! as RenderRepaintBoundary).toImage(pixelRatio: 2);
+      await File('$out/check-smash-$i.png').writeAsBytes((await f.toByteData(format: ui.ImageByteFormat.png))!.buffer.asUint8List());
+    }
 
     // Connected and evaluated.
     await tester.runAsync(() async {
@@ -97,13 +144,15 @@ void main() {
       await c.evaluate();
     });
     expect(c.status, CoreStatus.connected, reason: c.core.lastError ?? '');
-    for (final (size, prefix) in [(phone, 'phone'), (desk, 'desktop')]) {
+    for (final (size, prefix, mode) in [(phone, 'phone', Brightness.dark), (phone, 'phone', Brightness.light), (desk, 'desktop', Brightness.dark)]) {
+      _mode = mode;
       for (final (tab, name) in [(0, 'home'), (1, 'profiles'), (2, 'settings')]) {
         await tester.pumpWidget(frame(c, size, tab: tab));
         await tester.pump(const Duration(seconds: 1));
-        await shot(tester, '$prefix-$name');
+        await shot(tester, '$prefix-$name${mode == Brightness.light ? '-light' : ''}');
       }
     }
+    _mode = Brightness.dark;
 
     // Switching tabs must not leave the previous page drawn underneath.
     await tester.pumpWidget(const SizedBox());
@@ -119,10 +168,20 @@ void main() {
     await tester.pumpWidget(const SizedBox());
     await tester.pumpWidget(frame(c, phone));
     await tester.pump(const Duration(seconds: 1));
-    await tester.tap(find.byIcon(Icons.chevron_right).hitTestable().first);
+    await tester.tap(find.byIcon(Icons.chevron_right).hitTestable().at(1));
     await tester.pump(const Duration(seconds: 1));
     await shot(tester, 'phone-lines');
     await tester.pumpWidget(const SizedBox());
+
+    // The host picker, in light mode.
+    _mode = Brightness.light;
+    await tester.pumpWidget(frame(c, phone));
+    await tester.pump(const Duration(seconds: 1));
+    await tester.tap(find.byIcon(Icons.chevron_right).hitTestable().first);
+    await tester.pump(const Duration(seconds: 1));
+    await shot(tester, 'phone-hosts-light');
+    await tester.pumpWidget(const SizedBox());
+    _mode = Brightness.dark;
 
     if (routerHost.isNotEmpty) {
       // On a VPN-HUB router's network: paired, auto-paused, router page.

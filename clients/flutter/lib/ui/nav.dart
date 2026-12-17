@@ -33,7 +33,7 @@ class GlassTabBar extends StatelessWidget {
         gradient: LinearGradient(
           begin: Alignment.topCenter,
           end: Alignment.bottomCenter,
-          colors: [Hue.night.withValues(alpha: 0), Hue.night.withValues(alpha: .92)],
+          colors: [Hue.bg.withValues(alpha: 0), Hue.bg.withValues(alpha: .92)],
           stops: const [0, .55],
         ),
       ),
@@ -61,9 +61,9 @@ class GlassTabBar extends StatelessWidget {
                           height: 52,
                           child: DecoratedBox(
                             decoration: BoxDecoration(
-                              color: Colors.white.withValues(alpha: .12),
+                              color: Hue.p.dark ? Colors.white.withValues(alpha: .12) : Hue.fill.withValues(alpha: .09),
                               borderRadius: BorderRadius.circular(999),
-                              border: Border.all(color: Colors.white.withValues(alpha: .10)),
+                              border: Border.all(color: Hue.p.dark ? Colors.white.withValues(alpha: .10) : Hue.fill.withValues(alpha: .08)),
                             ),
                           ),
                         ),
@@ -99,7 +99,7 @@ class _Tab extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final color = selected ? Hue.aqua : Hue.muted;
+    final color = selected ? Hue.accent : Hue.muted;
     return Semantics(
       selected: selected,
       button: true,
@@ -222,8 +222,8 @@ class SideBar extends StatelessWidget {
     final t = Theme.of(context).textTheme;
     return Container(
       width: 212,
-      decoration: const BoxDecoration(
-        color: Hue.deck,
+      decoration: BoxDecoration(
+        color: Hue.card,
         border: Border(right: BorderSide(color: Hue.line)),
       ),
       padding: const EdgeInsets.fromLTRB(14, 22, 14, 18),
@@ -244,7 +244,7 @@ class SideBar extends StatelessWidget {
             Padding(
               padding: const EdgeInsets.only(bottom: 6),
               child: Material(
-                color: i == index ? Hue.deck2 : Colors.transparent,
+                color: i == index ? Hue.raised : Colors.transparent,
                 shape: const StadiumBorder(),
                 child: InkWell(
                   customBorder: const StadiumBorder(),
@@ -253,7 +253,7 @@ class SideBar extends StatelessWidget {
                     padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
                     child: Row(
                       children: [
-                        Icon(i == index ? d.selectedIcon : d.icon, size: 22, color: i == index ? Hue.aqua : Hue.muted),
+                        Icon(i == index ? d.selectedIcon : d.icon, size: 22, color: i == index ? Hue.accent : Hue.muted),
                         const SizedBox(width: 12),
                         Text(
                           d.label,

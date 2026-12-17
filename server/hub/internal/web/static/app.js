@@ -99,9 +99,9 @@ function showLogin() {
   $("#app").hidden = true;
   closeDrawer(true);
   $("#login").hidden = false;
-  // replay the ripple
-  const ring = $(".beam .ripple");
-  ring.style.animation = "none"; void ring.getBBox(); ring.style.animation = "";
+  // replay the beam sweep
+  const arm = $(".beam .beam-arm");
+  arm.style.animation = "none"; void arm.getBBox(); arm.style.animation = "";
   setTimeout(() => $("#login-form [name=username]").focus(), 50);
 }
 function showApp() {
@@ -160,6 +160,7 @@ function go(view, animate = true) {
   if ($("#modal").open) $("#modal").close();
   const load = LOADERS[view]().catch((e) => toast(e.message, true));
   if (view === "dashboard") refreshTimer = setInterval(() => loadDashboard().catch(() => {}), 15000);
+  if (view === "users") refreshTimer = setInterval(() => { if (!document.hidden) refreshLive().catch(() => {}); }, 3000);
   if (!animate || reducedMotion.matches) { swap(); return load; }
   if (document.startViewTransition) {
     document.startViewTransition(swap);
@@ -193,8 +194,8 @@ function buildDial(min, max) {
   $$("#dial > :not(title)").forEach((n) => n.remove());
   const defs = svgEl("defs", {}, svg);
   const g = svgEl("radialGradient", { id: "dial-beam", cx: 0, cy: 0, r: 150, gradientUnits: "userSpaceOnUse" }, defs);
-  svgEl("stop", { offset: 0, "stop-color": "#3FE0C5", "stop-opacity": ".32" }, g);
-  svgEl("stop", { offset: 1, "stop-color": "#3FE0C5", "stop-opacity": "0" }, g);
+  svgEl("stop", { offset: 0, style: "stop-color: var(--accent)", "stop-opacity": ".32" }, g);
+  svgEl("stop", { offset: 1, style: "stop-color: var(--accent)", "stop-opacity": "0" }, g);
   // slow beam sweep: the one ambient motion on the page
   const [x1, y1] = polar(150, -14), [x2, y2] = polar(150, 14);
   svgEl("path", { class: "sweep", d: `M0 0 L${x1} ${y1} A150 150 0 0 1 ${x2} ${y2} Z` }, svg);
@@ -356,24 +357,65 @@ function userState(u) {
   if (u.enabled) return '<span class="chip bad">已過期</span>';
   return '<span class="chip off">已停用</span>';
 }
+function fmtBytes(n) {
+  n = n || 0;
+  const units = ["B", "KB", "MB", "GB", "TB"];
+  let i = 0;
+  while (n >= 1000 && i < units.length - 1) { n /= 1000; i++; }
+  return (i === 0 ? n : n.toFixed(n < 10 ? 2 : n < 100 ? 1 : 0)) + " " + units[i];
+}
+/** Connection status, usage and current speed of a user row. */
+function liveCells(u) {
+  const l = u.live || {};
+  const status = l.online
+    ? `<span class="dot-on"></span><b>在線</b><span>${esc((l.protocols || []).join("、") || "已連接")} · ${l.devices || 1} 部裝置</span>`
+    : `<span class="dot-off"></span><b>離線</b><span>${u.last_seen ? "最後在線 " + esc(fmtAgo(u.last_seen)) : "從未連接"}</span>`;
+  return {
+    live: status,
+    usage: `用量<b><span class="up">↑ ${fmtBytes(l.upload)}</span><span class="down">↓ ${fmtBytes(l.download)}</span></b>`,
+    speed: `現時速度<b class="${l.online ? "" : "idle"}"><span class="up">↑ ${fmtBytes(l.up_bps)}/s</span><span class="down">↓ ${fmtBytes(l.down_bps)}/s</span></b>`,
+  };
+}
+function usersLede(users) {
+  const on = users.filter((u) => u.live && u.live.online);
+  const down = on.reduce((a, u) => a + u.live.down_bps, 0), up = on.reduce((a, u) => a + u.live.up_bps, 0);
+  $("#users-lede").textContent = on.length
+    ? `${on.length} 位在線，合共 ↑ ${fmtBytes(up)}/s ↓ ${fmtBytes(down)}/s。每位用戶有獨立的訂閱鏈接和密鑰。`
+    : "現在沒有用戶在線。每位用戶有獨立的訂閱鏈接和密鑰，可隨時停用或重置。";
+}
+/** Updates the live columns in place (every few seconds). */
+async function refreshLive() {
+  const users = await api("GET", "users");
+  const rows = $$("#user-list .user-row");
+  if (rows.length !== users.length || users.some((u, i) => rows[i].dataset.id !== u.id)) return loadUsers();
+  users.forEach((u, i) => {
+    usersById[u.id] = u;
+    const c = liveCells(u);
+    for (const k of ["live", "usage", "speed"]) rows[i].querySelector("." + k).innerHTML = c[k];
+    rows[i].classList.toggle("online", !!(u.live && u.live.online));
+  });
+  usersLede(users);
+}
 async function loadUsers() {
   const users = await api("GET", "users");
   usersById = Object.fromEntries(users.map((u) => [u.id, u]));
+  usersLede(users);
   if (!users.length) {
     $("#user-list").innerHTML = `<div class="empty"><b>還沒有用戶</b>新增一位用戶，就會得到可分享的訂閱鏈接和二維碼。</div>`;
     return;
   }
-  $("#user-list").innerHTML = users.map((u) => `
-    <div class="user-row">
+  $("#user-list").innerHTML = users.map((u) => { const c = liveCells(u); return `
+    <div class="user-row${u.live && u.live.online ? " online" : ""}" data-id="${esc(u.id)}">
       <div class="name"><b>${esc(u.name)}</b>${u.note ? `<span>${esc(u.note)}</span>` : ""}</div>
       <div class="state">${userState(u)}</div>
-      <div class="meta">到期<b>${esc(u.expires_at ? fmtTime(u.expires_at) : "永久")}</b></div>
-      <div class="meta">最後更新訂閱<b>${esc(fmtAgo(u.last_seen))}</b></div>
+      <div class="live">${c.live}</div>
+      <div class="meta usage">${c.usage}</div>
+      <div class="meta speed">${c.speed}</div>
       <div class="acts">
         <button class="btn sm primary" data-show="${esc(u.id)}" type="button">鏈接與二維碼</button>
         <button class="btn sm" data-edit="${esc(u.id)}" type="button">編輯</button>
       </div>
-    </div>`).join("");
+    </div>`; }).join("");
   $$("[data-show]").forEach((b) => b.addEventListener("click", () => showUser(b.dataset.show)));
   $$("[data-edit]").forEach((b) => b.addEventListener("click", () => editUser(usersById[b.dataset.edit])));
 }

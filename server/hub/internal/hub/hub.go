@@ -24,6 +24,7 @@ type Hub struct {
 	Store  *core.Store
 	Runner *Runner
 	FW     firewall.Backend
+	Stats  *Stats
 
 	applyMu    sync.Mutex
 	lastConfig [32]byte
@@ -52,7 +53,8 @@ func New(store *core.Store) (*Hub, error) {
 			Config:  filepath.Join(store.Dir(), "sing-box.json"),
 			WorkDir: store.Dir(),
 		},
-		wake: make(chan struct{}, 1),
+		Stats: NewStats(store),
+		wake:  make(chan struct{}, 1),
 	}, nil
 }
 
@@ -143,12 +145,15 @@ func (h *Hub) Run(ctx context.Context) error {
 	} else {
 		close(runnerDone)
 	}
+	statsDone := make(chan struct{})
+	go func() { h.Stats.Run(ctx, 2*time.Second); close(statsDone) }()
 	t := time.NewTicker(30 * time.Second)
 	defer t.Stop()
 	for {
 		select {
 		case <-ctx.Done():
 			<-runnerDone
+			<-statsDone
 			return nil
 		case <-t.C:
 		case <-h.wake:

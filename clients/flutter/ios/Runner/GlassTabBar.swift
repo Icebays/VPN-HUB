@@ -67,8 +67,13 @@ final class GlassTabBarView: NSObject, FlutterPlatformView, UITabBarControllerDe
     let index = params["index"] as? Int ?? 0
     if index >= 0 && index < items.count { tabs.selectedIndex = index }
     tabs.delegate = self
-    tabs.overrideUserInterfaceStyle = .dark
-    tabs.tabBar.tintColor = UIColor(red: 0.247, green: 0.878, blue: 0.773, alpha: 1)
+    // Follows the phone's light / dark mode, like the Flutter side.
+    // Selected tab: navy in light mode, light navy in dark mode.
+    tabs.tabBar.tintColor = UIColor { traits in
+      traits.userInterfaceStyle == .dark
+        ? UIColor(red: 0.639, green: 0.722, blue: 0.941, alpha: 1)
+        : UIColor(red: 0.106, green: 0.176, blue: 0.357, alpha: 1)
+    }
     if #available(iOS 17.0, *) {
       // Keep the bar at the bottom on iPad too (not the top tab strip).
       tabs.traitOverrides.horizontalSizeClass = .compact

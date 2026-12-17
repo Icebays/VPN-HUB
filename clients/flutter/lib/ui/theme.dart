@@ -3,150 +3,224 @@ import 'dart:ui' as ui;
 
 import 'package:material_ui/material_ui.dart';
 
-/// Navy palette shared with the admin panel. Aqua means protected,
-/// amber means attention, coral means unprotected or blocked.
-abstract final class Hue {
-  static const night = Color(0xFF071330);
-  static const deck = Color(0xFF0E1C42);
-  static const deck2 = Color(0xFF15275A);
-  static const line = Color(0xFF233668);
-  static const text = Color(0xFFEEF2FB);
-  static const muted = Color(0xFF93A2C7);
+/// One colour set. The app follows the phone's light or dark mode;
+/// selection and primary actions are navy in both.
+class Palette {
+  const Palette({
+    required this.brightness,
+    required this.bg,
+    required this.card,
+    required this.raised,
+    required this.line,
+    required this.text,
+    required this.muted,
+    required this.fill,
+    required this.accent,
+    required this.ok,
+    required this.amber,
+    required this.coral,
+    required this.brick,
+    required this.steel,
+  });
+  final Brightness brightness;
 
-  /// Accent: protected, selected, primary action.
-  static const aqua = Color(0xFF3FE0C5);
-  static const aquaInk = Color(0xFF02261F);
+  /// Page, cards, controls on cards, hairlines.
+  final Color bg, card, raised, line;
+  final Color text, muted;
 
-  /// Light call-to-action buttons on navy (Disconnect, Pause …).
-  static const paper = Color(0xFFEAF0FF);
-  static const paperInk = Color(0xFF0A1A44);
+  /// Navy fill for selected and primary controls; white text on it.
+  final Color fill;
 
-  static const amber = Color(0xFFF5B544);
-  static const coral = Color(0xFFFF6B6B);
+  /// Navy as a foreground on [bg] / [card] (lighter in dark mode).
+  final Color accent;
 
-  /// Bright navy used for glows and the logo.
-  static const azure = Color(0xFF3D6BFF);
+  /// Protected / fast, attention, unprotected / blocked.
+  final Color ok, amber, coral;
+
+  /// The brick wall and the wrecking ball on the home screen.
+  final Color brick, steel;
+
+  bool get dark => brightness == Brightness.dark;
+
+  static const light = Palette(
+    brightness: Brightness.light,
+    bg: Color(0xFFF1F3F8),
+    card: Color(0xFFFFFFFF),
+    raised: Color(0xFFE7EBF3),
+    line: Color(0xFFD9DFEA),
+    text: Color(0xFF0B1430),
+    muted: Color(0xFF5E6986),
+    fill: Color(0xFF1B2D5B),
+    accent: Color(0xFF1B2D5B),
+    ok: Color(0xFF12935F),
+    amber: Color(0xFFC07A00),
+    coral: Color(0xFFD63F48),
+    brick: Color(0xFFB0563E),
+    steel: Color(0xFF26304A),
+  );
+
+  static const darkMode = Palette(
+    brightness: Brightness.dark,
+    bg: Color(0xFF000000),
+    card: Color(0xFF111215),
+    raised: Color(0xFF1C1E23),
+    line: Color(0xFF2B2E36),
+    text: Color(0xFFF3F4F7),
+    muted: Color(0xFF8E94A3),
+    fill: Color(0xFF26418A),
+    accent: Color(0xFFA3B8F0),
+    ok: Color(0xFF35D49A),
+    amber: Color(0xFFF2B84B),
+    coral: Color(0xFFFF6B6B),
+    brick: Color(0xFF9A4632),
+    steel: Color(0xFF4A5675),
+  );
+
+  static Palette of(Brightness b) => b == Brightness.dark ? darkMode : light;
 }
 
-ThemeData buildTheme() {
-  const scheme = ColorScheme(
-    brightness: Brightness.dark,
-    primary: Hue.aqua,
-    onPrimary: Hue.aquaInk,
-    secondary: Hue.paper,
-    onSecondary: Hue.paperInk,
-    error: Hue.coral,
-    onError: Hue.night,
-    surface: Hue.night,
-    onSurface: Hue.text,
-    onSurfaceVariant: Hue.muted,
-    surfaceContainerLowest: Hue.night,
-    surfaceContainerLow: Hue.deck,
-    surfaceContainer: Hue.deck,
-    surfaceContainerHigh: Hue.deck2,
-    surfaceContainerHighest: Hue.deck2,
-    outline: Hue.line,
-    outlineVariant: Hue.line,
+/// The palette in use. [p] is switched when the phone changes between
+/// light and dark mode, and the whole tree rebuilds.
+abstract final class Hue {
+  static Palette p = Palette.darkMode;
+
+  static Color get bg => p.bg;
+  static Color get card => p.card;
+  static Color get raised => p.raised;
+  static Color get line => p.line;
+  static Color get text => p.text;
+  static Color get muted => p.muted;
+  static Color get fill => p.fill;
+  static const onFill = Color(0xFFFFFFFF);
+  static Color get accent => p.accent;
+  static Color get ok => p.ok;
+  static Color get amber => p.amber;
+  static Color get coral => p.coral;
+}
+
+ThemeData buildTheme(Palette p) {
+  final scheme = ColorScheme(
+    brightness: p.brightness,
+    primary: p.fill,
+    onPrimary: Hue.onFill,
+    secondary: p.accent,
+    onSecondary: p.bg,
+    error: p.coral,
+    onError: Colors.white,
+    surface: p.bg,
+    onSurface: p.text,
+    onSurfaceVariant: p.muted,
+    surfaceContainerLowest: p.bg,
+    surfaceContainerLow: p.card,
+    surfaceContainer: p.card,
+    surfaceContainerHigh: p.raised,
+    surfaceContainerHighest: p.raised,
+    outline: p.line,
+    outlineVariant: p.line,
   );
   final base = ThemeData(colorScheme: scheme, fontFamily: 'Barlow', useMaterial3: true);
-  final t = base.textTheme.apply(bodyColor: Hue.text, displayColor: Hue.text);
+  final t = base.textTheme.apply(bodyColor: p.text, displayColor: p.text);
   const pill = StadiumBorder();
+  const label = TextStyle(fontFamily: 'Barlow', fontSize: 16, fontWeight: FontWeight.w600);
+  OutlineInputBorder field(Color c, [double w = 1]) => OutlineInputBorder(
+    borderRadius: const BorderRadius.all(Radius.circular(14)),
+    borderSide: BorderSide(color: c, width: w),
+  );
   return base.copyWith(
-    scaffoldBackgroundColor: Hue.night,
+    scaffoldBackgroundColor: p.bg,
     textTheme: t.copyWith(
-      headlineMedium: t.headlineMedium?.copyWith(fontWeight: FontWeight.w700, letterSpacing: .2),
-      headlineSmall: t.headlineSmall?.copyWith(fontWeight: FontWeight.w700, letterSpacing: .2),
+      headlineMedium: t.headlineMedium?.copyWith(fontWeight: FontWeight.w700, letterSpacing: -.2),
+      headlineSmall: t.headlineSmall?.copyWith(fontWeight: FontWeight.w700),
+      titleLarge: t.titleLarge?.copyWith(fontWeight: FontWeight.w700),
       titleMedium: t.titleMedium?.copyWith(fontWeight: FontWeight.w600),
-      bodyMedium: t.bodyMedium?.copyWith(color: Hue.text),
-      bodySmall: t.bodySmall?.copyWith(color: Hue.muted),
+      bodyMedium: t.bodyMedium?.copyWith(color: p.text),
+      bodySmall: t.bodySmall?.copyWith(color: p.muted),
     ),
-    cardTheme: const CardThemeData(
-      color: Hue.deck,
+    cardTheme: CardThemeData(
+      color: p.card,
       elevation: 0,
       margin: EdgeInsets.zero,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.all(Radius.circular(20))),
+      shape: RoundedRectangleBorder(
+        borderRadius: const BorderRadius.all(Radius.circular(22)),
+        side: p.dark ? BorderSide.none : BorderSide(color: p.line.withValues(alpha: .6)),
+      ),
     ),
-    dividerTheme: const DividerThemeData(color: Hue.line, thickness: 1, space: 1),
+    dividerTheme: DividerThemeData(color: p.line, thickness: 1, space: 1),
+    iconTheme: IconThemeData(color: p.muted),
     filledButtonTheme: FilledButtonThemeData(
       style: FilledButton.styleFrom(
-        backgroundColor: Hue.paper,
-        foregroundColor: Hue.paperInk,
-        disabledBackgroundColor: Hue.deck2,
-        minimumSize: const Size(0, 50),
+        backgroundColor: p.fill,
+        foregroundColor: Hue.onFill,
+        disabledBackgroundColor: p.raised,
+        disabledForegroundColor: p.muted,
+        minimumSize: const Size(0, 52),
         shape: pill,
-        textStyle: const TextStyle(fontFamily: 'Barlow', fontSize: 16, fontWeight: FontWeight.w600),
+        textStyle: label,
       ),
     ),
     outlinedButtonTheme: OutlinedButtonThemeData(
       style: OutlinedButton.styleFrom(
-        foregroundColor: Hue.text,
-        side: const BorderSide(color: Hue.line, width: 1.4),
-        minimumSize: const Size(0, 50),
+        foregroundColor: p.text,
+        side: BorderSide(color: p.line, width: 1.4),
+        minimumSize: const Size(0, 52),
         shape: pill,
-        textStyle: const TextStyle(fontFamily: 'Barlow', fontSize: 16, fontWeight: FontWeight.w600),
+        textStyle: label,
       ),
     ),
-    textButtonTheme: TextButtonThemeData(style: TextButton.styleFrom(foregroundColor: Hue.aqua)),
-    navigationRailTheme: const NavigationRailThemeData(backgroundColor: Hue.night),
+    textButtonTheme: TextButtonThemeData(style: TextButton.styleFrom(foregroundColor: p.accent)),
+    navigationRailTheme: NavigationRailThemeData(backgroundColor: p.bg),
     segmentedButtonTheme: SegmentedButtonThemeData(
       style: ButtonStyle(
-        side: const WidgetStatePropertyAll(BorderSide(color: Hue.line)),
-        backgroundColor: WidgetStateProperty.resolveWith((s) => s.contains(WidgetState.selected) ? Hue.aqua : Colors.transparent),
-        foregroundColor: WidgetStateProperty.resolveWith((s) => s.contains(WidgetState.selected) ? Hue.aquaInk : Hue.text),
+        side: WidgetStatePropertyAll(BorderSide(color: p.line)),
+        backgroundColor: WidgetStateProperty.resolveWith((s) => s.contains(WidgetState.selected) ? p.fill : Colors.transparent),
+        foregroundColor: WidgetStateProperty.resolveWith((s) => s.contains(WidgetState.selected) ? Hue.onFill : p.text),
         visualDensity: VisualDensity.compact,
       ),
     ),
     switchTheme: SwitchThemeData(
-      thumbColor: WidgetStateProperty.resolveWith((s) => s.contains(WidgetState.selected) ? Hue.aquaInk : Hue.muted),
-      trackColor: WidgetStateProperty.resolveWith((s) => s.contains(WidgetState.selected) ? Hue.aqua : Hue.deck2),
+      thumbColor: WidgetStateProperty.resolveWith((s) => s.contains(WidgetState.selected) ? Colors.white : p.muted),
+      trackColor: WidgetStateProperty.resolveWith((s) => s.contains(WidgetState.selected) ? p.fill : p.raised),
       trackOutlineColor: const WidgetStatePropertyAll(Colors.transparent),
     ),
-    radioTheme: RadioThemeData(fillColor: WidgetStateProperty.resolveWith((s) => s.contains(WidgetState.selected) ? Hue.aqua : Hue.muted)),
-    bottomSheetTheme: const BottomSheetThemeData(
-      backgroundColor: Hue.deck,
+    radioTheme: RadioThemeData(fillColor: WidgetStateProperty.resolveWith((s) => s.contains(WidgetState.selected) ? p.accent : p.muted)),
+    progressIndicatorTheme: ProgressIndicatorThemeData(color: p.accent),
+    bottomSheetTheme: BottomSheetThemeData(
+      backgroundColor: p.card,
       surfaceTintColor: Colors.transparent,
       showDragHandle: true,
-      dragHandleColor: Hue.line,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(28))),
+      dragHandleColor: p.line,
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(28))),
     ),
-    dialogTheme: const DialogThemeData(
-      backgroundColor: Hue.deck,
+    dialogTheme: DialogThemeData(
+      backgroundColor: p.card,
       surfaceTintColor: Colors.transparent,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.all(Radius.circular(24))),
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.all(Radius.circular(24))),
     ),
-    menuTheme: const MenuThemeData(
+    menuTheme: MenuThemeData(
       style: MenuStyle(
-        backgroundColor: WidgetStatePropertyAll(Hue.deck2),
-        surfaceTintColor: WidgetStatePropertyAll(Colors.transparent),
-        shape: WidgetStatePropertyAll(RoundedRectangleBorder(borderRadius: BorderRadius.all(Radius.circular(16)))),
+        backgroundColor: WidgetStatePropertyAll(p.card),
+        surfaceTintColor: const WidgetStatePropertyAll(Colors.transparent),
+        side: WidgetStatePropertyAll(BorderSide(color: p.line)),
+        shape: const WidgetStatePropertyAll(RoundedRectangleBorder(borderRadius: BorderRadius.all(Radius.circular(16)))),
       ),
     ),
-    popupMenuTheme: const PopupMenuThemeData(
-      color: Hue.deck2,
+    popupMenuTheme: PopupMenuThemeData(
+      color: p.card,
       surfaceTintColor: Colors.transparent,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.all(Radius.circular(16))),
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.all(Radius.circular(16))),
     ),
-    inputDecorationTheme: const InputDecorationTheme(
+    inputDecorationTheme: InputDecorationTheme(
       filled: true,
-      fillColor: Hue.deck,
-      border: OutlineInputBorder(
-        borderRadius: BorderRadius.all(Radius.circular(14)),
-        borderSide: BorderSide(color: Hue.line),
-      ),
-      enabledBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.all(Radius.circular(14)),
-        borderSide: BorderSide(color: Hue.line),
-      ),
-      focusedBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.all(Radius.circular(14)),
-        borderSide: BorderSide(color: Hue.aqua, width: 1.6),
-      ),
+      fillColor: p.raised.withValues(alpha: p.dark ? 1 : .5),
+      border: field(p.line),
+      enabledBorder: field(p.line),
+      focusedBorder: field(p.accent, 1.6),
     ),
-    snackBarTheme: const SnackBarThemeData(
-      backgroundColor: Hue.deck2,
-      contentTextStyle: TextStyle(fontFamily: 'Barlow', color: Hue.text),
+    snackBarTheme: SnackBarThemeData(
+      backgroundColor: p.dark ? p.raised : p.text,
+      contentTextStyle: TextStyle(fontFamily: 'Barlow', color: p.dark ? p.text : p.bg),
       behavior: SnackBarBehavior.floating,
-      shape: StadiumBorder(),
+      shape: const StadiumBorder(),
     ),
     pageTransitionsTheme: const PageTransitionsTheme(
       builders: {
@@ -162,19 +236,22 @@ ThemeData buildTheme() {
 
 /// Small rounded label used for node states.
 class Tag extends StatelessWidget {
-  const Tag(this.text, {super.key, this.color = Hue.muted});
+  const Tag(this.text, {super.key, this.color});
   final String text;
-  final Color color;
+  final Color? color;
 
   @override
-  Widget build(BuildContext context) => Container(
-    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-    decoration: BoxDecoration(color: color.withValues(alpha: .14), borderRadius: BorderRadius.circular(999)),
-    child: Text(
-      text,
-      style: TextStyle(fontSize: 12, height: 1.4, color: color, fontWeight: FontWeight.w500),
-    ),
-  );
+  Widget build(BuildContext context) {
+    final c = color ?? Hue.muted;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+      decoration: BoxDecoration(color: c.withValues(alpha: .13), borderRadius: BorderRadius.circular(999)),
+      child: Text(
+        text,
+        style: TextStyle(fontSize: 12, height: 1.4, color: c, fontWeight: FontWeight.w600),
+      ),
+    );
+  }
 }
 
 /// Section heading.
@@ -199,11 +276,11 @@ class SectionTitle extends StatelessWidget {
 /// The app logo: a shield with three linked nodes (the hub). Same
 /// drawing as the launcher icon and the admin panel's mark.
 class BrandMark extends StatelessWidget {
-  const BrandMark({super.key, required this.size, this.color = Hue.text, this.ink = Hue.night, this.tile = false});
+  const BrandMark({super.key, required this.size, this.color, this.ink, this.tile = false});
   final double size;
 
   /// Shield colour and the colour of the hub cut into it.
-  final Color color, ink;
+  final Color? color, ink;
 
   /// Draw on a rounded navy tile, like the launcher icon.
   final bool tile;
@@ -211,7 +288,7 @@ class BrandMark extends StatelessWidget {
   @override
   Widget build(BuildContext context) => CustomPaint(
     size: Size.square(size),
-    painter: _MarkPainter(color: color, ink: tile ? const Color(0xFF0B1D52) : ink, tile: tile),
+    painter: _MarkPainter(color: color ?? (tile ? Colors.white : Hue.text), ink: tile ? const Color(0xFF0B1D52) : ink ?? Hue.bg, tile: tile),
   );
 }
 
@@ -300,9 +377,12 @@ class Glass extends StatelessWidget {
           gradient: LinearGradient(
             begin: Alignment.topCenter,
             end: Alignment.bottomCenter,
-            colors: [const Color(0xFF233A7A).withValues(alpha: .72), const Color(0xFF0E1C42).withValues(alpha: .78)],
+            colors: Hue.p.dark
+                ? [const Color(0xFF2A2D35).withValues(alpha: .72), const Color(0xFF15161A).withValues(alpha: .80)]
+                : [Colors.white.withValues(alpha: .82), const Color(0xFFF4F6FB).withValues(alpha: .86)],
           ),
-          border: Border.all(color: Colors.white.withValues(alpha: .10)),
+          border: Border.all(color: Hue.p.dark ? Colors.white.withValues(alpha: .10) : const Color(0xFF0B1430).withValues(alpha: .08)),
+          boxShadow: Hue.p.dark ? null : [BoxShadow(color: const Color(0xFF0B1430).withValues(alpha: .10), blurRadius: 24, offset: const Offset(0, 8))],
         ),
         child: child,
       ),
