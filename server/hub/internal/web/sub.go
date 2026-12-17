@@ -84,6 +84,7 @@ func (s *Server) handleSub(w http.ResponseWriter, r *http.Request) {
 				Platform:       q.Get("platform"),
 				ClashAPI:       q.Get("clash_api") == "1",
 				ClashAPISecret: q.Get("secret"),
+				NoIPv6:         q.Get("ipv6") == "0",
 			}
 			if v := q.Get("bypass"); v != "" {
 				b := v == "1" || v == "true"

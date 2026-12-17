@@ -25,6 +25,12 @@ abstract class VpnCore {
 
   Future<void> start(String configJson);
   Future<void> stop();
+
+  /// Stops the tunnel for a while. [until] null means "until the VPN-HUB
+  /// router at [routerHosts] is gone". Android keeps a notification and
+  /// resumes by itself even when the app is closed; elsewhere the app
+  /// resumes (see AppController).
+  Future<void> pause({DateTime? until, List<String> routerHosts = const []});
 }
 
 /// Android (VpnService) and iOS (NetworkExtension) are implemented natively:
@@ -91,6 +97,13 @@ class ChannelCore implements VpnCore {
   Future<void> stop() async {
     _set(CoreStatus.stopping);
     await _method.invokeMethod('stop');
+  }
+
+  @override
+  Future<void> pause({DateTime? until, List<String> routerHosts = const []}) async {
+    if (!Platform.isAndroid) return stop();
+    _set(CoreStatus.stopping);
+    await _method.invokeMethod('pause', {'until': until?.millisecondsSinceEpoch ?? 0, 'hosts': routerHosts});
   }
 }
 
@@ -286,4 +299,7 @@ class DesktopCore implements VpnCore {
     }
     if (_status != CoreStatus.error) _set(CoreStatus.stopped);
   }
+
+  @override
+  Future<void> pause({DateTime? until, List<String> routerHosts = const []}) => stop();
 }

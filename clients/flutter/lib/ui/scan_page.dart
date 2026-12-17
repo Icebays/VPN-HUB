@@ -3,7 +3,8 @@ import 'package:mobile_scanner/mobile_scanner.dart';
 
 /// Scans a VPN-HUB QR code and pops with its text.
 class ScanPage extends StatefulWidget {
-  const ScanPage({super.key});
+  const ScanPage({super.key, this.title = '掃描導入二維碼'});
+  final String title;
 
   @override
   State<ScanPage> createState() => _ScanPageState();
@@ -15,7 +16,7 @@ class _ScanPageState extends State<ScanPage> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('掃描導入二維碼')),
+      appBar: AppBar(title: Text(widget.title)),
       body: MobileScanner(
         onDetect: (capture) {
           if (_done) return;

@@ -22,6 +22,9 @@ type ClientOptions struct {
 	// ClashAPI enables the local controller used by the VPN-HUB app.
 	ClashAPI       bool
 	ClashAPISecret string
+	// NoIPv6 leaves the IPv6 address off the TUN interface, for systems
+	// with IPv6 disabled (sing-box cannot start the TUN there otherwise).
+	NoIPv6 bool
 }
 
 const (
@@ -189,7 +192,7 @@ func ClientConfig(s *core.Settings, st *core.State, u *core.User, o ClientOption
 	case "tun":
 		tun := M{
 			"type": "tun", "tag": "tun-in",
-			"address":      []string{"172.19.0.1/30", "fdfe:dcba:9876::1/126"},
+			"address":      tunAddrs(o.NoIPv6),
 			"mtu":          9000,
 			"auto_route":   true,
 			"strict_route": true,
@@ -220,7 +223,9 @@ func ClientConfig(s *core.Settings, st *core.State, u *core.User, o ClientOption
 		{"protocol": "dns", "action": "hijack-dns"},
 		{"ip_is_private": true, "outbound": tagDirect},
 	}
-	dnsRules := []M{}
+	// The VPN-HUB router publishes this name through the LAN's DNS; the app
+	// looks it up to pause itself on that network, so never ask the tunnel.
+	dnsRules := []M{{"domain_suffix": []string{"vpnhub-router.internal"}, "action": "route", "server": "system"}}
 	var ruleSets []M
 	if bypass {
 		rules = append(rules, M{"rule_set": []string{"geosite-cn", "geoip-cn"}, "outbound": tagDirect})
@@ -248,7 +253,7 @@ func ClientConfig(s *core.Settings, st *core.State, u *core.User, o ClientOption
 	cfg := M{
 		"log": M{"level": "warn", "timestamp": true},
 		"dns": M{
-			"servers": []M{remote, dnsServer("local", s.Client.LocalDNS)},
+			"servers": []M{remote, dnsServer("local", s.Client.LocalDNS), {"type": "local", "tag": "system"}},
 			"rules":   dnsRules,
 			"final":   "remote",
 		},
@@ -272,4 +277,11 @@ func ClientConfig(s *core.Settings, st *core.State, u *core.User, o ClientOption
 		}
 	}
 	return json.MarshalIndent(cfg, "", "  ")
+}
+
+func tunAddrs(noIPv6 bool) []string {
+	if noIPv6 {
+		return []string{"172.19.0.1/30"}
+	}
+	return []string{"172.19.0.1/30", "fdfe:dcba:9876::1/126"}
 }

@@ -159,6 +159,9 @@ cmd_update() {
 	mkdir -p "$CONF_DIR"
 	tmp=$PROFILE.new
 	url="$SUB_URL?format=singbox&mode=tun&platform=openwrt&bypass=$BYPASS_CN&clash_api=1&secret=$(secret)"
+	# sing-box cannot bring up the TUN with an IPv6 address when the kernel
+	# has IPv6 disabled.
+	[ "$(cat /proc/sys/net/ipv6/conf/all/disable_ipv6 2>/dev/null || echo 1)" = 1 ] && url="$url&ipv6=0"
 	if ! fetch "$url" "$tmp"; then
 		# The tunnel itself may be broken: retry with sing-box stopped.
 		if running; then

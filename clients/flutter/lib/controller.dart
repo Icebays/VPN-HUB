@@ -12,6 +12,7 @@ import 'core/diagnosis.dart';
 import 'core/vpn_core.dart';
 import 'hub_client.dart';
 import 'models.dart';
+import 'router_client.dart';
 
 /// App state: profiles, settings, the running core and the anti-blocking
 /// loop (subscription refresh after port rotation, health checks, reports).
@@ -61,6 +62,32 @@ class AppController extends ChangeNotifier {
   ];
   StreamSubscription<CoreStatus>? _statusSub;
 
+  // ---- pause ----
+
+  /// End of a timed pause (15 min, 30 min, 2 h), or null.
+  DateTime? pausedUntil;
+
+  /// Paused because this device is on a VPN-HUB router's network.
+  bool autoPaused = false;
+  bool get paused => pausedUntil != null || autoPaused;
+  Timer? _pauseTimer;
+
+  // ---- VPN-HUB routers ----
+
+  /// Routers this device has paired with.
+  final List<PairedRouter> routers = [];
+
+  /// The VPN-HUB router on the current network, if any.
+  RouterInfo? lanRouter;
+
+  /// The user turned the VPN on while on [lanRouter]'s network: do not
+  /// auto-pause again until the network changes.
+  bool _userOverride = false;
+  Timer? _routerTimer;
+  bool _scanning = false;
+
+  PairedRouter? get currentRouter => lanRouter == null ? null : routers.where((r) => r.id == lanRouter!.id).firstOrNull;
+
   CoreStatus get status => core.status;
   bool get connected => status == CoreStatus.connected;
   Profile? get active => profiles.where((p) => p.id == activeId).firstOrNull;
@@ -71,6 +98,9 @@ class AppController extends ChangeNotifier {
   static const _kActive = 'active';
   static const _kSecret = 'api_secret';
   static const _kPendingServer = 'pending_server_report';
+  static const _kPausedUntil = 'paused_until';
+  static const _kAutoPaused = 'auto_paused';
+  static const _kRouters = 'routers';
 
   Future<void> load() async {
     final p = await SharedPreferences.getInstance();
@@ -85,8 +115,22 @@ class AppController extends ChangeNotifier {
     activeId = p.getString(_kActive) ?? profiles.firstOrNull?.id;
     _apiSecret = p.getString(_kSecret) ?? _randomSecret();
     await p.setString(_kSecret, _apiSecret);
+    final rs = p.getString(_kRouters);
+    if (rs != null) {
+      routers
+        ..clear()
+        ..addAll((jsonDecode(rs) as List).map((e) => PairedRouter.fromJson(e as Map<String, dynamic>)));
+    }
+    final pu = p.getInt(_kPausedUntil);
+    pausedUntil = pu == null ? null : DateTime.fromMillisecondsSinceEpoch(pu);
+    autoPaused = p.getBool(_kAutoPaused) ?? false;
     _statusSub = core.statusStream.listen((st) {
       if (st == CoreStatus.connected) {
+        if (paused) {
+          // Android resumed by itself (timer, notification, left the router).
+          _log('VPN 已恢復');
+          _clearPause();
+        }
         _startLoops();
         unawaited(evaluate());
       } else if (st != CoreStatus.connecting) {
@@ -95,6 +139,9 @@ class AppController extends ChangeNotifier {
       if (st == CoreStatus.error) message = core.lastError;
       notifyListeners();
     });
+    _armPause();
+    _routerTimer = Timer.periodic(const Duration(seconds: 20), (_) => scanRouter());
+    unawaited(scanRouter());
     notifyListeners();
   }
 
@@ -184,7 +231,13 @@ class AppController extends ChangeNotifier {
     return cfg;
   }
 
-  Future<void> connect() async {
+  /// [user]: the user asked for it (rather than an automatic resume), so a
+  /// pause is cancelled and auto-pause on a router network is overridden.
+  Future<void> connect({bool user = false}) async {
+    if (user) {
+      if (lanRouter != null) _userOverride = true;
+      if (paused) _clearPause();
+    }
     final p = active;
     if (p == null) {
       message = '請先導入訂閱';
@@ -199,7 +252,8 @@ class AppController extends ChangeNotifier {
     });
   }
 
-  Future<void> disconnect() async {
+  Future<void> disconnect({bool user = false}) async {
+    if (user && paused) _clearPause();
     await _guard(() async {
       await core.stop();
       _runningConfig = null;
@@ -211,7 +265,159 @@ class AppController extends ChangeNotifier {
     await connect();
   }
 
-  Future<void> toggle() => connected || status == CoreStatus.connecting ? disconnect() : connect();
+  Future<void> toggle() => connected || status == CoreStatus.connecting ? disconnect(user: true) : connect(user: true);
+
+  // ---- pause ----
+
+  /// Pauses the VPN for [d] (Surfshark-style 15 min / 30 min / 2 h).
+  Future<void> pause(Duration d) async {
+    if (!connected) return;
+    final until = DateTime.now().add(d);
+    pausedUntil = until;
+    autoPaused = false;
+    await _savePause();
+    _log('已暫停 VPN，${_hm(until)} 自動恢復');
+    await _guard(() => core.pause(until: until));
+    _armPause();
+  }
+
+  /// Ends a pause now (button) and reconnects.
+  Future<void> resume() async {
+    _clearPause();
+    if (!connected) await connect(user: true);
+  }
+
+  void _clearPause() {
+    pausedUntil = null;
+    autoPaused = false;
+    _pauseTimer?.cancel();
+    _pauseTimer = null;
+    unawaited(_savePause());
+    notifyListeners();
+  }
+
+  void _armPause() {
+    _pauseTimer?.cancel();
+    final until = pausedUntil;
+    if (until == null) return;
+    final left = until.difference(DateTime.now());
+    if (left <= Duration.zero) {
+      _clearPause();
+      if (!connected) unawaited(connect());
+      return;
+    }
+    _pauseTimer = Timer(left, () {
+      _log('暫停時間已到，恢復 VPN');
+      _clearPause();
+      if (!connected) unawaited(connect());
+    });
+  }
+
+  Future<void> _savePause() async {
+    final p = await SharedPreferences.getInstance();
+    if (pausedUntil == null) {
+      await p.remove(_kPausedUntil);
+    } else {
+      await p.setInt(_kPausedUntil, pausedUntil!.millisecondsSinceEpoch);
+    }
+    await p.setBool(_kAutoPaused, autoPaused);
+  }
+
+  static String _hm(DateTime t) => '${t.hour.toString().padLeft(2, '0')}:${t.minute.toString().padLeft(2, '0')}';
+
+  // ---- VPN-HUB routers ----
+
+  /// Looks for a VPN-HUB router on the current network, then pauses this
+  /// device's VPN on it (unless the user turned the VPN on there) and
+  /// resumes once the device leaves.
+  Future<void> scanRouter() async {
+    if (_scanning) return;
+    _scanning = true;
+    try {
+      final r = await RouterClient.discover(paired: routers);
+      final changed = r?.id != lanRouter?.id;
+      lanRouter = r;
+      if (r != null) {
+        final known = routers.where((p) => p.id == r.id).firstOrNull;
+        if (known != null && known.host != r.host && r.host != RouterClient.dnsName) {
+          known.host = r.host; // the router's LAN address changed
+          await _saveRouters();
+        }
+      }
+      if (changed) {
+        _userOverride = false;
+        if (r != null) _log('偵測到 VPN-HUB 路由器「${r.name}」');
+        notifyListeners();
+      }
+      if (r != null && connected && settings.autoPauseOnRouter && !_userOverride && !busy) {
+        autoPaused = true;
+        pausedUntil = null;
+        _pauseTimer?.cancel();
+        await _savePause();
+        _log('已連上路由器「${r.name}」的網絡，整個網絡已經翻牆，自動暫停本機 VPN');
+        await _guard(() => core.pause(routerHosts: {r.host, RouterClient.dnsName, ...routers.map((p) => p.host)}.toList()));
+      } else if (r == null && autoPaused && !connected && status != CoreStatus.connecting) {
+        _log('已離開路由器的網絡，恢復 VPN');
+        _clearPause();
+        await connect();
+      }
+    } catch (e) {
+      debugPrint('router scan: $e');
+    } finally {
+      _scanning = false;
+    }
+  }
+
+  static String deviceName() {
+    final os = Platform.isAndroid
+        ? 'Android'
+        : Platform.isIOS
+        ? 'iPhone/iPad'
+        : Platform.isMacOS
+        ? 'Mac'
+        : Platform.isWindows
+        ? 'Windows'
+        : 'Linux';
+    try {
+      return '$os ${Platform.localHostname}'.trim();
+    } catch (_) {
+      return os;
+    }
+  }
+
+  /// Pairs with a router once, by its admin password or a QR code.
+  Future<PairedRouter> pairRouter(String host, {String? password, String? code}) async {
+    final r = await RouterClient.pair(host, password: password, code: code, device: deviceName());
+    routers
+      ..removeWhere((e) => e.id == r.id)
+      ..add(r);
+    await _saveRouters();
+    _log('已和路由器「${r.name}」配對');
+    unawaited(scanRouter());
+    notifyListeners();
+    return r;
+  }
+
+  /// Pairs from a `vpnhub://router?...` link (QR code in LuCI).
+  Future<PairedRouter> pairRouterLink(String link) async {
+    final l = RouterPairLink.parse(link);
+    if (l == null) throw const RouterException('這不是路由器配對二維碼');
+    return pairRouter(l.host, code: l.code);
+  }
+
+  Future<void> forgetRouter(PairedRouter r) async {
+    try {
+      await RouterClient(r).unpair();
+    } catch (_) {}
+    routers.removeWhere((e) => e.id == r.id);
+    await _saveRouters();
+    notifyListeners();
+  }
+
+  Future<void> _saveRouters() async {
+    final p = await SharedPreferences.getInstance();
+    await p.setString(_kRouters, jsonEncode(routers.map((e) => e.toJson()).toList()));
+  }
 
   Future<void> _guard(Future<void> Function() f) async {
     busy = true;
@@ -455,21 +661,14 @@ class AppController extends ChangeNotifier {
         case FindingKind.port:
         case FindingKind.protocol:
           final n = f.node!;
-          final what = f.kind == FindingKind.port
-              ? '${NodeInfo.protoLabel(n.proto)} 端口 ${n.portLabel} 疑似被封'
-              : '${NodeInfo.protoLabel(n.proto)} 協議疑似被識別封鎖';
+          final what = f.kind == FindingKind.port ? '${NodeInfo.protoLabel(n.proto)} 端口 ${n.portLabel} 疑似被封' : '${NodeInfo.protoLabel(n.proto)} 協議疑似被識別封鎖';
           if (!settings.autoReport) {
             _log(what, warn: true);
             continue;
           }
           try {
-            final r = await _hub(p).report(
-              kind: f.kind.name,
-              proto: n.proto,
-              port: f.kind == FindingKind.port ? n.port : 0,
-              network: networkType,
-              detail: f.detail,
-            );
+            final r = await _hub(p)
+                .report(kind: f.kind.name, proto: n.proto, port: f.kind == FindingKind.port ? n.port : 0, network: networkType, detail: f.detail);
             rotated |= r;
             _log(r ? '$what，伺服器已更換端口' : '$what，已通知伺服器', warn: true);
           } catch (e) {
@@ -494,6 +693,8 @@ class AppController extends ChangeNotifier {
   @override
   void dispose() {
     _stopLoops();
+    _routerTimer?.cancel();
+    _pauseTimer?.cancel();
     _statusSub?.cancel();
     super.dispose();
   }

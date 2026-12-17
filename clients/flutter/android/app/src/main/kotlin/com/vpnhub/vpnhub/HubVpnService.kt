@@ -7,14 +7,23 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
+import android.net.ConnectivityManager
+import android.net.Network
 import android.net.VpnService
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.os.ParcelFileDescriptor
 import android.util.Log
 import org.json.JSONObject
 import java.io.File
+import java.net.HttpURLConnection
 import java.net.InetSocketAddress
 import java.net.Socket
+import java.net.URL
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import kotlin.concurrent.thread
 
 /**
@@ -27,6 +36,10 @@ class HubVpnService : VpnService() {
     companion object {
         const val ACTION_START = "com.vpnhub.vpnhub.START"
         const val ACTION_STOP = "com.vpnhub.vpnhub.STOP"
+
+        /** Extras: "until" (epoch ms, 0 = until the router is gone), "hosts". */
+        const val ACTION_PAUSE = "com.vpnhub.vpnhub.PAUSE"
+        const val ACTION_RESUME = "com.vpnhub.vpnhub.RESUME"
         private const val TAG = "VpnHub"
         private const val CHANNEL = "vpn"
         private const val NOTIFY_ID = 1
@@ -41,13 +54,48 @@ class HubVpnService : VpnService() {
     @Volatile private var stopping = false
     private val logTail = ArrayDeque<String>()
 
+    // ---- pause ----
+    // While paused the tunnel is down but the service stays in the
+    // foreground (notification with "resume"), so it resumes on time even
+    // when the app has been closed.
+    private val main = Handler(Looper.getMainLooper())
+    private var paused = false
+    private var pausedUntil = 0L
+    private var routerHosts: List<String> = emptyList()
+    private var routerMisses = 0
+    private var netCallback: ConnectivityManager.NetworkCallback? = null
+    private val resumeTask = Runnable { resume() }
+    private val routerTask = object : Runnable {
+        override fun run() {
+            if (!paused || pausedUntil != 0L) return
+            thread(name = "vpnhub-router-probe") {
+                val here = routerHosts.any { probeRouter(it) }
+                main.post {
+                    if (!paused) return@post
+                    routerMisses = if (here) 0 else routerMisses + 1
+                    // Two misses in a row: the device has left the router's network.
+                    if (routerMisses >= 2) resume() else main.postDelayed(this, if (here) 30_000L else 5_000L)
+                }
+            }
+        }
+    }
+
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
             ACTION_STOP -> {
-                stopVpn(null)
+                if (paused) endPause() else stopVpn(null)
                 return START_NOT_STICKY
             }
+            ACTION_PAUSE -> {
+                pause(intent.getLongExtra("until", 0L), intent.getStringArrayExtra("hosts")?.toList() ?: emptyList())
+                return START_STICKY
+            }
+            ACTION_RESUME -> {
+                if (paused) resume()
+                return START_STICKY
+            }
             else -> {
+                if (paused) clearPause()
                 startForegroundCompat()
                 if (core == null) {
                     stopping = false
@@ -64,8 +112,94 @@ class HubVpnService : VpnService() {
     }
 
     override fun onDestroy() {
+        clearPause()
         stopVpn(null)
         super.onDestroy()
+    }
+
+    private fun pause(until: Long, hosts: List<String>) {
+        teardown()
+        paused = true
+        pausedUntil = until
+        routerHosts = hosts
+        routerMisses = 0
+        main.removeCallbacks(resumeTask)
+        main.removeCallbacks(routerTask)
+        if (until > 0) {
+            main.postDelayed(resumeTask, maxOf(0L, until - System.currentTimeMillis()))
+        } else {
+            main.postDelayed(routerTask, 30_000L)
+            watchNetwork()
+        }
+        notifyPaused()
+        CoreState.set("paused")
+    }
+
+    private fun resume() {
+        clearPause()
+        stopping = false
+        startForegroundCompat()
+        if (core == null) {
+            CoreState.set("connecting")
+            thread(name = "vpnhub-start") { startVpn() }
+        }
+    }
+
+    private fun clearPause() {
+        paused = false
+        main.removeCallbacks(resumeTask)
+        main.removeCallbacks(routerTask)
+        netCallback?.let {
+            try {
+                getSystemService(ConnectivityManager::class.java).unregisterNetworkCallback(it)
+            } catch (_: Exception) {
+            }
+        }
+        netCallback = null
+    }
+
+    /** "Disconnect" while paused. */
+    private fun endPause() {
+        clearPause()
+        CoreState.set("stopped")
+        removeForeground()
+        stopSelf()
+    }
+
+    /** Network changes (new Wi-Fi, mobile data) are the moment to recheck. */
+    private fun watchNetwork() {
+        if (netCallback != null || Build.VERSION.SDK_INT < Build.VERSION_CODES.N) return
+        val cb = object : ConnectivityManager.NetworkCallback() {
+            override fun onAvailable(network: Network) = recheckSoon()
+            override fun onLost(network: Network) = recheckSoon()
+        }
+        try {
+            getSystemService(ConnectivityManager::class.java).registerDefaultNetworkCallback(cb)
+            netCallback = cb
+        } catch (e: Exception) {
+            Log.w(TAG, "network callback: $e")
+        }
+    }
+
+    private fun recheckSoon() {
+        main.post {
+            if (!paused || pausedUntil != 0L) return@post
+            main.removeCallbacks(routerTask)
+            main.postDelayed(routerTask, 3_000L)
+        }
+    }
+
+    private fun probeRouter(host: String): Boolean = try {
+        val c = URL("http", host, 80, "/cgi-bin/vpnhub?op=hello").openConnection() as HttpURLConnection
+        c.connectTimeout = 1500
+        c.readTimeout = 1500
+        try {
+            c.responseCode == 200 && c.inputStream.bufferedReader().readText().contains("vpnhub_router")
+        } finally {
+            c.disconnect()
+        }
+    } catch (_: Exception) {
+        false
     }
 
     private fun startVpn() {
@@ -145,8 +279,38 @@ class HubVpnService : VpnService() {
         }
     }
 
+    /** Stops the tunnel and the core, keeping the service. */
+    @Synchronized
+    private fun teardown() {
+        stopping = true
+        if (tunnelStarted) {
+            try {
+                TProxyService.TProxyStopService()
+            } catch (_: Throwable) {
+            }
+            tunnelStarted = false
+        }
+        try {
+            tun?.close()
+        } catch (_: Exception) {
+        }
+        tun = null
+        core?.destroy()
+        core = null
+    }
+
+    private fun removeForeground() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+            stopForeground(STOP_FOREGROUND_REMOVE)
+        } else {
+            @Suppress("DEPRECATION")
+            stopForeground(true)
+        }
+    }
+
     @Synchronized
     private fun stopVpn(error: String?) {
+        if (paused) return
         if (stopping && core == null && tun == null) return
         stopping = true
         if (error == null) CoreState.set("stopping")
@@ -228,6 +392,47 @@ class HubVpnService : VpnService() {
         this, 0, Intent(this, MainActivity::class.java),
         PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
     )
+
+    private fun notifyPaused() {
+        val resume = PendingIntent.getService(
+            this, 2, Intent(this, HubVpnService::class.java).setAction(ACTION_RESUME),
+            PendingIntent.FLAG_IMMUTABLE,
+        )
+        val stop = PendingIntent.getService(
+            this, 1, Intent(this, HubVpnService::class.java).setAction(ACTION_STOP),
+            PendingIntent.FLAG_IMMUTABLE,
+        )
+        val text = if (pausedUntil > 0) {
+            SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(pausedUntil)) + " 自動恢復"
+        } else {
+            "在 VPN-HUB 路由器的網絡，整個網絡已經翻牆。離開後自動恢復"
+        }
+        val n = notificationBuilder()
+            .setSmallIcon(R.drawable.ic_vpn)
+            .setContentTitle(if (pausedUntil > 0) "VPN 已暫停" else "由路由器保護")
+            .setContentText(text)
+            .setStyle(Notification.BigTextStyle().bigText(text))
+            .setOngoing(true)
+            .setContentIntent(openAppIntent())
+            .addAction(Notification.Action.Builder(null, "立即恢復", resume).build())
+            .addAction(Notification.Action.Builder(null, "斷開", stop).build())
+            .build()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            startForeground(NOTIFY_ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
+        } else {
+            startForeground(NOTIFY_ID, n)
+        }
+    }
+
+    private fun notificationBuilder(): Notification.Builder {
+        val nm = getSystemService(NotificationManager::class.java)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            nm.createNotificationChannel(NotificationChannel(CHANNEL, "VPN 連接", NotificationManager.IMPORTANCE_LOW))
+            return Notification.Builder(this, CHANNEL)
+        }
+        @Suppress("DEPRECATION")
+        return Notification.Builder(this)
+    }
 
     private fun startForegroundCompat() {
         val nm = getSystemService(NotificationManager::class.java)

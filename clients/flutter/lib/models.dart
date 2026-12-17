@@ -42,14 +42,7 @@ class NodeInfo {
     network: j['network'] as String?,
   );
 
-  Map<String, dynamic> toJson() => {
-    'tag': tag,
-    'proto': proto,
-    'host': host,
-    'port': port,
-    if (hopEnd != null) 'hop_end': hopEnd,
-    'network': network,
-  };
+  Map<String, dynamic> toJson() => {'tag': tag, 'proto': proto, 'host': host, 'port': port, if (hopEnd != null) 'hop_end': hopEnd, 'network': network};
 }
 
 /// A subscription imported from a hub.
@@ -171,6 +164,7 @@ class AppSettings {
     this.mixedPort = 2080,
     this.selection = SelectionMode.smart,
     this.preference = Preference.balanced,
+    this.autoPauseOnRouter = true,
   });
 
   DesktopMode desktopMode;
@@ -182,6 +176,10 @@ class AppSettings {
   bool autoReport;
   int mixedPort;
 
+  /// Pause this device's VPN while on the network of a VPN-HUB router
+  /// (the whole LAN is already proxied there).
+  bool autoPauseOnRouter;
+
   factory AppSettings.fromJson(Map<String, dynamic> j) => AppSettings(
     desktopMode: j['desktop_mode'] == 'tun' ? DesktopMode.tun : DesktopMode.proxy,
     bypassCN: j['bypass_cn'] as bool? ?? true,
@@ -189,6 +187,7 @@ class AppSettings {
     mixedPort: (j['mixed_port'] as num?)?.toInt() ?? 2080,
     selection: SelectionMode.values.firstWhere((v) => v.name == j['selection'], orElse: () => SelectionMode.smart),
     preference: Preference.values.firstWhere((v) => v.name == j['preference'], orElse: () => Preference.balanced),
+    autoPauseOnRouter: j['auto_pause_on_router'] as bool? ?? true,
   );
 
   Map<String, dynamic> toJson() => {
@@ -198,7 +197,10 @@ class AppSettings {
     'mixed_port': mixedPort,
     'selection': selection.name,
     'preference': preference.name,
+    'auto_pause_on_router': autoPauseOnRouter,
   };
 }
 
-enum CoreStatus { stopped, connecting, connected, stopping, error }
+/// `paused`: the core is stopped on purpose and will come back by itself
+/// (a timed pause, or leaving a VPN-HUB router's network).
+enum CoreStatus { stopped, connecting, connected, stopping, error, paused }

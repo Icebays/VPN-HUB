@@ -83,5 +83,7 @@
 			</array>
 		</dict>
 	</array>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>用來尋找和控制區域網絡上的 VPN-HUB 路由器，並在路由器的網絡上自動暫停本機 VPN。</string>
 </dict>
 </plist>

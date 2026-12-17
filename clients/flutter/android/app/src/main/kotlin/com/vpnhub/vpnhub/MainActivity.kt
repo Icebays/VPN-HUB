@@ -42,6 +42,17 @@ class MainActivity : FlutterActivity() {
                         result.success(null)
                     }
                 }
+                "pause" -> {
+                    val until = call.argument<Number>("until")?.toLong() ?: 0L
+                    val hosts = call.argument<List<String>>("hosts") ?: emptyList()
+                    startService(
+                        Intent(this, HubVpnService::class.java)
+                            .setAction(HubVpnService.ACTION_PAUSE)
+                            .putExtra("until", until)
+                            .putExtra("hosts", hosts.toTypedArray()),
+                    )
+                    result.success(null)
+                }
                 "stop" -> {
                     startService(Intent(this, HubVpnService::class.java).setAction(HubVpnService.ACTION_STOP))
                     result.success(null)

@@ -43,6 +43,16 @@ class _VpnHubAppState extends State<VpnHubApp> {
 
   Future<void> _onLink(Uri uri) async {
     if (uri.scheme != 'vpnhub') return;
+    if (uri.host == 'router') {
+      // QR code from the router's LuCI page, scanned with the phone camera.
+      try {
+        final r = await widget.controller.pairRouterLink(uri.toString());
+        _messenger.currentState?.showSnackBar(SnackBar(content: Text('已和路由器「${r.name}」配對')));
+      } catch (e) {
+        _messenger.currentState?.showSnackBar(SnackBar(content: Text('配對失敗：$e')));
+      }
+      return;
+    }
     try {
       final p = await widget.controller.importLink(uri.toString());
       _messenger.currentState?.showSnackBar(SnackBar(content: Text('已導入：${p.name}')));
@@ -57,19 +67,11 @@ class _VpnHubAppState extends State<VpnHubApp> {
     super.dispose();
   }
 
-  static const _dest = [
-    (Icons.shield_outlined, Icons.shield, '連接'),
-    (Icons.dns_outlined, Icons.dns, '訂閱'),
-    (Icons.tune_outlined, Icons.tune, '設定'),
-  ];
+  static const _dest = [(Icons.shield_outlined, Icons.shield, '連接'), (Icons.dns_outlined, Icons.dns, '訂閱'), (Icons.tune_outlined, Icons.tune, '設定')];
 
   @override
   Widget build(BuildContext context) {
-    final pages = [
-      HomePage(controller: widget.controller),
-      ProfilesPage(controller: widget.controller),
-      SettingsPage(controller: widget.controller),
-    ];
+    final pages = [HomePage(controller: widget.controller), ProfilesPage(controller: widget.controller), SettingsPage(controller: widget.controller)];
     return MaterialApp(
       title: 'VPN-HUB',
       debugShowCheckedModeBanner: false,
@@ -113,9 +115,7 @@ class _VpnHubAppState extends State<VpnHubApp> {
                       onDestinationSelected: go,
                       labelType: NavigationRailLabelType.all,
                       leading: const Padding(padding: EdgeInsets.fromLTRB(0, 8, 0, 20), child: BrandMark(size: 32)),
-                      destinations: [
-                        for (final d in _dest) NavigationRailDestination(icon: Icon(d.$1), selectedIcon: Icon(d.$2), label: Text(d.$3)),
-                      ],
+                      destinations: [for (final d in _dest) NavigationRailDestination(icon: Icon(d.$1), selectedIcon: Icon(d.$2), label: Text(d.$3))],
                     ),
                     const VerticalDivider(width: 1),
                     Expanded(child: body),
