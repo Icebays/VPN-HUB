@@ -1,0 +1,182 @@
+#!/bin/sh
+# LAN API that lets the VPN-HUB app find, pair with and control this
+# router. Installed as /www/cgi-bin/vpnhub, so uhttpd serves it on the LAN
+# address (OpenWrt's firewall keeps it off the WAN).
+#
+#   GET  ?op=hello               anyone: "this is a VPN-HUB router" + id
+#   POST ?op=pair     {password|code, device}   -> {token}
+#   GET  ?op=status              status --json of vpnhub-client
+#   POST ?op=check | update      start a probe round / refresh the subscription
+#   POST ?op=select   {node}     node tag, "smart" or "auto"
+#   POST ?op=settings {enabled, selection, preference, bypass_cn, auto_report}
+#   POST ?op=unpair              forget the calling device
+#
+# Everything but hello and pair needs "Authorization: Bearer <token>" (the
+# only request header uhttpd hands to CGI scripts). Tokens are stored
+# hashed in /etc/vpnhub-client/app_tokens.
+
+. /usr/share/libubox/jshn.sh
+
+CLIENT=/usr/bin/vpnhub-client
+CONF_DIR=/etc/vpnhub-client
+TOKENS=$CONF_DIR/app_tokens
+RUN=/tmp/vpnhub-client
+TAB=$(printf '\t')
+
+reply() { # reply <status> <json>
+	printf 'Status: %s\r\nContent-Type: application/json\r\nCache-Control: no-store\r\n\r\n%s\n' "$1" "$2"
+	exit 0
+}
+fail() { # fail <status> <message>
+	json_init; json_add_string error "$2"
+	reply "$1" "$(json_dump)"
+}
+
+param() { echo "$QUERY_STRING" | tr '&' '\n' | sed -n "s/^$1=//p" | head -1; }
+sha() { printf '%s' "$1" | sha256sum | cut -d' ' -f1; }
+
+body=""
+if [ "$REQUEST_METHOD" = POST ]; then
+	len=${CONTENT_LENGTH:-0}
+	[ "$len" -le 8192 ] 2>/dev/null || fail "413 Payload Too Large" "request too large"
+	[ "$len" -gt 0 ] && body=$(head -c "$len")
+	[ -n "$body" ] || body='{}'
+	json_load "$body" 2>/dev/null || fail "400 Bad Request" "invalid JSON"
+fi
+
+token=""
+case "${HTTP_AUTHORIZATION:-}" in "Bearer "*) token=${HTTP_AUTHORIZATION#Bearer } ;; esac
+authed() { [ -n "$token" ] && [ -f "$TOKENS" ] && grep -q "^$(sha "$token")$TAB" "$TOKENS"; }
+need_auth() { authed || fail "401 Unauthorized" "not paired"; }
+need_post() { [ "$REQUEST_METHOD" = POST ] || fail "405 Method Not Allowed" "use POST"; }
+
+router_id() { $CLIENT router-id; }
+lan_ip() { uci -q get network.lan.ipaddr | cut -d/ -f1 | awk '{print $1}'; }
+
+# Five wrong passwords or codes lock pairing for ten minutes.
+locked() {
+	[ -f "$RUN/pair_fail" ] || return 1
+	read -r n since < "$RUN/pair_fail"
+	now=$(date +%s)
+	[ $((now - since)) -gt 600 ] && { rm -f "$RUN/pair_fail"; return 1; }
+	[ "$n" -ge 5 ]
+}
+pair_failed() {
+	mkdir -p "$RUN"
+	n=0; since=$(date +%s)
+	[ -f "$RUN/pair_fail" ] && read -r n since < "$RUN/pair_fail"
+	echo "$((n + 1)) $since" > "$RUN/pair_fail"
+}
+
+check_password() {
+	json_init
+	json_add_string username root
+	json_add_string password "$1"
+	json_add_int timeout 30
+	ubus call session login "$(json_dump)" >/dev/null 2>&1
+}
+
+check_code() { # one-time code from `vpnhub-client pair-code`
+	[ -n "$1" ] && [ -f "$RUN/pair_code" ] || return 1
+	read -r code expires < "$RUN/pair_code"
+	[ "$(date +%s)" -le "$expires" ] && [ "$1" = "$code" ] || return 1
+	rm -f "$RUN/pair_code"
+}
+
+op=$(param op)
+case "$op" in
+hello)
+	json_init
+	json_add_int vpnhub_router 1
+	json_add_string id "$(router_id)"
+	json_add_string name "$(uci -q get system.@system[0].hostname || echo OpenWrt)"
+	json_add_string host "$(lan_ip)"
+	json_add_string model "$(cat /tmp/sysinfo/model 2>/dev/null)"
+	json_add_boolean paired "$(authed && echo 1 || echo 0)"
+	json_add_boolean configured "$([ -n "$(uci -q get vpnhub_client.main.sub_url)" ] && echo 1 || echo 0)"
+	reply "200 OK" "$(json_dump)"
+	;;
+pair)
+	need_post
+	locked && fail "429 Too Many Requests" "too many attempts, try again in 10 minutes"
+	json_get_var password password
+	json_get_var code code
+	json_get_var device device
+	if [ -n "$code" ]; then
+		check_code "$code" || { pair_failed; fail "403 Forbidden" "invalid or expired code"; }
+	elif [ -n "$password" ]; then
+		check_password "$password" || { pair_failed; fail "403 Forbidden" "wrong password"; }
+	else
+		fail "400 Bad Request" "password or code required"
+	fi
+	rm -f "$RUN/pair_fail"
+	new=$(head -c 24 /dev/urandom | hexdump -v -e '/1 "%02x"')
+	mkdir -p "$CONF_DIR"
+	device=$(printf '%s' "${device:-App}" | tr -d '\t\n\r' | cut -c1-40)
+	printf '%s\t%s\t%s\n' "$(sha "$new")" "$(date +%s)" "$device" >> "$TOKENS"
+	chmod 600 "$TOKENS"
+	logger -t vpnhub-client "paired with $device"
+	json_init
+	json_add_string token "$new"
+	json_add_string id "$(router_id)"
+	json_add_string name "$(uci -q get system.@system[0].hostname || echo OpenWrt)"
+	reply "200 OK" "$(json_dump)"
+	;;
+status)
+	need_auth
+	reply "200 OK" "$($CLIENT status --json)"
+	;;
+check)
+	need_auth; need_post
+	( $CLIENT check >/dev/null 2>&1 & )
+	reply "202 Accepted" '{"ok":true}'
+	;;
+update)
+	need_auth; need_post
+	( { $CLIENT update force; $CLIENT check; } >/dev/null 2>&1 & )
+	reply "202 Accepted" '{"ok":true}'
+	;;
+select)
+	need_auth; need_post
+	json_get_var node node
+	[ -n "$node" ] || fail "400 Bad Request" "node required"
+	out=$($CLIENT select "$node" 2>&1) || fail "400 Bad Request" "$out"
+	reply "200 OK" '{"ok":true}'
+	;;
+settings)
+	need_auth; need_post
+	reload=0; recheck=0
+	for k in enabled bypass_cn auto_report; do
+		json_get_var v "$k"
+		case "$v" in
+			"") ;;
+			0|1|true|false)
+				[ "$v" = true ] && v=1; [ "$v" = false ] && v=0
+				[ "$(uci -q get "vpnhub_client.main.$k")" = "$v" ] && continue
+				uci -q set "vpnhub_client.main.$k=$v"
+				[ "$k" = auto_report ] || reload=1 ;;
+			*) fail "400 Bad Request" "bad $k" ;;
+		esac
+	done
+	json_get_var v selection
+	case "$v" in "") ;; smart|auto|manual) uci -q set "vpnhub_client.main.selection=$v"; recheck=1 ;; *) fail "400 Bad Request" "bad selection" ;; esac
+	json_get_var v preference
+	case "$v" in "") ;; balanced|speed|stealth) uci -q set "vpnhub_client.main.preference=$v"; recheck=1 ;; *) fail "400 Bad Request" "bad preference" ;; esac
+	uci -q commit vpnhub_client
+	if [ $reload = 1 ]; then
+		( /etc/init.d/vpnhub-client reload >/dev/null 2>&1 & )
+	elif [ $recheck = 1 ]; then
+		( $CLIENT check >/dev/null 2>&1 & )
+	fi
+	reply "200 OK" '{"ok":true}'
+	;;
+unpair)
+	need_auth; need_post
+	h=$(sha "$token")
+	grep -v "^$h$TAB" "$TOKENS" > "$TOKENS.tmp"; mv "$TOKENS.tmp" "$TOKENS"
+	reply "200 OK" '{"ok":true}'
+	;;
+*)
+	fail "404 Not Found" "unknown op"
+	;;
+esac

@@ -34,6 +34,17 @@ function run(args) {
 		return r.stdout;
 	});
 }
+// qrcode-generator (MIT, Kazuhiko Arase), vendored next to this view.
+function loadQR() {
+	if (window.qrcode) return Promise.resolve(window.qrcode);
+	return new Promise(function(resolve, reject) {
+		var el = document.createElement('script');
+		el.src = L.resource('vpnhub-client/qrcode.js');
+		el.onload = function() { resolve(window.qrcode); };
+		el.onerror = function() { reject(new Error('無法載入二維碼元件')); };
+		document.head.appendChild(el);
+	});
+}
 function fail(e) { ui.addNotification(null, E('p', e.message), 'danger'); }
 function ago(ts) {
 	if (!ts) return '尚未偵測';
@@ -66,6 +77,41 @@ return view.extend({
 		}.bind(this));
 	},
 
+	showPairing: function() {
+		return Promise.all([ fs.exec_direct(BIN, [ 'pair-code' ], 'json'), loadQR() ]).then(function(r) {
+			var p = r[0], qr = r[1](0, 'M');
+			qr.addData(p.url);
+			qr.make();
+			var box = E('div', { 'style': 'text-align:center' });
+			box.innerHTML = qr.createSvgTag({ cellSize: 6, margin: 4, scalable: true });
+			var svg = box.firstChild;
+			svg.setAttribute('style', 'width:260px;height:260px;background:#fff;border-radius:8px');
+			ui.showModal('配對 VPN-HUB App', [
+				box,
+				E('p', {}, '在手機或電腦的 VPN-HUB App 打開「路由器」，按「掃描二維碼」。也可以用手機相機掃描。'),
+				E('p', { 'class': 'vh-muted' }, '二維碼 10 分鐘內有效，只能使用一次。沒有相機的電腦可輸入路由器的管理密碼配對。'),
+				E('div', { 'class': 'right' }, E('button', { 'class': 'btn', 'click': ui.hideModal }, '完成'))
+			]);
+		}).catch(fail);
+	},
+
+	unpairAll: function() {
+		if (!confirm('取消所有已配對的 App？它們需要重新配對才能控制這部路由器。')) return;
+		return this.action([ 'unpair', 'all' ], '已取消所有配對');
+	},
+
+	appBox: function(s) {
+		return E('div', { 'class': 'cbi-section' }, [
+			E('h3', {}, '手機和電腦 App'),
+			E('p', { 'class': 'cbi-section-descr' }, '配對一次後，App 可以查看線路、切換節點和修改設定。連上這部路由器（包括其下的子路由或旁路由）的 Wi-Fi 時，App 會自動暫停本機 VPN，避免重複翻牆。'),
+			E('div', {}, [
+				E('span', { 'style': 'margin-right:12px' }, s.paired_devices ? '已配對 ' + s.paired_devices + ' 部裝置' : '尚未配對任何裝置'),
+				E('button', { 'class': 'btn cbi-button cbi-button-action', 'click': ui.createHandlerFn(this, 'showPairing') }, '顯示配對二維碼'), ' ',
+				s.paired_devices ? E('button', { 'class': 'btn cbi-button cbi-button-negative', 'click': ui.createHandlerFn(this, 'unpairAll') }, '取消所有配對') : ''
+			])
+		]);
+	},
+
 	importBox: function(first) {
 		return E('div', { 'class': 'cbi-section' }, [
 			E('h3', {}, first ? '匯入訂閱' : '更換訂閱'),
@@ -78,7 +124,7 @@ return view.extend({
 	},
 
 	body: function(s) {
-		if (!s.configured) return E('div', { 'id': 'vh-root' }, [ this.importBox(true) ]);
+		if (!s.configured) return E('div', { 'id': 'vh-root' }, [ this.importBox(true), this.appBox(s) ]);
 		var st = s.state || {};
 		var cond = COND[s.running ? st.condition || 'unknown' : 'unknown'] || COND.unknown;
 		var nodes = st.nodes || [];
@@ -136,6 +182,7 @@ return view.extend({
 				E('table', { 'class': 'table' }, rows)
 			]),
 			events.length ? E('div', { 'class': 'cbi-section' }, [ E('h3', {}, '最近動態'), E('ul', { 'class': 'vh-ev' }, events) ]) : '',
+			this.appBox(s),
 			this.importBox(false)
 		]);
 	},

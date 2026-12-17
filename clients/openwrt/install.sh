@@ -18,7 +18,11 @@ while [ $# -gt 0 ]; do
     --uninstall)
       /etc/init.d/vpnhub-client stop 2>/dev/null || true
       /etc/init.d/vpnhub-client disable 2>/dev/null || true
-      rm -f /etc/init.d/vpnhub-client /usr/bin/vpnhub-client
+      rm -f /etc/init.d/vpnhub-client /usr/bin/vpnhub-client /www/cgi-bin/vpnhub
+      for a in $(uci -q get dhcp.@dnsmasq[0].address); do
+        case "$a" in /vpnhub-router.internal/*) uci -q del_list "dhcp.@dnsmasq[0].address=$a" ;; esac
+      done
+      uci -q commit dhcp; /etc/init.d/dnsmasq reload 2>/dev/null || true
       rm -rf /www/luci-static/resources/view/vpnhub-client /usr/share/luci/menu.d/luci-app-vpnhub-client.json /usr/share/rpcd/acl.d/luci-app-vpnhub-client.json /tmp/luci-indexcache*
       /etc/init.d/rpcd reload 2>/dev/null || true
       sed -i '/vpnhub-client/d' /etc/crontabs/root 2>/dev/null || true
@@ -58,6 +62,13 @@ if [ -f "$SELF_DIR/vpnhub-client" ]; then cp "$SELF_DIR/vpnhub-client" /usr/bin/
 else curl -fsSL -o /usr/bin/vpnhub-client "$RAW/vpnhub-client"; fi
 chmod 755 /usr/bin/vpnhub-client
 mkdir -p /etc/vpnhub-client
+
+# LAN API for the app (pairing and remote control): /cgi-bin/vpnhub
+mkdir -p /www/cgi-bin
+if [ -f "$SELF_DIR/vpnhub-router-api" ]; then cp "$SELF_DIR/vpnhub-router-api" /www/cgi-bin/vpnhub
+else curl -fsSL -o /www/cgi-bin/vpnhub "$RAW/vpnhub-router-api"; fi
+chmod 755 /www/cgi-bin/vpnhub
+/usr/bin/vpnhub-client announce || true
 
 cat > /etc/init.d/vpnhub-client <<'INIT'
 #!/bin/sh /etc/rc.common
@@ -99,7 +110,8 @@ if [ -d /www/luci-static/resources ]; then
   LUCI_FILES="usr/share/luci/menu.d/luci-app-vpnhub-client.json
 usr/share/rpcd/acl.d/luci-app-vpnhub-client.json
 www/luci-static/resources/view/vpnhub-client/overview.js
-www/luci-static/resources/view/vpnhub-client/settings.js"
+www/luci-static/resources/view/vpnhub-client/settings.js
+www/luci-static/resources/vpnhub-client/qrcode.js"
   for f in $LUCI_FILES; do
     mkdir -p "/$(dirname "$f")"
     if [ -f "$SELF_DIR/luci-app-vpnhub-client/root/$f" ]; then cp "$SELF_DIR/luci-app-vpnhub-client/root/$f" "/$f"

@@ -9,6 +9,8 @@
 #   vpnhub-client select <node|smart|auto>
 #   vpnhub-client status [--json]
 #   vpnhub-client log              recent events
+#   vpnhub-client pair-code        one-time code + link for pairing the app (QR in LuCI)
+#   vpnhub-client devices | unpair <all|id>   paired apps
 #
 # Settings live in UCI (/etc/config/vpnhub_client, section "main"):
 #   sub_url pin bypass_cn selection(smart|auto|manual)
@@ -151,6 +153,7 @@ cmd_import() {
 }
 
 cmd_update() {
+	cmd_announce
 	[ -n "$SUB_URL" ] || { echo "not configured: vpnhub-client import '<link>'"; exit 1; }
 	if [ "$ENABLED" = 0 ]; then running && /etc/init.d/vpnhub-client stop; return 0; fi
 	mkdir -p "$CONF_DIR"
@@ -394,7 +397,9 @@ cmd_status() {
 		r=false; running && r=true
 		cur=""; [ $r = true ] && cur=$(current_node)
 		host=${SUB_URL#*://}; host=${host%%/*}
-		printf '{"configured":%s,"enabled":%s,"running":%s,"hub":%s,"current":%s,"bypass_cn":%s,"auto_report":%s,"selection":%s,"preference":%s,"pending_server":%s,"state":%s,"events":%s}\n' \
+		paired=0; [ -f "$TOKENS" ] && paired=$(grep -c . "$TOKENS")
+		printf '{"router_id":%s,"paired_devices":%s,"configured":%s,"enabled":%s,"running":%s,"hub":%s,"current":%s,"bypass_cn":%s,"auto_report":%s,"selection":%s,"preference":%s,"pending_server":%s,"state":%s,"events":%s}\n' \
+			"$(jstr "$(router_id)")" "$paired" \
 			"$(bool "$SUB_URL" "" false true)" "$(bool "$ENABLED" 0 false true)" "$r" \
 			"$(jstr "$host")" "$(jstr "$cur")" "$(bool "$BYPASS_CN" 0 false true)" \
 			"$(bool "$AUTO_REPORT" 0 false true)" "$(jstr "$SELECTION")" "$(jstr "$PREFERENCE")" \
@@ -418,6 +423,70 @@ cmd_status() {
 	done
 }
 
+# ---- app pairing (LAN API: /www/cgi-bin/vpnhub) ----
+
+ROUTER_NAME=vpnhub-router.internal
+TOKENS=$CONF_DIR/app_tokens
+
+router_id() {
+	id=$(cfg router_id)
+	if [ -z "$id" ]; then
+		id=$(head -c 6 /dev/urandom | hexdump -v -e '/1 "%02x"')
+		cfg_set router_id "$id"; uci -q commit vpnhub_client
+	fi
+	echo "$id"
+}
+
+lan_ip() { uci -q get network.lan.ipaddr | cut -d/ -f1 | awk '{print $1}'; }
+
+# announce: make vpnhub-router.internal resolve to this router, so the app
+# finds it from behind a second router too (whose dnsmasq forwards here).
+cmd_announce() {
+	ip=$(lan_ip)
+	[ -n "$ip" ] || return 0
+	want="/$ROUTER_NAME/$ip"
+	have=$(uci -q get dhcp.@dnsmasq[0].address)
+	case " $have " in *" $want "*) return 0 ;; esac
+	for a in $have; do
+		case "$a" in "/$ROUTER_NAME/"*) uci -q del_list "dhcp.@dnsmasq[0].address=$a" ;; esac
+	done
+	uci -q add_list "dhcp.@dnsmasq[0].address=$want"
+	uci -q commit dhcp
+	/etc/init.d/dnsmasq reload >/dev/null 2>&1
+}
+
+cmd_pair_code() {
+	mkdir -p "$RUN"
+	code=$(head -c 9 /dev/urandom | hexdump -v -e '/1 "%02x"')
+	expires=$(( $(date +%s) + 600 ))
+	echo "$code $expires" > "$RUN/pair_code"
+	chmod 600 "$RUN/pair_code"
+	name=$(uci -q get system.@system[0].hostname || echo OpenWrt)
+	ip=$(lan_ip)
+	url="vpnhub://router?h=$(urlenc "$ip")&id=$(router_id)&c=$code&n=$(urlenc "$name")"
+	printf '{"url":%s,"code":%s,"host":%s,"expires":%s}\n' "$(jstr "$url")" "$(jstr "$code")" "$(jstr "$ip")" "$expires"
+}
+
+cmd_devices() {
+	printf '['
+	[ -f "$TOKENS" ] && {
+		sep=""
+		while IFS="$TAB" read -r h ts dev; do
+			printf '%s{"id":%s,"paired":%s,"device":%s}' "$sep" "$(jstr "$(echo "$h" | cut -c1-12)")" "${ts:-0}" "$(jstr "$dev")"
+			sep=","
+		done < "$TOKENS"
+	}
+	printf ']\n'
+}
+
+cmd_unpair() {
+	case "$1" in
+		"") echo "usage: vpnhub-client unpair <all|id>"; exit 1 ;;
+		all) rm -f "$TOKENS"; event info "已取消所有 App 配對" ;;
+		*) [ -f "$TOKENS" ] && grep -v "^$1" "$TOKENS" > "$TOKENS.tmp"; mv "$TOKENS.tmp" "$TOKENS" 2>/dev/null; event info "已取消一部裝置的配對" ;;
+	esac
+}
+
 cmd_log() {
 	[ -f "$EVENTS" ] || return 0
 	while IFS="$TAB" read -r ts lv tx; do
@@ -433,5 +502,10 @@ case "$1" in
 	select) cmd_select "$2" ;;
 	status) cmd_status "$2" ;;
 	log) cmd_log ;;
-	*) sed -n '2,15p' "$0"; exit 1 ;;
+	router-id) router_id ;;
+	announce) cmd_announce ;;
+	pair-code) cmd_pair_code ;;
+	devices) cmd_devices ;;
+	unpair) cmd_unpair "$2" ;;
+	*) sed -n '2,17p' "$0"; exit 1 ;;
 esac
