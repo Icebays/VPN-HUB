@@ -21,6 +21,7 @@ jobs:
       # does not support yet, so check out with plain git.
       - name: Checkout
         shell: bash
+        working-directory: .
         env:
           TOKEN: ${{ github.token }}
         run: |
@@ -63,6 +64,7 @@ jobs:
       # does not support yet, so check out with plain git.
       - name: Checkout
         shell: bash
+        working-directory: .
         env:
           TOKEN: ${{ github.token }}
         run: |
@@ -92,6 +94,7 @@ jobs:
       # does not support yet, so check out with plain git.
       - name: Checkout
         shell: bash
+        working-directory: .
         env:
           TOKEN: ${{ github.token }}
         run: |
@@ -115,6 +118,7 @@ jobs:
       # does not support yet, so check out with plain git.
       - name: Checkout
         shell: bash
+        working-directory: .
         env:
           TOKEN: ${{ github.token }}
         run: |
