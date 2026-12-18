@@ -358,11 +358,11 @@ jobs:
           UPX_BIN=/tmp/upx-5.0.2-amd64_linux/upx packaging/openwrt/build-sing-box.sh "$SING_BOX_VERSION" sbslim
           mkdir -p out && cp sbslim/*.tar.gz out/
       - name: Build packages
-        run: SB_DIR="$PWD/sbslim" UPX_BIN=/tmp/upx-5.0.2-amd64_linux/upx VERSION="${RELEASE_TAG}" APK=/tmp/apk-tools/sbin/apk.static packaging/openwrt/build-packages.sh dist out
-      - name: Script bundles
-        run: |
-          tar -C clients/openwrt -czf out/vpnhub-openwrt-client.tar.gz install.sh vpnhub-client vpnhub-router-api files luci-app-vpnhub-client luci-theme-vhos
-          tar -C server/openwrt -czf out/vpnhub-openwrt-server.tar.gz install.sh files luci-app-vpnhub
+        run: SB_DIR="$PWD/sbslim" UPX_BIN=/tmp/upx-5.0.2-amd64_linux/upx VERSION="${RELEASE_TAG}" APK=/tmp/apk-tools/sbin/apk.static packaging/openwrt/build-packages.sh dist pkgs
+      # One offline download per CPU and package format instead of thirty
+      # separate packages: VPN-HUB-openwrt-<cpu>-<ipk|apk>.tar.gz.
+      - name: Offline bundles
+        run: packaging/openwrt/make-bundles.sh pkgs out
       - uses: actions/upload-artifact@v4
         with:
           name: openwrt
@@ -393,13 +393,13 @@ jobs:
           pattern: "!(*.dockerbuild)"
           merge-multiple: true
       - run: |
-          cp server/install.sh artifacts/install.sh
-          cp server/openwrt/install.sh artifacts/install-openwrt.sh
           (cd artifacts && sha256sum * > SHA256SUMS)
+          # Download links in the release notes point at this release's files.
+          sed "s/@TAG@/${RELEASE_TAG}/g" .github/release-body.md > "$RUNNER_TEMP/release-body.md"
       - uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ env.RELEASE_TAG }}
           files: artifacts/*
-          body_path: .github/release-body.md
+          body_path: ${{ runner.temp }}/release-body.md
           generate_release_notes: true
           make_latest: true

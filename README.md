@@ -19,6 +19,24 @@
                     └──────────────────────────────────────────────────────────────────────────────────────────┘
 ```
 
+## 下載和開始使用
+
+1. **開伺服器**（境外 VPS）：Linux 執行 `bash <(curl -fsSL https://raw.githubusercontent.com/icebays/vpn-hub/main/server/install.sh) --user alice`，或用 [Docker](#2-docker)。完成後會顯示管理面板網址和密碼，在面板「用戶」頁新增用戶。
+2. **裝 App**（點下面直接下載最新版）：
+
+   | 裝置 | 下載 |
+   |---|---|
+   | Android | [VPN-HUB-android-arm64.apk](https://github.com/icebays/vpn-hub/releases/latest/download/VPN-HUB-android-arm64.apk) |
+   | iPhone / iPad | [VPN-HUB-ios-unsigned.ipa](https://github.com/icebays/vpn-hub/releases/latest/download/VPN-HUB-ios-unsigned.ipa)（需自行簽名，見 [iOS 簽名](#ios-簽名)） |
+   | Mac | [VPN-HUB-macos-universal.dmg](https://github.com/icebays/vpn-hub/releases/latest/download/VPN-HUB-macos-universal.dmg) |
+   | Windows | [VPN-HUB-windows-x64.zip](https://github.com/icebays/vpn-hub/releases/latest/download/VPN-HUB-windows-x64.zip) |
+   | Linux 桌面 | [VPN-HUB-linux-x64.tar.gz](https://github.com/icebays/vpn-hub/releases/latest/download/VPN-HUB-linux-x64.tar.gz) |
+   | OpenWrt 路由器 | 一行指令安裝，見 [OpenWrt 路由器客戶端](#openwrt-路由器客戶端全屋翻牆) |
+
+3. **加入伺服器**：App 掃描面板上用戶的二維碼，或貼上 `vpnhub://` 鏈接，按連接。第三方客戶端（Shadowrocket、Clash、v2rayN 等）用面板上的訂閱鏈接。
+
+每個版本的 [Releases 頁面](https://github.com/icebays/vpn-hub/releases/latest) 頂部都有同樣的步驟。只需要下載以 `VPN-HUB-` 開頭的檔案；其餘檔案供安裝腳本和自動更新使用。
+
 ## 功能
 
 | 項目 | 說明 |
@@ -39,6 +57,10 @@
 | 路由器聯動 | App 自動發現區域網絡內的 VPN-HUB 路由器（包括子路由 / 旁路由之下），密碼或二維碼配對一次後可在 App 內查看線路、切換節點、改設定，逐部裝置揀全局 / 分流 / 直連，自訂網域規則；連上這部路由器的網絡時 App 自動暫停本機 VPN，避免重複翻牆（手動開啟則不會暫停） |
 | 訂閱 | 同一鏈接按 User-Agent 自動輸出 sing-box JSON / Clash (mihomo) YAML / V2Ray base64；另有 WireGuard `.conf` 與 OpenVPN `.ovpn` |
 | 分流 | 客戶端可選「國內網站直連」（geosite-cn / geoip-cn） |
+
+## v2.0.2 更新
+
+- **下載更簡單**：Releases 頁面頂部按裝置列出下載連結和使用步驟；OpenWrt 套件合併成每款 CPU 一個離線安裝包（`VPN-HUB-openwrt-<CPU>-<ipk|apk>.tar.gz`，內附安裝腳本），檔案數目由 56 個減到 35 個。
 
 ## v2.0.1 更新
 
@@ -274,8 +296,8 @@ docker compose exec vpnhub vpnhub user add bob
 sh -c "$(wget -qO- https://raw.githubusercontent.com/icebays/vpn-hub/main/server/openwrt/install.sh)" -- --host <WAN IP 或 DDNS> --user alice
 ```
 
-或從 Releases 下載套件（`.ipk` 給 OpenWrt 24.10 或更舊，`.apk` 給 25.12 或更新）：`sing-box-vpnhub_<CPU>`、`vpnhub_<CPU>`、`luci-app-vpnhub`，
-安裝後執行 `vpnhub-setup --host <WAN IP 或 DDNS>`。CPU 對照表見 Release 頁面。管理介面在 LuCI「服務 → VPN-HUB」。
+路由器連不上 GitHub 時，用 Releases 的離線安裝包 `VPN-HUB-openwrt-<CPU>-<ipk|apk>.tar.gz`（CPU 對照表見 Releases 頁面），解壓後執行
+`sh install.sh server --host <WAN IP 或 DDNS> --user alice`。管理介面在 LuCI「服務 → VPN-HUB」。
 
 路由器需有公網 IP（或上層光貓把輪換範圍端口轉發到路由器）。支援 x86_64、aarch64、armv7/v6/v5、mipsel/mips（softfloat）、mips64、riscv64、loongarch64。
 
@@ -342,7 +364,8 @@ CI 產出的 `VPN-HUB-ios-unsigned.ipa` 也可用 Sideloadly 等工具配合你�
 sh -c "$(wget -qO- https://raw.githubusercontent.com/icebays/vpn-hub/main/clients/openwrt/install.sh)" -- 'vpnhub://import?...'
 ```
 
-或從 Releases 下載套件：`sing-box-vpnhub_<CPU>`、`vpnhub-client`、`luci-app-vpnhub-client`、`luci-theme-vhos`（`.ipk` 給 OpenWrt 24.10 或更舊，`.apk` 給 25.12 或更新）。
+路由器連不上 GitHub 時，在電腦下載 Releases 的離線安裝包 `VPN-HUB-openwrt-<CPU>-<ipk|apk>.tar.gz`（`ipk` 給 OpenWrt 24.10 或更舊，`apk` 給 25.12 或更新；CPU 對照表見 Releases 頁面），上載到路由器 `/tmp` 解壓，然後執行
+`sh install.sh client 'vpnhub://import?...'`。安裝包內的 `使用方法.txt` 有完整步驟；kmod-tun 等依賴仍需連到 OpenWrt 軟件源。
 
 **容量**：路由器用的 sing-box 是精簡版，只編譯 VPN-HUB 用到的協議（VLESS-Reality、VMess、Shadowsocks、Hysteria2、WireGuard、OpenVPN、TUN），再用 UPX 壓縮；
 LuCI 的 JS / CSS 打包時已壓縮，主題字型只保留拉丁字母。安裝後大小（實測）：
@@ -410,7 +433,7 @@ flutter build apk --split-per-abi --target-platform android-arm64,android-x64
 
 - `.github/workflows/ci.yml`：每次推送執行伺服器單元測試（所有產生的設定都經 `sing-box check` 驗證）、端到端測試（nftables 與 iptables 兩種後端）、Flutter 靜態分析、shellcheck。
 - `.github/workflows/release.yml`：推送 `v*` tag（例如 `git tag v2.0.0 && git push origin v2.0.0`）後自動編譯並發佈：
-  vpnhub 全架構壓縮包、Docker 映像（ghcr.io）、APK、未簽名 IPA、macOS DMG、Windows / Linux App、OpenWrt `.ipk` / `.apk` 套件（`packaging/openwrt/build-packages.sh`）。
+  vpnhub 全架構壓縮包、Docker 映像（ghcr.io）、APK、未簽名 IPA、macOS DMG、Windows / Linux App、OpenWrt 離線安裝包（每款 CPU 的 `.ipk` / `.apk` 套件，`packaging/openwrt/build-packages.sh` + `make-bundles.sh`）。
   - Android 正式簽名（可選）：在 repo Secrets 設定 `ANDROID_KEYSTORE_BASE64`、`ANDROID_KEYSTORE_PASSWORD`、`ANDROID_KEY_ALIAS`、`ANDROID_KEY_PASSWORD`，否則使用 debug 簽名。
 
 ## 測試狀態
