@@ -61,6 +61,55 @@ class RouterPairLink {
   }
 }
 
+/// How the router treats one LAN device's traffic.
+enum DeviceMode {
+  /// Everything through the VPN.
+  global('全局', '所有流量都經 VPN'),
+
+  /// The router's own rules (e.g. mainland sites direct, the rest by VPN).
+  split('分流', '跟路由器的分流規則'),
+
+  /// Never through the VPN: the normal network.
+  direct('直連', '不經 VPN，走普通網絡');
+
+  const DeviceMode(this.label, this.help);
+  final String label, help;
+
+  static DeviceMode parse(String? s) => DeviceMode.values.firstWhere((m) => m.name == s, orElse: () => DeviceMode.split);
+}
+
+/// A device on the router's LAN (from its DHCP leases and neighbour table).
+class LanDevice {
+  LanDevice({required this.mac, this.ip = '', this.name = '', this.hostname = '', this.mode = DeviceMode.split, this.online = false});
+
+  final String mac, ip, name, hostname;
+  final DeviceMode mode;
+  final bool online;
+
+  /// The name to show: the one given in the app, else the device's own.
+  String get label => name.isNotEmpty ? name : (hostname.isNotEmpty ? hostname : mac.toUpperCase());
+
+  factory LanDevice.fromJson(Map<String, dynamic> j) => LanDevice(
+    mac: j['mac'] as String? ?? '',
+    ip: j['ip'] as String? ?? '',
+    name: j['name'] as String? ?? '',
+    hostname: j['hostname'] as String? ?? '',
+    mode: DeviceMode.parse(j['mode'] as String?),
+    online: j['online'] == true,
+  );
+}
+
+/// Custom rules: domains (and IPs / CIDRs) always or never through the VPN.
+class DomainRules {
+  const DomainRules({this.proxy = const [], this.direct = const []});
+  final List<String> proxy, direct;
+
+  factory DomainRules.fromJson(Map<String, dynamic>? j) =>
+      DomainRules(proxy: [...((j?['proxy'] as List?) ?? const []).cast<String>()], direct: [...((j?['direct'] as List?) ?? const []).cast<String>()]);
+
+  Map<String, dynamic> toJson() => {'proxy': proxy, 'direct': direct};
+}
+
 class RouterException implements Exception {
   const RouterException(this.message, {this.status = 0});
   final String message;
@@ -125,6 +174,8 @@ class RouterClient {
       'invalid or expired code' => '二維碼已過期或已使用，請在路由器重新產生',
       'not paired' => '這部裝置尚未配對，或已被路由器取消配對',
       'too many attempts, try again in 10 minutes' => '嘗試次數過多，請 10 分鐘後再試',
+      'unknown op' => '路由器的 VPN-HUB 版本太舊，請先更新',
+      final String s when s.startsWith('usage: vpnhub-client device') => '裝置地址無效',
       null => '路由器回應 $status',
       _ => e,
     };
@@ -163,6 +214,18 @@ class RouterClient {
   Future<void> select(String node) => _call('POST', 'select', {'node': node});
   Future<void> settings(Map<String, Object> values) => _call('POST', 'settings', values);
   Future<void> unpair() => _call('POST', 'unpair');
+
+  /// LAN devices with their mode, and the custom domain rules.
+  Future<(List<LanDevice>, DomainRules)> lan() async {
+    final data = (await _call('GET', 'lan')) as Map<String, dynamic>;
+    final devices = ((data['devices'] as List?) ?? const []).cast<Map<String, dynamic>>().map(LanDevice.fromJson).toList();
+    return (devices, DomainRules.fromJson(data['rules'] as Map<String, dynamic>?));
+  }
+
+  Future<void> setDevice(String mac, DeviceMode mode, {String? name}) => _call('POST', 'device', {'mac': mac, 'mode': mode.name, 'name': ?name});
+
+  /// Replaces both lists; returns them as the router saved them (normalised).
+  Future<DomainRules> setDomains(DomainRules rules) async => DomainRules.fromJson((await _call('POST', 'domains', rules.toJson())) as Map<String, dynamic>?);
 
   /// Addresses worth asking: known routers, the router DNS name, and the
   /// usual gateway (.1) of each local network.

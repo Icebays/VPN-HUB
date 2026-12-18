@@ -34,7 +34,7 @@
 | 軟件更新 | 面板一鍵從 GitHub 更新：修正版即時自動安裝，功能更新在凌晨維護時段安裝，核對 SHA256 |
 | OpenWrt LuCI | 伺服器和客戶端都有 LuCI 介面（服務 → VPN-HUB），亦提供 `.ipk`（opkg）和 `.apk`（OpenWrt 25.12+）套件 |
 | 暫停 VPN | App 可暫停 15 分鐘 / 30 分鐘 / 2 小時，時間到自動恢復 |
-| 路由器聯動 | App 自動發現區域網絡內的 VPN-HUB 路由器（包括子路由 / 旁路由之下），密碼或二維碼配對一次後可在 App 內查看線路、切換節點、改設定；連上這部路由器的網絡時 App 自動暫停本機 VPN，避免重複翻牆（手動開啟則不會暫停） |
+| 路由器聯動 | App 自動發現區域網絡內的 VPN-HUB 路由器（包括子路由 / 旁路由之下），密碼或二維碼配對一次後可在 App 內查看線路、切換節點、改設定，逐部裝置揀全局 / 分流 / 直連，自訂網域規則；連上這部路由器的網絡時 App 自動暫停本機 VPN，避免重複翻牆（手動開啟則不會暫停） |
 | 訂閱 | 同一鏈接按 User-Agent 自動輸出 sing-box JSON / Clash (mihomo) YAML / V2Ray base64；另有 WireGuard `.conf` 與 OpenVPN `.ovpn` |
 | 分流 | 客戶端可選「國內網站直連」（geosite-cn / geoip-cn） |
 
@@ -56,6 +56,11 @@
 <td align="center"><img src="docs/screenshots/app/phone-home-router.png" width="230"><br>連上 VPN-HUB 路由器的 Wi-Fi，自動暫停</td>
 <td align="center"><img src="docs/screenshots/app/phone-router.png" width="230"><br>在 App 內控制路由器</td>
 <td align="center"><img src="docs/screenshots/app/phone-home-paused.png" width="230"><br>暫停 30 分鐘</td>
+</tr>
+<tr>
+<td align="center"><img src="docs/screenshots/app/phone-router-devices.png" width="230"><br>路由器下的裝置</td>
+<td align="center"><img src="docs/screenshots/app/phone-router-device.png" width="230"><br>逐部裝置揀全局 / 分流 / 直連</td>
+<td align="center"><img src="docs/screenshots/app/phone-router-rules.png" width="230"><br>自訂網域規則</td>
 </tr>
 <tr>
 <td align="center"><img src="docs/screenshots/app/phone-profiles.png" width="230"><br>訂閱</td>
@@ -259,7 +264,10 @@ sh -c "$(wget -qO- https://raw.githubusercontent.com/icebays/vpn-hub/main/client
 
 - **LuCI**：「服務 → VPN-HUB 客戶端」查看線路和最近動態、切換節點、匯入訂閱；「設定」頁可改選擇方式、偏好（平衡 / 速度 / 穩定）、國內直連、自動回報。
 - **App 配對**：LuCI 按「顯示配對二維碼」，用手機 App 掃描；或在 App 輸入路由器管理密碼。只需配對一次。
-- 指令：`vpnhub-client status | update | check | import '<鏈接>' | pair-code | devices | unpair all`。`--no-bypass` 讓國內流量也走代理。
+- **逐部裝置設定**：在 App 的路由器頁面點選區域網絡內任何一部裝置，揀「全局」（全部經 VPN）、「分流」（跟路由器規則，例如國內直連）或「直連」（不用 VPN，走普通網絡）。按 MAC 地址識別，裝置換 IP 都有效。
+- **網域規則**：自訂哪些網域（或 IP / IP 段）一定經 VPN、哪些一定不經 VPN，包括所有子網域；對所有分流和全局裝置生效。
+- 指令：`vpnhub-client status | update | check | import '<鏈接>' | pair-code | devices | unpair all`；
+  `vpnhub-client lan`（列出裝置）、`device <MAC> <global|split|direct> [名稱]`、`domain add|del proxy|direct <網域>`。`--no-bypass` 讓國內流量也走代理。
 
 ### 第三方客戶端（訂閱鏈接）
 
@@ -314,6 +322,7 @@ flutter build apk --split-per-abi --target-platform android-arm64,android-x64
 | 管理面板 | 瀏覽器自動化測試（登入、新增用戶、QR 碼、修改設定、手動輪換）；經反向代理 / 子路徑登入；從假 GitHub 發佈一鍵更新（同一 PID 重新執行） |
 | OpenWrt 套件與 LuCI | `.ipk` 在 OpenWrt 24.10、`.apk` 在 OpenWrt 25.12 容器實際安裝、初始化、連接、移除；LuCI 兩個 App 以瀏覽器測試；路由器偵測到被封端口並回報，伺服器即時換端口 |
 | App ↔ 路由器 | 整合測試：密碼配對、一次性二維碼配對、讀取狀態、修改設定、自動暫停、取消配對 |
+| 逐部裝置規則 | OpenWrt 容器 + 區域網絡內另一部裝置實測：封鎖直連路徑後，全局 / 分流經 VPN 成功、直連和「一定不經 VPN」規則走普通網絡 |
 | Docker 映像 | 實際建置並啟動，自動初始化、規則生效、面板可訪問 |
 | App 核心邏輯（Linux 桌面版） | 整合測試 `integration_test/connect_test.dart`：匯入 → 連接 → 6 個協議逐一切換並實際傳輸 → 斷開 |
 | Android | 編譯通過（debug / release APK），原生 VPN 部分未在真機測試 |

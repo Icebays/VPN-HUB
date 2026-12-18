@@ -99,7 +99,8 @@ class WreckingSceneState extends State<WreckingScene> with SingleTickerProviderS
   }
 
   void _tick(Duration now) {
-    final dt = ((now - _last).inMicroseconds / 1e6).clamp(0.0, 1 / 20);
+    // A long stall (app in the background) doesn't skip the animation.
+    final dt = ((now - _last).inMicroseconds / 1e6).clamp(0.0, .1);
     _last = now;
     _show.advance(dt);
     _show.changed();

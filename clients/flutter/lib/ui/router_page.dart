@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import '../controller.dart';
 import '../models.dart';
 import '../router_client.dart';
+import 'router_rules.dart';
 import 'scan_page.dart';
 import 'theme.dart';
 
@@ -116,6 +117,14 @@ class _RouterPageState extends State<RouterPage> {
   late final RouterClient _api = RouterClient(widget.router);
   Map<String, dynamic>? _s;
   String? _error;
+
+  /// LAN devices and custom domain rules; null until loaded (or when the
+  /// router's VPN-HUB is too old to have them).
+  List<LanDevice>? _devices;
+  DomainRules _rules = const DomainRules();
+
+  /// This phone's own LAN addresses, to mark it in the device list.
+  Set<String> _myIps = const {};
   bool _working = false;
   Timer? _poll;
 
@@ -123,6 +132,10 @@ class _RouterPageState extends State<RouterPage> {
   void initState() {
     super.initState();
     _load();
+    NetworkInterface.list(type: InternetAddressType.IPv4).then((l) {
+      final ips = {for (final i in l) ...i.addresses.map((a) => a.address)};
+      if (mounted) setState(() => _myIps = ips);
+    }, onError: (_) {});
     _poll = Timer.periodic(const Duration(seconds: 5), (_) => _load());
   }
 
@@ -134,11 +147,15 @@ class _RouterPageState extends State<RouterPage> {
 
   Future<void> _load() async {
     try {
-      final s = await _api.status();
+      final (s, lan) = await (_api.status(), _api.lan().then<(List<LanDevice>, DomainRules)?>((v) => v, onError: (_) => null)).wait;
       if (mounted) {
         setState(() {
           _s = s;
           _error = null;
+          if (lan != null) {
+            _devices = lan.$1;
+            _rules = lan.$2;
+          }
         });
       }
     } catch (e) {
@@ -161,6 +178,33 @@ class _RouterPageState extends State<RouterPage> {
   }
 
   Future<void> _set(String key, Object value, String done) => _do(() => _api.settings({key: value}), done);
+
+  Future<void> _editDevice(LanDevice d) async {
+    final r = await showDeviceSheet(context, d, bypassCn: _s?['bypass_cn'] != false, mine: _myIps.contains(d.ip));
+    if (r == null) return;
+    final (mode, name) = r;
+    final renamed = name != (d.name.isNotEmpty ? d.name : d.hostname);
+    if (mode == d.mode && !renamed) return;
+    final who = name.isNotEmpty ? name : d.label;
+    await _do(() => _api.setDevice(d.mac, mode, name: renamed ? name : null), mode == d.mode ? '已改名為「$who」' : '「$who」改為${mode.label}，路由器正在套用');
+  }
+
+  Future<void> _saveRules(DomainRules r, String done) => _do(() async {
+    final saved = await _api.setDomains(r);
+    if (mounted) setState(() => _rules = saved);
+  }, done);
+
+  Future<void> _addDomain() async {
+    final r = await showAddDomainDialog(context);
+    if (r == null) return;
+    final (d, vpn) = r;
+    final proxy = [..._rules.proxy.where((x) => x != d), if (vpn) d];
+    final direct = [..._rules.direct.where((x) => x != d), if (!vpn) d];
+    await _saveRules(DomainRules(proxy: proxy, direct: direct), '$d ${vpn ? '一定經 VPN' : '一定不經 VPN'}');
+  }
+
+  Future<void> _removeDomain(String d) =>
+      _saveRules(DomainRules(proxy: _rules.proxy.where((x) => x != d).toList(), direct: _rules.direct.where((x) => x != d).toList()), '已刪除 $d');
 
   Future<void> _forget() async {
     final ok = await showDialog<bool>(
@@ -308,6 +352,7 @@ class _RouterPageState extends State<RouterPage> {
           ],
         ),
       ),
+      if (_devices case final devices?) ..._lan(context, devices, t),
       const SectionTitle('路由器設定'),
       Card(
         child: Padding(
@@ -378,6 +423,80 @@ class _RouterPageState extends State<RouterPage> {
             ),
           ],
         ),
+      ),
+    ];
+  }
+
+  List<Widget> _lan(BuildContext context, List<LanDevice> devices, TextTheme t) {
+    final sorted = [...devices]
+      ..sort((a, b) {
+        final on = (b.online ? 1 : 0) - (a.online ? 1 : 0);
+        return on != 0 ? on : a.label.toLowerCase().compareTo(b.label.toLowerCase());
+      });
+    final online = devices.where((d) => d.online).length;
+    Widget chips(List<String> list) => list.isEmpty
+        ? Text('未有規則', style: t.bodyMedium?.copyWith(color: Hue.muted))
+        : Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [for (final d in list) InputChip(label: Text(d), onDeleted: _working ? null : () => _removeDomain(d), deleteButtonTooltipMessage: '刪除')],
+          );
+    return [
+      SectionTitle(
+        '裝置',
+        trailing: Text('$online 部在線', style: t.bodyMedium?.copyWith(color: Hue.muted)),
+      ),
+      Card(
+        clipBehavior: Clip.antiAlias,
+        child: Column(
+          children: [
+            if (sorted.isEmpty) const ListTile(title: Text('未見到任何裝置')),
+            for (final (i, d) in sorted.indexed) ...[
+              if (i > 0) const Divider(indent: 16, endIndent: 16),
+              ListTile(
+                onTap: _working ? null : () => _editDevice(d),
+                leading: Icon(d.online ? Icons.devices : Icons.devices_other, color: d.online ? Hue.text : Hue.muted),
+                title: Row(
+                  children: [
+                    Flexible(child: Text(d.label, overflow: TextOverflow.ellipsis)),
+                    if (_myIps.contains(d.ip)) ...[const SizedBox(width: 8), Tag('這部裝置', color: Hue.accent)],
+                  ],
+                ),
+                subtitle: Text(d.online ? d.ip : '離線'),
+                trailing: Tag(d.mode.label, color: modeColor(d.mode)),
+              ),
+            ],
+          ],
+        ),
+      ),
+      Padding(
+        padding: const EdgeInsets.fromLTRB(4, 8, 4, 0),
+        child: Text('點選裝置可設定：全局（全部經 VPN）、分流（跟路由器規則）或直連（不用 VPN）。', style: t.bodySmall?.copyWith(color: Hue.muted, height: 1.5)),
+      ),
+      SectionTitle(
+        '網域規則',
+        trailing: TextButton.icon(onPressed: _working ? null : _addDomain, icon: const Icon(Icons.add, size: 18), label: const Text('新增')),
+      ),
+      Card(
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text('一定經 VPN', style: t.titleSmall),
+              const SizedBox(height: 10),
+              chips(_rules.proxy),
+              const Padding(padding: EdgeInsets.symmetric(vertical: 14), child: Divider(height: 1)),
+              Text('一定不經 VPN', style: t.titleSmall),
+              const SizedBox(height: 10),
+              chips(_rules.direct),
+            ],
+          ),
+        ),
+      ),
+      Padding(
+        padding: const EdgeInsets.fromLTRB(4, 8, 4, 0),
+        child: Text('規則對所有分流和全局裝置生效；設為直連的裝置一律不經 VPN。', style: t.bodySmall?.copyWith(color: Hue.muted, height: 1.5)),
       ),
     ];
   }

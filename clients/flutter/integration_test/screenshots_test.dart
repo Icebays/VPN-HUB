@@ -132,8 +132,15 @@ void main() {
         await Future<void>.delayed(const Duration(milliseconds: 100));
       }
     });
+    // The scene steps at most 0.1 s a frame, so pump frame by frame.
+    Future<void> frames(int ms) async {
+      for (var t = 0; t < ms; t += 50) {
+        await tester.pump(const Duration(milliseconds: 50));
+      }
+    }
+
     for (var i = 0; i < 6; i++) {
-      await tester.pump(const Duration(milliseconds: 90));
+      await frames(250);
       final f = await (_boundary.currentContext!.findRenderObject()! as RenderRepaintBoundary).toImage(pixelRatio: 2);
       await File('$out/check-smash-$i.png').writeAsBytes((await f.toByteData(format: ui.ImageByteFormat.png))!.buffer.asUint8List());
     }
@@ -144,6 +151,8 @@ void main() {
       await c.evaluate();
     });
     expect(c.status, CoreStatus.connected, reason: c.core.lastError ?? '');
+    // Let the strike finish before the connected screenshots.
+    await frames(2000);
     for (final (size, prefix, mode) in [(phone, 'phone', Brightness.dark), (phone, 'phone', Brightness.light), (desk, 'desktop', Brightness.dark)]) {
       _mode = mode;
       for (final (tab, name) in [(0, 'home'), (1, 'profiles'), (2, 'settings')]) {
@@ -207,6 +216,23 @@ void main() {
         await tester.pump();
       }
       await shot(tester, 'phone-router');
+
+      // Per-device modes and domain rules, further down the router page.
+      // The lab router has a LAN device named 客廳電視.
+      final list = find.byType(Scrollable).first;
+      await tester.scrollUntilVisible(find.text('客廳電視'), 300, scrollable: list);
+      await tester.drag(list, const Offset(0, 220));
+      await tester.pump(const Duration(milliseconds: 400));
+      await shot(tester, 'phone-router-devices');
+      await tester.tap(find.text('客廳電視').hitTestable().first);
+      await tester.pump(const Duration(seconds: 1));
+      await shot(tester, 'phone-router-device');
+      tester.state<NavigatorState>(find.byType(Navigator).last).pop();
+      await tester.pump(const Duration(seconds: 1));
+      await tester.scrollUntilVisible(find.text('一定不經 VPN'), 300, scrollable: list);
+      await tester.drag(list, const Offset(0, 120));
+      await tester.pump(const Duration(milliseconds: 400));
+      await shot(tester, 'phone-router-rules');
 
       // Turned on by hand on the router's network, then paused for 30 min.
       await tester.runAsync(() async {
