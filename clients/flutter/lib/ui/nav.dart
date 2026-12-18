@@ -1,20 +1,10 @@
-import 'dart:async';
-import 'dart:io';
-
-import 'package:flutter/services.dart';
+import 'package:cupertino_native_better/cupertino_native_better.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'theme.dart';
 
 /// A tab: Material icons for Flutter, SF Symbols for the iOS tab bar.
 typedef Dest = ({IconData icon, IconData selectedIcon, String label, String symbol, String selectedSymbol});
-
-/// iOS 26 or later draws UIKit's tab bar in Liquid Glass.
-bool get nativeGlassTabBar {
-  if (!Platform.isIOS) return false;
-  final m = RegExp(r'(\d+)\.').firstMatch(Platform.operatingSystemVersion);
-  return m != null && int.parse(m.group(1)!) >= 26;
-}
 
 /// Floating frosted pill with the tabs (Android, older iOS, narrow
 /// desktop windows).
@@ -134,79 +124,35 @@ class _Tab extends StatelessWidget {
   }
 }
 
-/// UIKit's own tab bar (UITabBarController), so iOS 26 draws it in
-/// Liquid Glass. Falls back to [fallback] when the native view does not
-/// come up.
-class NativeTabBar extends StatefulWidget {
-  const NativeTabBar({super.key, required this.dests, required this.index, required this.onSelect, required this.fallback});
-  final List<Dest> dests;
-  final int index;
-  final ValueChanged<int> onSelect;
-  final Widget fallback;
+/// Hides the iOS 26 native tab bar while a full page (the router, the QR
+/// scanner) is pushed over the tabs, as UIKit's hidesBottomBarWhenPushed
+/// does, and shows it again when the page is popped.
+class NativeBarHider extends NavigatorObserver {
+  int _pages = 0;
 
-  @override
-  State<NativeTabBar> createState() => _NativeTabBarState();
-}
-
-class _NativeTabBarState extends State<NativeTabBar> {
-  MethodChannel? _channel;
-  double? _height;
-  bool _failed = false;
-  Timer? _watchdog;
-
-  @override
-  void initState() {
-    super.initState();
-    _watchdog = Timer(const Duration(seconds: 3), () {
-      if (_height == null && mounted) setState(() => _failed = true);
-    });
+  void _sync() {
+    if (CNTabBarNative.isEnabled) CNTabBarNative.setHidden(_pages > 0).ignore();
   }
 
   @override
-  void didUpdateWidget(NativeTabBar old) {
-    super.didUpdateWidget(old);
-    if (old.index != widget.index) _channel?.invokeMethod('select', widget.index).ignore();
+  void didPush(Route<dynamic> route, Route<dynamic>? previousRoute) {
+    if (route is PageRoute && previousRoute != null) {
+      _pages++;
+      _sync();
+    }
   }
 
   @override
-  void dispose() {
-    _watchdog?.cancel();
-    super.dispose();
-  }
-
-  void _created(int id) {
-    _channel = MethodChannel('vpnhub/tabbar/$id')
-      ..setMethodCallHandler((call) async {
-        switch (call.method) {
-          case 'height':
-            final h = (call.arguments as num).toDouble();
-            if (mounted && h > 0 && h != _height) setState(() => _height = h);
-          case 'select':
-            widget.onSelect(call.arguments as int);
-        }
-      });
-  }
+  void didPop(Route<dynamic> route, Route<dynamic>? previousRoute) => _gone(route);
 
   @override
-  Widget build(BuildContext context) {
-    if (_failed) return widget.fallback;
-    // Until UIKit reports the bar's height, reserve the usual size.
-    final h = _height ?? 62 + MediaQuery.paddingOf(context).bottom;
-    return SizedBox(
-      height: h,
-      child: UiKitView(
-        viewType: 'vpnhub/tabbar',
-        layoutDirection: TextDirection.ltr,
-        creationParams: {
-          'index': widget.index,
-          'items': [
-            for (final d in widget.dests) {'title': d.label, 'symbol': d.symbol, 'selectedSymbol': d.selectedSymbol},
-          ],
-        },
-        creationParamsCodec: const StandardMessageCodec(),
-        onPlatformViewCreated: _created,
-      ),
-    );
+  void didRemove(Route<dynamic> route, Route<dynamic>? previousRoute) => _gone(route);
+
+  void _gone(Route<dynamic> route) {
+    if (route is PageRoute && _pages > 0) {
+      _pages--;
+      _sync();
+    }
   }
 }
 

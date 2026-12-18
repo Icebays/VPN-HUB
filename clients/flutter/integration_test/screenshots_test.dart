@@ -39,6 +39,9 @@ final _boundary = GlobalKey();
 /// Light or dark mode for the next frames.
 var _mode = Brightness.dark;
 
+/// Sets [_mode] from other screenshot scripts that reuse [chrome].
+set screenshotMode(Brightness b) => _mode = b;
+
 /// Lays the app out at [size] and scales it into the test window, so taps
 /// still land; the screenshot is taken at the layout size.
 Widget frame(AppController c, Size size, {int tab = 0, Widget? page, Os? os}) {

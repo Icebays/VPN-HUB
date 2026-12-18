@@ -35,8 +35,6 @@ class Palette {
   /// Protected / fast, attention, unprotected / blocked.
   final Color ok, amber, coral;
 
-  /// The brick wall and the wrecking ball on the home screen.
-
   bool get dark => brightness == Brightness.dark;
 
   static const light = Palette(

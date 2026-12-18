@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
 
@@ -9,6 +10,7 @@ import '../router_client.dart';
 import 'router_rules.dart';
 import 'scan_page.dart';
 import 'plat.dart';
+import 'glass.dart';
 import 'theme.dart';
 
 /// Pairs this device with a router once: by the router's admin password
@@ -299,7 +301,7 @@ class _RouterPageState extends State<RouterPage> {
                       style: t.titleMedium,
                     ),
                   ),
-                  Switch(value: enabled, onChanged: _working ? null : (v) => _set('enabled', v, v ? '已啟用' : '已停用')),
+                  GlassSwitch(value: enabled, onChanged: _working ? null : (v) => _set('enabled', v, v ? '已啟用' : '已停用')),
                 ],
               ),
               const SizedBox(height: 10),
@@ -363,38 +365,26 @@ class _RouterPageState extends State<RouterPage> {
             children: [
               Text('線路選擇', style: t.bodyLarge),
               const SizedBox(height: 8),
-              SizedBox(
-                width: double.infinity,
-                child: SegmentedButton<String>(
-                  showSelectedIcon: false,
-                  segments: const [
-                    ButtonSegment(value: 'smart', label: Text('智能')),
-                    ButtonSegment(value: 'auto', label: Text('最低延遲')),
-                    ButtonSegment(value: 'manual', label: Text('手動')),
-                  ],
-                  selected: {selection},
-                  onSelectionChanged: _working
-                      ? null
-                      : (v) => v.first == 'manual'
-                            ? ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('在上面的線路列表點選節點即可手動選擇')))
-                            : _do(() => _api.select(v.first), v.first == 'smart' ? '已改為智能選擇' : '已改為最低延遲'),
-                ),
+              GlassSegments(
+                labels: const ['智能', '最低延遲', '手動'],
+                index: math.max(0, const ['smart', 'auto', 'manual'].indexOf(selection)),
+                onChanged: (i) {
+                  if (_working) return;
+                  final v = const ['smart', 'auto', 'manual'][i];
+                  v == 'manual'
+                      ? ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('在上面的線路列表點選節點即可手動選擇')))
+                      : _do(() => _api.select(v), v == 'smart' ? '已改為智能選擇' : '已改為最低延遲');
+                },
               ),
               const SizedBox(height: 14),
               Text('智能選擇偏好', style: t.bodyLarge),
               const SizedBox(height: 8),
-              SizedBox(
-                width: double.infinity,
-                child: SegmentedButton<String>(
-                  showSelectedIcon: false,
-                  segments: const [
-                    ButtonSegment(value: 'balanced', label: Text('平衡')),
-                    ButtonSegment(value: 'speed', label: Text('速度優先')),
-                    ButtonSegment(value: 'stealth', label: Text('隱蔽優先')),
-                  ],
-                  selected: {s['preference'] as String? ?? 'balanced'},
-                  onSelectionChanged: _working ? null : (v) => _set('preference', v.first, '已更新偏好'),
-                ),
+              GlassSegments(
+                labels: const ['平衡', '速度優先', '隱蔽優先'],
+                index: math.max(0, const ['balanced', 'speed', 'stealth'].indexOf(s['preference'] as String? ?? 'balanced')),
+                onChanged: (i) {
+                  if (!_working) _set('preference', const ['balanced', 'speed', 'stealth'][i], '已更新偏好');
+                },
               ),
             ],
           ),
@@ -404,13 +394,13 @@ class _RouterPageState extends State<RouterPage> {
       Card(
         child: Column(
           children: [
-            SwitchListTile(
+            GlassSwitchTile(
               value: s['bypass_cn'] != false,
               onChanged: _working ? null : (v) => _set('bypass_cn', v, '已更新，路由器正在重新連接'),
               title: const Text('國內網站直連'),
               subtitle: const Text('中國大陸網站和 IP 不經過代理'),
             ),
-            SwitchListTile(
+            GlassSwitchTile(
               value: s['auto_report'] != false,
               onChanged: _working ? null : (v) => _set('auto_report', v, '已更新'),
               title: const Text('自動回報封鎖'),

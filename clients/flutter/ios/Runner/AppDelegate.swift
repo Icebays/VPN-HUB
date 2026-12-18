@@ -15,8 +15,5 @@ import UIKit
     if let registrar = engineBridge.pluginRegistry.registrar(forPlugin: "VpnCorePlugin") {
       VpnCorePlugin.register(with: registrar)
     }
-    if let registrar = engineBridge.pluginRegistry.registrar(forPlugin: "GlassTabBar") {
-      registrar.register(GlassTabBarFactory(messenger: registrar.messenger()), withId: "vpnhub/tabbar")
-    }
   }
 }
