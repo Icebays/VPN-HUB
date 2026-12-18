@@ -1,3 +1,8 @@
+## v2.0.1
+
+- **Docker 版可在面板直接更新**：「設定 → 軟件更新」或 `docker compose exec vpnhub vpnhub update now`，不用重新拉映像。新版本存放在 `data/bin/vpnhub`，重啟或重建容器後仍然有效；之後拉到更新的映像會自動改用映像版本。刪除 `data/bin` 再重啟即回到映像版本。
+- 由 v2.0.0 Docker 版升級：最後一次執行 `docker compose pull && docker compose up -d`，之後就可以在面板更新。Linux 和 OpenWrt 伺服器在面板按「更新」即可。
+
 ## v2.0.0 重點
 
 - App、管理面板、App 圖示全新海軍藍介面，跟隨系統深色 / 淺色；連接時波波撞冧磚牆的動畫，iPhone / Android 有震動回饋

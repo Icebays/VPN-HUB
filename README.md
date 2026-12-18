@@ -31,7 +31,7 @@
 | 隱藏內部端口 | sing-box 的真實端口只接受經 NAT 轉入的連接，直接掃描內部端口無回應 |
 | 多用戶 | 每個用戶獨立 UUID / 密碼 / WireGuard 金鑰 / 訂閱 token，可設定到期日、停用、重置 |
 | 管理面板 | 繁體中文網頁面板：總覽（輪換時鐘、健康狀況）、用戶管理（QR 碼、鏈接；每位用戶的在線狀態、使用中的協議、用量和現時上下載速度，每 3 秒更新）、封鎖紀錄、設定、手動輪換；跟隨系統深淺色；可放在 Cloudflare / nginx 等 CDN 或反向代理後面 |
-| 軟件更新 | 面板一鍵從 GitHub 更新：修正版即時自動安裝，功能更新在凌晨維護時段安裝，核對 SHA256 |
+| 軟件更新 | 面板一鍵從 GitHub 更新（Linux、Docker、OpenWrt 均可）：修正版即時自動安裝，功能更新在凌晨維護時段安裝，核對 SHA256 |
 | OpenWrt LuCI | 伺服器和客戶端都有 LuCI 介面（服務 → VPN-HUB），亦提供 `.ipk`（opkg）和 `.apk`（OpenWrt 25.12+）套件 |
 | LuCI 主題 vhOS | 和管理面板同一套配色（海軍藍，跟隨系統深色 / 淺色），左側可摺疊選單、同款開場光束登入頁，手機可用；狀態總覽有雷達式「區域網絡裝置」掃描（在線數目、裝置類型、Wi-Fi / 有線）；OpenWrt 所有原有功能照用 |
 | 細容量路由器 | OpenWrt 用精簡版 sing-box（只含用到的協議，UPX 壓縮），約 10 MB，官方版約 90 MB；整套客戶端約 10–12 MB |
@@ -39,6 +39,10 @@
 | 路由器聯動 | App 自動發現區域網絡內的 VPN-HUB 路由器（包括子路由 / 旁路由之下），密碼或二維碼配對一次後可在 App 內查看線路、切換節點、改設定，逐部裝置揀全局 / 分流 / 直連，自訂網域規則；連上這部路由器的網絡時 App 自動暫停本機 VPN，避免重複翻牆（手動開啟則不會暫停） |
 | 訂閱 | 同一鏈接按 User-Agent 自動輸出 sing-box JSON / Clash (mihomo) YAML / V2Ray base64；另有 WireGuard `.conf` 與 OpenVPN `.ovpn` |
 | 分流 | 客戶端可選「國內網站直連」（geosite-cn / geoip-cn） |
+
+## v2.0.1 更新
+
+- **Docker 版可在面板直接更新**，不用重新拉映像，詳見下方「Docker」一節。由 v2.0.0 Docker 版升級需要最後一次 `docker compose pull && docker compose up -d`。
 
 ## v2.0.0 更新
 
@@ -262,6 +266,8 @@ docker compose exec vpnhub vpnhub user add bob
 
 容器使用 `network_mode: host` + `NET_ADMIN`（需要在宿主機設定端口轉發規則）。映像：`ghcr.io/icebays/vpn-hub`（amd64 / arm64 / armv7）。
 
+**更新**：Docker 版同樣可以在面板「設定 → 軟件更新」或 `docker compose exec vpnhub vpnhub update now` 直接更新，不用重建容器。新版本存放在資料目錄的 `data/bin/vpnhub`，所以重啟或重建容器後仍然有效；之後若 `docker compose pull` 拉到更新的映像，會自動改用映像內的版本。想回到映像內的版本，刪除 `data/bin` 再 `docker compose restart` 即可。（sing-box 跟隨映像，更新 sing-box 仍需 `docker compose pull && docker compose up -d`。）
+
 ### 3. OpenWrt 路由器當伺服器（22.03+，fw4）
 
 ```sh
@@ -288,7 +294,7 @@ vpnhub passwd <新密碼>             # 重設管理員密碼
 vpnhub update                     # 檢查 GitHub 新版本（update now 立即安裝，update tonight 在維護時段安裝）
 ```
 
-- **軟件更新**：面板「設定 → 軟件更新」可檢查及安裝 GitHub 上的新版本。修正版（1.2.3 → 1.2.4）預設發佈後自動安裝；功能更新（1.2 → 1.3）預設在凌晨 03:00–05:00 安裝。每次更新都會核對 SHA256SUMS，舊版本保留為 `vpnhub.old`。Docker 版請用 `docker compose pull && docker compose up -d`。
+- **軟件更新**：面板「設定 → 軟件更新」可檢查及安裝 GitHub 上的新版本。修正版（1.2.3 → 1.2.4）預設發佈後自動安裝；功能更新（1.2 → 1.3）預設在凌晨 03:00–05:00 安裝。每次更新都會核對 SHA256SUMS，舊版本保留為 `vpnhub.old`。Docker 版同樣可在面板更新（見上方 Docker 一節）。
 
 `vpnhub user show alice` 會列出：App 匯入鏈接（`vpnhub://import?...`）、訂閱鏈接、各協議分享鏈接。
 
@@ -416,7 +422,7 @@ flutter build apk --split-per-abi --target-platform android-arm64,android-x64
 | OpenWrt 套件與 LuCI | `.ipk` 在 OpenWrt 24.10、`.apk` 在 OpenWrt 25.12 容器實際安裝、初始化、連接、移除；LuCI 兩個 App 及 vhOS 主題（深色 / 淺色、電腦 / 手機）以瀏覽器測試；路由器偵測到被封端口並回報，伺服器即時換端口 |
 | App ↔ 路由器 | 整合測試：密碼配對、一次性二維碼配對、讀取狀態、修改設定、自動暫停、取消配對 |
 | 逐部裝置規則 | OpenWrt 容器 + 區域網絡內另一部裝置實測：封鎖直連路徑後，全局 / 分流經 VPN 成功、直連和「一定不經 VPN」規則走普通網絡 |
-| Docker 映像 | 實際建置並啟動，自動初始化、規則生效、面板可訪問 |
+| Docker 映像 | 實際建置並啟動，自動初始化、規則生效、面板可訪問；容器內從假 GitHub 發佈一鍵更新（PID 1 原地重新執行），重啟、重建容器後保持新版本，拉取更新映像後改用映像版本 |
 | App 核心邏輯（Linux 桌面版） | 整合測試 `integration_test/connect_test.dart`：匯入 → 連接 → 6 個協議逐一切換並實際傳輸 → 斷開 |
 | Android | 編譯通過（debug / release APK），原生 VPN 部分未在真機測試 |
 | iOS / macOS / Windows | 程式碼已完成，但未在對應平台編譯 / 實機測試（需 Mac / Windows 環境，由 CI 編譯） |
