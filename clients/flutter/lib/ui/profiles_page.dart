@@ -1,4 +1,3 @@
-import 'dart:io';
 
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
@@ -6,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import '../controller.dart';
 import '../models.dart';
 import 'scan_page.dart';
+import 'plat.dart';
 import 'theme.dart';
 
 class ProfilesPage extends StatelessWidget {
@@ -53,11 +53,11 @@ class ProfilesPage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final canScan = Platform.isAndroid || Platform.isIOS || Platform.isMacOS;
+    final canScan = Plat.mobile || Plat.isMacOS;
     return ListenableBuilder(
       listenable: controller,
       builder: (context, _) => ListView(
-        padding: const EdgeInsets.fromLTRB(18, 18, 18, 32),
+        padding: EdgeInsets.fromLTRB(18, 10, 18, MediaQuery.paddingOf(context).bottom + 28),
         children: [
           const PageTitle('訂閱', lede: '從管理員取得二維碼或 vpnhub:// 鏈接。端口輪換後，訂閱會在連接期間自動更新。'),
           Wrap(
@@ -65,12 +65,7 @@ class ProfilesPage extends StatelessWidget {
             runSpacing: 8,
             children: [
               FilledButton.icon(onPressed: () => _paste(context), icon: const Icon(Icons.content_paste), label: const Text('貼上鏈接')),
-              if (canScan)
-                FilledButton.tonalIcon(
-                  onPressed: () => _scan(context),
-                  icon: const Icon(Icons.qr_code_scanner),
-                  label: const Text('掃描二維碼'),
-                ),
+              if (canScan) OutlinedButton.icon(onPressed: () => _scan(context), icon: const Icon(Icons.qr_code_scanner), label: const Text('掃描二維碼')),
             ],
           ),
           const SizedBox(height: 20),
@@ -97,16 +92,19 @@ class _ProfileTile extends StatelessWidget {
     final updated = profile.updatedAt == null ? '從未' : '${profile.updatedAt!.toLocal()}'.substring(0, 16);
     return Card(
       margin: const EdgeInsets.only(bottom: 10),
-      color: selected ? Hue.deck2 : null,
+      color: selected ? Hue.raised : null,
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(16),
-        side: BorderSide(color: selected ? Hue.beacon.withValues(alpha: .6) : Colors.transparent),
+        borderRadius: BorderRadius.circular(20),
+        side: BorderSide(color: selected ? Hue.accent.withValues(alpha: .6) : Colors.transparent),
       ),
       child: ListTile(
         contentPadding: const EdgeInsets.fromLTRB(16, 6, 8, 6),
-        leading: Icon(selected ? Icons.radio_button_checked : Icons.radio_button_off, color: selected ? Hue.beacon : Hue.muted),
+        leading: Icon(selected ? Icons.radio_button_checked : Icons.radio_button_off, color: selected ? Hue.accent : Hue.muted),
         title: Text(profile.name),
-        subtitle: Text('$host　${profile.nodes.length} 條線路　更新於 $updated${profile.certSha256 != null ? '\n伺服器證書已鎖定' : ''}', style: Theme.of(context).textTheme.bodySmall?.copyWith(height: 1.5)),
+        subtitle: Text(
+          '$host　${profile.nodes.length} 條線路　更新於 $updated${profile.certSha256 != null ? '\n伺服器證書已鎖定' : ''}',
+          style: Theme.of(context).textTheme.bodySmall?.copyWith(height: 1.5),
+        ),
         onTap: () => controller.selectProfile(profile),
         trailing: PopupMenuButton<String>(
           onSelected: (v) async {

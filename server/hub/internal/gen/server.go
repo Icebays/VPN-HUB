@@ -24,6 +24,37 @@ const (
 	TagOVPN  = "ovpn-in"
 )
 
+// StatsListen is where sing-box serves its Clash-compatible API, used by
+// the hub to see who is connected and how much they transfer. Loopback
+// only, with a secret derived from the hub's session secret.
+const StatsListen = "127.0.0.1:19095"
+
+// StatsSecret is the bearer token of the stats API.
+func StatsSecret(st *core.State) string { return core.HMACHex(st.SessionSecret, "stats-api") }
+
+// UserOutbound is the outbound a user's traffic leaves through: a plain
+// "direct" outbound per user, so each connection names its user.
+func UserOutbound(u *core.User) string { return "user-" + u.ID }
+
+// InboundLabel names the protocol of an inbound tag.
+func InboundLabel(tag string) string {
+	switch tag {
+	case TagVLESS:
+		return "VLESS-Reality"
+	case TagVMess:
+		return "VMess-WS"
+	case TagSS:
+		return "Shadowsocks"
+	case TagHy2:
+		return "Hysteria2"
+	case TagWG:
+		return "WireGuard"
+	case TagOVPN:
+		return "OpenVPN"
+	}
+	return tag
+}
+
 // pemLines splits a PEM block into lines (sing-box accepts line arrays).
 func pemLines(p string) []string {
 	var out []string
@@ -160,25 +191,39 @@ func ServerConfig(s *core.Settings, st *core.State, now time.Time) ([]byte, erro
 		})
 	}
 
+	// One outbound per user, picked by the user's name (proxy protocols)
+	// or tunnel address (WireGuard).
+	outbounds := []M{{"type": "direct", "tag": "direct"}}
+	rules := []M{
+		{"action": "sniff"},
+		{"protocol": "dns", "action": "hijack-dns"},
+		// Never let VPN users reach the server's LAN / loopback.
+		{"ip_is_private": true, "action": "reject"},
+		{"protocol": "bittorrent", "action": "reject"},
+	}
+	for _, u := range users {
+		tag := UserOutbound(u)
+		outbounds = append(outbounds, M{"type": "direct", "tag": tag})
+		rules = append(rules, M{"auth_user": []string{u.Name}, "action": "route", "outbound": tag})
+		if p.WireGuard.Enabled && u.WGAddress != "" {
+			rules = append(rules, M{"inbound": []string{TagWG}, "source_ip_cidr": []string{u.WGAddress}, "action": "route", "outbound": tag})
+		}
+	}
+
 	cfg := M{
 		"log": M{"level": orDefault(s.SingBox.LogLevel, "warn"), "timestamp": true},
 		"dns": M{
 			"servers": []M{{"type": "local", "tag": "local"}},
 		},
-		"inbounds": nonNil(inbounds),
-		"outbounds": []M{
-			{"type": "direct", "tag": "direct"},
-		},
+		"inbounds":  nonNil(inbounds),
+		"outbounds": outbounds,
 		"route": M{
-			"rules": []M{
-				{"action": "sniff"},
-				{"protocol": "dns", "action": "hijack-dns"},
-				// Never let VPN users reach the server's LAN / loopback.
-				{"ip_is_private": true, "action": "reject"},
-				{"protocol": "bittorrent", "action": "reject"},
-			},
+			"rules":                   rules,
 			"final":                   "direct",
 			"default_domain_resolver": "local",
+		},
+		"experimental": M{
+			"clash_api": M{"external_controller": StatsListen, "secret": StatsSecret(st)},
 		},
 	}
 	if len(endpoints) > 0 {

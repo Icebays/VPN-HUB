@@ -252,6 +252,11 @@ type User struct {
 	WGAddress      string `json:"wg_address"`
 
 	LastSeen *time.Time `json:"last_seen,omitempty"`
+
+	// Bytes sent (Upload) and received (Download) by the user through
+	// the hub, counted from sing-box's connection statistics.
+	Upload   int64 `json:"upload,omitempty"`
+	Download int64 `json:"download,omitempty"`
 }
 
 // Active reports whether the user may connect at time now.

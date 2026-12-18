@@ -1,4 +1,4 @@
-import 'dart:math' as math;
+import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 
@@ -7,10 +7,14 @@ import '../core/diagnosis.dart';
 import '../models.dart';
 import 'router_page.dart';
 import 'theme.dart';
+import 'wrecking.dart';
 
 class HomePage extends StatelessWidget {
-  const HomePage({super.key, required this.controller});
+  const HomePage({super.key, required this.controller, this.sidebar = false});
   final AppController controller;
+
+  /// The window shows the sidebar, which has the logo already.
+  final bool sidebar;
 
   @override
   Widget build(BuildContext context) {
@@ -22,100 +26,65 @@ class HomePage extends StatelessWidget {
         return LayoutBuilder(
           builder: (context, box) {
             final wide = box.maxWidth >= 860;
-            final hero = _Hero(controller: c);
-            final network = _NetworkCard(controller: c);
-            final lines = p == null ? const <Widget>[] : _lines(context, p);
-            final activity = _activity(context);
-            return RefreshIndicator(
-              color: Hue.beacon,
-              onRefresh: c.connected ? c.evaluate : () async {},
-              child: ListView(
-                padding: EdgeInsets.fromLTRB(wide ? 32 : 18, 18, wide ? 32 : 18, 32),
+            final bottom = MediaQuery.paddingOf(context).bottom;
+            final pad = EdgeInsets.fromLTRB(wide ? 36 : 18, 6, wide ? 36 : 18, bottom + 28);
+            final top = [_Header(controller: c, sidebar: sidebar), if (c.message != null) _Message(text: c.message!)];
+            final Widget content;
+            if (p == null) {
+              content = const _Empty();
+            } else if (wide) {
+              content = Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  _Header(profile: p, mark: !wide),
-                  if (c.message != null) _Message(text: c.message!),
-                  if (c.lanRouter != null) _RouterCard(controller: c),
-                  if (p == null)
-                    const _Empty()
-                  else if (wide)
-                    Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
+                  Expanded(
+                    flex: 5,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        Expanded(flex: 5, child: Column(children: [hero, const SizedBox(height: 8), network])),
-                        const SizedBox(width: 32),
-                        Expanded(
-                          flex: 6,
-                          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [...lines, ...activity]),
-                        ),
+                        _Hero(controller: c),
+                        _ConnectionCard(controller: c),
+                        if (c.lanRouter != null) _RouterCard(controller: c),
                       ],
-                    )
-                  else ...[
-                    hero,
-                    network,
-                    ...lines,
-                    ...activity,
-                  ],
+                    ),
+                  ),
+                  const SizedBox(width: 32),
+                  Expanded(
+                    flex: 6,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        const SizedBox(height: 18),
+                        _NetworkCard(controller: c),
+                        const SectionTitle('線路'),
+                        NodeList(controller: c),
+                        ..._activity(context),
+                      ],
+                    ),
+                  ),
                 ],
-              ),
+              );
+            } else {
+              content = Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  _Hero(controller: c),
+                  _ConnectionCard(controller: c),
+                  if (c.lanRouter != null) _RouterCard(controller: c),
+                  const SizedBox(height: 12),
+                  _NetworkCard(controller: c),
+                  ..._activity(context),
+                ],
+              );
+            }
+            return RefreshIndicator(
+              color: Hue.accent,
+              onRefresh: c.connected ? c.evaluate : () async {},
+              child: ListView(padding: pad, children: [...top, content]),
             );
           },
         );
       },
     );
-  }
-
-  // ---- lines (nodes) ----
-
-  List<Widget> _lines(BuildContext context, Profile p) {
-    final c = controller;
-    final d = c.diagnosis;
-    final findings = d?.findings ?? const <Finding>[];
-    final suspect = {for (final f in findings) ?f.node?.tag};
-    final suspectProto = {
-      for (final f in findings)
-        if (f.kind == FindingKind.protocol) ?f.node?.proto,
-    };
-    final current = c.selectedNode == 'auto' ? c.autoNode : c.selectedNode;
-    return [
-      SectionTitle(
-        '線路',
-        trailing: c.connected
-            ? TextButton.icon(
-                onPressed: c.evaluating ? null : c.evaluate,
-                icon: c.evaluating
-                    ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2, color: Hue.beacon))
-                    : const Icon(Icons.radar, size: 18),
-                label: Text(c.evaluating ? '偵測中' : '重新偵測'),
-              )
-            : null,
-      ),
-      Card(
-        clipBehavior: Clip.antiAlias,
-        child: Column(
-          children: [
-            for (final (i, n) in p.nodes.indexed) ...[
-              if (i > 0) const Divider(indent: 16, endIndent: 16),
-              _NodeRow(
-                node: n,
-                delay: c.delays[n.tag],
-                measured: c.delays.containsKey(n.tag),
-                connected: c.connected,
-                inUse: c.connected && n.tag == current,
-                best: c.connected && c.settings.selection == SelectionMode.smart && d?.best == n.tag,
-                suspect: suspect.contains(n.tag) || suspectProto.contains(n.proto),
-                udpBlocked: d?.condition == NetCondition.udpRestricted && n.isUdp,
-                onTap: c.connected ? () => c.selectNode(n.tag) : null,
-              ),
-            ],
-          ],
-        ),
-      ),
-      if (c.connected && c.settings.selection == SelectionMode.manual)
-        Padding(
-          padding: const EdgeInsets.fromLTRB(4, 10, 4, 0),
-          child: Text('手動模式：App 不會自動切換線路。', style: Theme.of(context).textTheme.bodySmall),
-        ),
-    ];
   }
 
   List<Widget> _activity(BuildContext context) {
@@ -124,53 +93,67 @@ class HomePage extends StatelessWidget {
     String hm(DateTime t) => '${t.hour.toString().padLeft(2, '0')}:${t.minute.toString().padLeft(2, '0')}';
     return [
       const SectionTitle('最近動態'),
-      for (final e in ev)
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 6),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
+      Card(
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+          child: Column(
             children: [
-              SizedBox(width: 48, child: Text(hm(e.time), style: Theme.of(context).textTheme.bodySmall)),
-              Container(
-                width: 7,
-                height: 7,
-                margin: const EdgeInsets.only(top: 6, right: 10),
-                decoration: BoxDecoration(shape: BoxShape.circle, color: e.warn ? Hue.beacon : Hue.line),
-              ),
-              Expanded(child: Text(e.text)),
+              for (final e in ev)
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 6),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      SizedBox(width: 48, child: Text(hm(e.time), style: Theme.of(context).textTheme.bodySmall)),
+                      Container(
+                        width: 7,
+                        height: 7,
+                        margin: const EdgeInsets.only(top: 6, right: 10),
+                        decoration: BoxDecoration(shape: BoxShape.circle, color: e.warn ? Hue.amber : Hue.line),
+                      ),
+                      Expanded(child: Text(e.text)),
+                    ],
+                  ),
+                ),
             ],
           ),
         ),
+      ),
     ];
   }
 }
 
+/// Logo and name at the top left; re-test button while connected.
 class _Header extends StatelessWidget {
-  const _Header({required this.profile, this.mark = true});
-  final Profile? profile;
-
-  /// The desktop layout shows the mark in the navigation rail instead.
-  final bool mark;
+  const _Header({required this.controller, required this.sidebar});
+  final AppController controller;
+  final bool sidebar;
 
   @override
   Widget build(BuildContext context) {
-    final p = profile;
-    final t = Theme.of(context).textTheme;
-    String date(DateTime d) => '${d.year}/${d.month}/${d.day}';
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 8),
+    return SizedBox(
+      height: 52,
       child: Row(
         children: [
-          if (mark) ...[const BrandMark(size: 28), const SizedBox(width: 10)],
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(p?.name ?? 'VPN-HUB', style: t.titleMedium, overflow: TextOverflow.ellipsis),
-                if (p != null) Text(p.expiresAt == null ? '永久有效' : '有效至 ${date(p.expiresAt!.toLocal())}', style: t.bodySmall),
-              ],
+          if (sidebar)
+            Text('連接', style: Theme.of(context).textTheme.headlineSmall)
+          else ...[
+            const BrandMark(size: 34, tile: true),
+            const SizedBox(width: 10),
+            Text(
+              'VPN-HUB',
+              style: TextStyle(fontFamily: 'Barlow', fontSize: 19, fontWeight: FontWeight.w700, letterSpacing: .8, color: Hue.text),
             ),
-          ),
+          ],
+          const Spacer(),
+          if (controller.connected)
+            IconButton(
+              tooltip: '重新偵測線路',
+              onPressed: controller.evaluating ? null : controller.evaluate,
+              icon: controller.evaluating
+                  ? SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: Hue.accent))
+                  : Icon(Icons.radar, color: Hue.muted),
+            ),
         ],
       ),
     );
@@ -183,13 +166,13 @@ class _Message extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Container(
-    margin: const EdgeInsets.only(top: 8),
+    margin: const EdgeInsets.only(top: 6),
     padding: const EdgeInsets.all(14),
-    decoration: BoxDecoration(color: Hue.signal.withValues(alpha: .12), borderRadius: BorderRadius.circular(12)),
+    decoration: BoxDecoration(color: Hue.coral.withValues(alpha: .12), borderRadius: BorderRadius.circular(16)),
     child: Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const Icon(Icons.error_outline, color: Hue.signal, size: 20),
+        Icon(Icons.error_outline, color: Hue.coral, size: 20),
         const SizedBox(width: 10),
         Expanded(child: Text(text)),
       ],
@@ -205,8 +188,8 @@ class _Empty extends StatelessWidget {
     padding: const EdgeInsets.only(top: 72),
     child: Column(
       children: [
-        const BrandMark(size: 72),
-        const SizedBox(height: 20),
+        const BrandMark(size: 88, tile: true),
+        const SizedBox(height: 22),
         Text('還沒有訂閱', style: Theme.of(context).textTheme.titleLarge),
         const SizedBox(height: 8),
         Text(
@@ -217,6 +200,516 @@ class _Empty extends StatelessWidget {
       ],
     ),
   );
+}
+
+// ---------- state shared by the hero and the card ----------
+
+enum _State { off, connecting, on, paused, routerPaused, stopping, error }
+
+_State _stateOf(AppController c) {
+  if (c.paused && !c.connected && c.status != CoreStatus.connecting) return c.autoPaused ? _State.routerPaused : _State.paused;
+  return switch (c.status) {
+    CoreStatus.connected => _State.on,
+    CoreStatus.connecting => _State.connecting,
+    CoreStatus.stopping => _State.stopping,
+    CoreStatus.error => _State.error,
+    CoreStatus.stopped => _State.off,
+    CoreStatus.paused => _State.paused,
+  };
+}
+
+Color _tone(_State s) => switch (s) {
+  _State.on || _State.routerPaused => Hue.ok,
+  _State.paused => Hue.amber,
+  _State.off || _State.error => Hue.coral,
+  _State.connecting || _State.stopping => Hue.accent,
+};
+
+// ---------- hero: the wall and the wrecking ball ----------
+
+class _Hero extends StatelessWidget {
+  const _Hero({required this.controller});
+  final AppController controller;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = controller;
+    final t = Theme.of(context).textTheme;
+    final s = _stateOf(c);
+    String hm(DateTime d) => '${d.hour.toString().padLeft(2, '0')}:${d.minute.toString().padLeft(2, '0')}';
+    final title = switch (s) {
+      _State.on => '已受保護',
+      _State.routerPaused => '由路由器保護',
+      _State.paused => '已暫停',
+      _State.connecting => '連接中…',
+      _State.stopping => '斷開中…',
+      _State.error => '連接失敗',
+      _State.off => '未受保護',
+    };
+    final Widget sub = switch (s) {
+      _State.on => _Uptime(since: c.connectedSince),
+      _State.routerPaused => Text('「${c.lanRouter?.name ?? '路由器'}」已為整個網絡翻牆，離開後自動恢復'),
+      _State.paused => Text('${hm(c.pausedUntil!)} 自動恢復'),
+      _State.connecting => const Text('正在建立加密通道'),
+      _State.stopping => const Text('正在關閉加密通道'),
+      _State.error => const Text('請重試，或在下方換一條線路'),
+      _State.off => const Text('你的網絡流量沒有受到保護'),
+    };
+    final siege = switch (s) {
+      _State.on || _State.routerPaused => Siege.breach,
+      _State.connecting => Siege.windUp,
+      _State.error => Siege.repelled,
+      _State.paused => Siege.paused,
+      _State.off || _State.stopping => Siege.idle,
+    };
+    final working = c.busy || s == _State.connecting || s == _State.stopping;
+    final on = s == _State.on;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 18),
+      child: Column(
+        children: [
+          Semantics(
+            button: true,
+            label: on ? '斷開' : (c.paused ? '恢復' : '連接'),
+            child: GestureDetector(
+              onTap: working ? null : (c.paused && !on ? c.resume : c.toggle),
+              child: MouseRegion(
+                cursor: working ? SystemMouseCursors.basic : SystemMouseCursors.click,
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 420),
+                  child: WreckingScene(siege: siege, height: 200),
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(height: 6),
+          AnimatedSwitcher(
+            duration: const Duration(milliseconds: 250),
+            child: Text(title, key: ValueKey(title), style: t.headlineMedium?.copyWith(fontSize: 30)),
+          ),
+          const SizedBox(height: 6),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              AnimatedContainer(
+                duration: const Duration(milliseconds: 300),
+                width: 8,
+                height: 8,
+                margin: const EdgeInsets.only(right: 8),
+                decoration: BoxDecoration(shape: BoxShape.circle, color: _tone(s)),
+              ),
+              Flexible(
+                child: DefaultTextStyle.merge(
+                  style: t.bodyMedium?.copyWith(color: Hue.muted),
+                  textAlign: TextAlign.center,
+                  child: sub,
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+// ---------- the connection card ----------
+
+class _ConnectionCard extends StatelessWidget {
+  const _ConnectionCard({required this.controller});
+  final AppController controller;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = controller;
+    final s = _stateOf(c);
+    final working = c.busy || s == _State.connecting || s == _State.stopping;
+    final p = c.active!;
+    String host() {
+      final current = c.selectedNode == 'auto' ? c.autoNode : c.selectedNode;
+      final n = (current == null ? null : p.nodeByTag(current)) ?? p.nodes.firstOrNull;
+      return n?.host ?? Uri.tryParse(p.subUrl)?.host ?? '';
+    }
+
+    final hosts = c.profiles.length;
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(6, 6, 6, 16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            _PickRow(
+              icon: Icons.dns_outlined,
+              label: '主機',
+              title: p.name,
+              sub: hosts > 1 ? '${host()} · 共 $hosts 部主機' : host(),
+              onTap: () => showHostPicker(context, c),
+            ),
+            const Divider(indent: 60, endIndent: 12),
+            _LineRow(controller: c),
+            const SizedBox(height: 10),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 10),
+              child: AnimatedSize(
+                duration: const Duration(milliseconds: 250),
+                curve: Curves.easeOutCubic,
+                child: switch (s) {
+                  _State.on => Row(
+                    children: [
+                      Expanded(
+                        child: FilledButton(onPressed: c.busy ? null : c.toggle, child: const Text('斷開')),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(child: _PauseButton(controller: c)),
+                    ],
+                  ),
+                  _State.paused || _State.routerPaused => Row(
+                    children: [
+                      Expanded(
+                        child: FilledButton.icon(onPressed: c.busy ? null : c.resume, icon: const Icon(Icons.play_arrow), label: const Text('立即恢復')),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: OutlinedButton(onPressed: c.busy ? null : () => c.disconnect(user: true), child: const Text('斷開')),
+                      ),
+                    ],
+                  ),
+                  _ => FilledButton(
+                    onPressed: working ? null : c.toggle,
+                    child: Text(switch (s) {
+                      _State.connecting => '連接中…',
+                      _State.stopping => '斷開中…',
+                      _State.error => '重試',
+                      _ => '連接',
+                    }),
+                  ),
+                },
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// "已連接 · 12:34", ticking every second.
+class _Uptime extends StatefulWidget {
+  const _Uptime({required this.since});
+  final DateTime? since;
+
+  @override
+  State<_Uptime> createState() => _UptimeState();
+}
+
+class _UptimeState extends State<_Uptime> {
+  late final Timer _tick = Timer.periodic(const Duration(seconds: 1), (_) => setState(() {}));
+
+  @override
+  void dispose() {
+    _tick.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final t = Theme.of(context).textTheme;
+    final d = widget.since == null ? Duration.zero : DateTime.now().difference(widget.since!);
+    String two(int n) => n.toString().padLeft(2, '0');
+    final clock = d.inHours > 0 ? '${d.inHours}:${two(d.inMinutes % 60)}:${two(d.inSeconds % 60)}' : '${two(d.inMinutes)}:${two(d.inSeconds % 60)}';
+    return Text.rich(
+      TextSpan(
+        children: [
+          const TextSpan(text: '已連接'),
+          TextSpan(
+            text: '  $clock',
+            style: TextStyle(color: Hue.text, fontWeight: FontWeight.w600, fontFeatures: const [FontFeature.tabularFigures()]),
+          ),
+        ],
+      ),
+      style: t.bodyMedium?.copyWith(color: Hue.muted),
+    );
+  }
+}
+
+/// A tappable row of the connection card: what it is, the current
+/// choice, and a chevron to change it.
+class _PickRow extends StatelessWidget {
+  const _PickRow({required this.icon, required this.label, required this.title, required this.sub, required this.onTap});
+  final IconData icon;
+  final String label, title, sub;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = Theme.of(context).textTheme;
+    return Material(
+      color: Colors.transparent,
+      borderRadius: BorderRadius.circular(16),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(10, 12, 6, 12),
+          child: Row(
+            children: [
+              Container(
+                width: 40,
+                height: 40,
+                decoration: BoxDecoration(color: Hue.raised, borderRadius: BorderRadius.circular(12)),
+                child: Icon(icon, color: Hue.accent, size: 21),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(label, style: t.labelMedium?.copyWith(color: Hue.muted)),
+                    Text(
+                      title,
+                      style: t.bodyLarge?.copyWith(fontWeight: FontWeight.w600),
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    if (sub.isNotEmpty) Text(sub, style: t.bodySmall, overflow: TextOverflow.ellipsis),
+                  ],
+                ),
+              ),
+              Icon(Icons.chevron_right, color: Hue.muted),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// The line in use; opens the line picker.
+class _LineRow extends StatelessWidget {
+  const _LineRow({required this.controller});
+  final AppController controller;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = controller;
+    final mode = c.settings.selection;
+    final current = c.selectedNode == 'auto' ? c.autoNode : c.selectedNode;
+    final node = c.connected && current != null ? c.active?.nodeByTag(current) : null;
+    final delay = node == null ? null : c.delays[node.tag];
+    final modeLabel = switch (mode) {
+      SelectionMode.smart => '智能選擇',
+      SelectionMode.auto => '最低延遲',
+      SelectionMode.manual => '手動選擇',
+    };
+    return _PickRow(
+      icon: mode == SelectionMode.manual ? Icons.alt_route : Icons.bolt,
+      label: '線路',
+      title: node == null ? modeLabel : NodeInfo.protoLabel(node.proto),
+      sub: node == null
+          ? (c.connected ? '正在挑選線路…' : '${c.active?.nodes.length ?? 0} 條線路可用')
+          : '$modeLabel · ${node.network.toUpperCase()} ${node.portLabel}${delay != null ? ' · $delay ms' : ''}',
+      onTap: () => showLinePicker(context, c),
+    );
+  }
+}
+
+/// Bottom sheet listing every subscription (each is one hub / host).
+Future<void> showHostPicker(BuildContext context, AppController c) => showModalBottomSheet<void>(
+  context: context,
+  isScrollControlled: true,
+  useSafeArea: true,
+  constraints: const BoxConstraints(maxWidth: 560),
+  builder: (context) => ListenableBuilder(
+    listenable: c,
+    builder: (context, _) {
+      final t = Theme.of(context).textTheme;
+      return ListView(
+        shrinkWrap: true,
+        padding: EdgeInsets.fromLTRB(18, 0, 18, MediaQuery.paddingOf(context).bottom + 18),
+        children: [
+          Text('選擇主機', style: t.titleLarge),
+          const SizedBox(height: 14),
+          Card(
+            color: Hue.raised.withValues(alpha: .55),
+            clipBehavior: Clip.antiAlias,
+            child: Column(
+              children: [
+                for (final (i, p) in c.profiles.indexed) ...[
+                  if (i > 0) const Divider(indent: 16, endIndent: 16),
+                  _HostRow(
+                    profile: p,
+                    selected: p.id == c.activeId,
+                    onTap: () {
+                      Navigator.of(context).pop();
+                      if (p.id != c.activeId) c.selectProfile(p);
+                    },
+                  ),
+                ],
+              ],
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(4, 12, 4, 0),
+            child: Text(c.connected ? '換主機後會自動重新連接。' : '在「訂閱」頁可以加入更多主機。', style: t.bodySmall),
+          ),
+        ],
+      );
+    },
+  ),
+);
+
+class _HostRow extends StatelessWidget {
+  const _HostRow({required this.profile, required this.selected, required this.onTap});
+  final Profile profile;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = Theme.of(context).textTheme;
+    final hosts = {for (final n in profile.nodes) n.host}.where((h) => h.isNotEmpty).toList();
+    final host = hosts.isNotEmpty ? hosts.first : (Uri.tryParse(profile.subUrl)?.host ?? '');
+    return InkWell(
+      onTap: onTap,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
+        child: Row(
+          children: [
+            Icon(selected ? Icons.radio_button_checked : Icons.radio_button_off, color: selected ? Hue.accent : Hue.muted),
+            const SizedBox(width: 14),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(profile.name, style: t.bodyLarge?.copyWith(fontWeight: FontWeight.w600)),
+                  Text('$host · ${profile.nodes.length} 條線路', style: t.bodySmall),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Bottom sheet with the selection mode and every line.
+Future<void> showLinePicker(BuildContext context, AppController c) => showModalBottomSheet<void>(
+  context: context,
+  isScrollControlled: true,
+  useSafeArea: true,
+  constraints: const BoxConstraints(maxWidth: 560),
+  builder: (context) => DraggableScrollableSheet(
+    expand: false,
+    initialChildSize: .62,
+    maxChildSize: .92,
+    builder: (context, scroll) => ListenableBuilder(
+      listenable: c,
+      builder: (context, _) {
+        final t = Theme.of(context).textTheme;
+        return ListView(
+          controller: scroll,
+          padding: EdgeInsets.fromLTRB(18, 0, 18, MediaQuery.paddingOf(context).bottom + 18),
+          children: [
+            Text('選擇線路', style: t.titleLarge?.copyWith(fontWeight: FontWeight.w700)),
+            const SizedBox(height: 14),
+            _ModeSelector(controller: c),
+            const SizedBox(height: 16),
+            NodeList(controller: c, onPicked: () => Navigator.of(context).pop()),
+            if (!c.connected)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(4, 12, 4, 0),
+                child: Text('連接後可以手動選擇線路。', style: t.bodySmall),
+              ),
+          ],
+        );
+      },
+    ),
+  ),
+);
+
+class _ModeSelector extends StatelessWidget {
+  const _ModeSelector({required this.controller});
+  final AppController controller;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = controller;
+    return SizedBox(
+      width: double.infinity,
+      child: SegmentedButton<SelectionMode>(
+        showSelectedIcon: false,
+        segments: const [
+          ButtonSegment(value: SelectionMode.smart, label: Text('智能')),
+          ButtonSegment(value: SelectionMode.auto, label: Text('最低延遲')),
+          ButtonSegment(value: SelectionMode.manual, label: Text('手動')),
+        ],
+        selected: {c.settings.selection},
+        onSelectionChanged: (v) {
+          c.settings.selection = v.first;
+          c.saveSelectionSettings();
+        },
+      ),
+    );
+  }
+}
+
+/// Every line of the active subscription, with latency and warnings.
+class NodeList extends StatelessWidget {
+  const NodeList({super.key, required this.controller, this.onPicked});
+  final AppController controller;
+  final VoidCallback? onPicked;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = controller;
+    final p = c.active;
+    if (p == null) return const SizedBox.shrink();
+    final d = c.diagnosis;
+    final findings = d?.findings ?? const <Finding>[];
+    final suspect = {for (final f in findings) ?f.node?.tag};
+    final suspectProto = {
+      for (final f in findings)
+        if (f.kind == FindingKind.protocol) ?f.node?.proto,
+    };
+    final current = c.selectedNode == 'auto' ? c.autoNode : c.selectedNode;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Card(
+          color: Hue.raised.withValues(alpha: .55),
+          clipBehavior: Clip.antiAlias,
+          child: Column(
+            children: [
+              for (final (i, n) in p.nodes.indexed) ...[
+                if (i > 0) const Divider(indent: 16, endIndent: 16),
+                _NodeRow(
+                  node: n,
+                  delay: c.delays[n.tag],
+                  measured: c.delays.containsKey(n.tag),
+                  connected: c.connected,
+                  inUse: c.connected && n.tag == current,
+                  best: c.connected && c.settings.selection == SelectionMode.smart && d?.best == n.tag,
+                  suspect: suspect.contains(n.tag) || suspectProto.contains(n.proto),
+                  udpBlocked: d?.condition == NetCondition.udpRestricted && n.isUdp,
+                  onTap: c.connected
+                      ? () {
+                          c.selectNode(n.tag);
+                          onPicked?.call();
+                        }
+                      : null,
+                ),
+              ],
+            ],
+          ),
+        ),
+        if (c.connected && c.settings.selection == SelectionMode.manual)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(4, 10, 4, 0),
+            child: Text('手動模式：App 不會自動切換線路。', style: Theme.of(context).textTheme.bodySmall),
+          ),
+      ],
+    );
+  }
 }
 
 // ---------- pause ----------
@@ -233,7 +726,7 @@ class _PauseButton extends StatelessWidget {
       menuChildren: [for (final (d, label) in choices) MenuItemButton(onPressed: () => controller.pause(d), child: Text('暫停 $label'))],
       builder: (context, menu, _) => OutlinedButton.icon(
         onPressed: controller.busy ? null : () => menu.isOpen ? menu.close() : menu.open(),
-        icon: const Icon(Icons.pause, size: 18),
+        icon: const Icon(Icons.pause, size: 20),
         label: const Text('暫停'),
       ),
     );
@@ -273,12 +766,12 @@ class _RouterCard extends StatelessWidget {
           child: Row(
             children: [
               Container(
-                width: 40,
-                height: 40,
-                decoration: BoxDecoration(color: Hue.glass.withValues(alpha: .14), borderRadius: BorderRadius.circular(12)),
-                child: const Icon(Icons.router, color: Hue.glass),
+                width: 42,
+                height: 42,
+                decoration: BoxDecoration(color: Hue.accent.withValues(alpha: .14), shape: BoxShape.circle),
+                child: Icon(Icons.router, color: Hue.accent, size: 22),
               ),
-              const SizedBox(width: 14),
+              const SizedBox(width: 12),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -289,211 +782,14 @@ class _RouterCard extends StatelessWidget {
                   ],
                 ),
               ),
-              Text(paired != null ? '管理' : '配對', style: t.labelLarge?.copyWith(color: Hue.beacon)),
-              const Icon(Icons.chevron_right, color: Hue.muted),
+              Text(paired != null ? '管理' : '配對', style: t.labelLarge?.copyWith(color: Hue.accent)),
+              Icon(Icons.chevron_right, color: Hue.muted),
             ],
           ),
         ),
       ),
     );
   }
-}
-
-// ---------- hero: the beacon ----------
-
-class _Hero extends StatelessWidget {
-  const _Hero({required this.controller});
-  final AppController controller;
-
-  @override
-  Widget build(BuildContext context) {
-    final c = controller;
-    final t = Theme.of(context).textTheme;
-    final pausedNow = c.paused && !c.connected && c.status != CoreStatus.connecting;
-    final (title, color) = pausedNow
-        ? (c.autoPaused ? ('由路由器保護', Hue.glass) : ('已暫停', Hue.muted))
-        : switch (c.status) {
-            CoreStatus.connected => ('已連接', Hue.beacon),
-            CoreStatus.connecting => ('連接中…', Hue.text),
-            CoreStatus.stopping => ('斷開中…', Hue.text),
-            CoreStatus.error => ('連接失敗', Hue.signal),
-            CoreStatus.stopped => ('未連接', Hue.text),
-            CoreStatus.paused => ('已暫停', Hue.muted),
-          };
-    String hm(DateTime d) => '${d.hour.toString().padLeft(2, '0')}:${d.minute.toString().padLeft(2, '0')}';
-    final subtitle = c.connected
-        ? (null)
-        : pausedNow
-        ? (c.autoPaused ? '「${c.lanRouter?.name ?? '路由器'}」已為整個網絡翻牆，離開後自動恢復' : '${hm(c.pausedUntil!)} 自動恢復')
-        : '按下開始連接';
-    final current = c.selectedNode == 'auto' ? c.autoNode : c.selectedNode;
-    final node = current == null ? null : c.active?.nodeByTag(current);
-    final delay = current == null ? null : c.delays[current];
-    final route = node == null ? null : '${NodeInfo.protoLabel(node.proto)}  ·  ${node.portLabel}${delay != null ? '  ·  $delay ms' : ''}';
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 18),
-      child: Column(
-        children: [
-          _Beacon(controller: c),
-          const SizedBox(height: 18),
-          AnimatedSwitcher(
-            duration: const Duration(milliseconds: 250),
-            child: Text(
-              title,
-              key: ValueKey(title),
-              style: t.headlineSmall?.copyWith(color: color),
-            ),
-          ),
-          const SizedBox(height: 4),
-          AnimatedSwitcher(
-            duration: const Duration(milliseconds: 250),
-            child: Text(
-              c.connected ? (route ?? '正在挑選線路…') : subtitle!,
-              key: ValueKey(c.connected ? route : subtitle),
-              textAlign: TextAlign.center,
-              style: t.bodyMedium?.copyWith(color: Hue.muted),
-            ),
-          ),
-          const SizedBox(height: 12),
-          AnimatedSize(
-            duration: const Duration(milliseconds: 250),
-            child: pausedNow
-                ? FilledButton.icon(onPressed: c.busy ? null : c.resume, icon: const Icon(Icons.play_arrow), label: const Text('立即恢復'))
-                : c.connected
-                ? _PauseButton(controller: c)
-                : const SizedBox.shrink(),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-/// The connect button: a lamp whose beam sweeps while connected.
-class _Beacon extends StatefulWidget {
-  const _Beacon({required this.controller});
-  final AppController controller;
-
-  @override
-  State<_Beacon> createState() => _BeaconState();
-}
-
-class _BeaconState extends State<_Beacon> with SingleTickerProviderStateMixin {
-  late final AnimationController _spin = AnimationController(vsync: this, duration: const Duration(seconds: 6));
-
-  void _sync() {
-    final c = widget.controller;
-    final moving = c.connected || c.status == CoreStatus.connecting;
-    final reduce = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
-    if (moving && !reduce) {
-      if (!_spin.isAnimating) _spin.repeat();
-    } else if (_spin.isAnimating) {
-      _spin.stop();
-    }
-  }
-
-  @override
-  void dispose() {
-    _spin.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final c = widget.controller;
-    _sync();
-    final on = c.connected;
-    final working = c.busy || c.status == CoreStatus.connecting || c.status == CoreStatus.stopping;
-    return Semantics(
-      button: true,
-      label: on
-          ? '斷開'
-          : c.paused
-          ? '恢復'
-          : '連接',
-      child: GestureDetector(
-        onTap: working ? null : c.toggle,
-        child: MouseRegion(
-          cursor: working ? SystemMouseCursors.basic : SystemMouseCursors.click,
-          child: SizedBox.square(
-            dimension: 200,
-            child: AnimatedBuilder(
-              animation: _spin,
-              builder: (context, _) => CustomPaint(
-                painter: _BeaconPainter(angle: _spin.value * 2 * math.pi, on: on, working: working, error: c.status == CoreStatus.error),
-                child: Center(
-                  child: AnimatedContainer(
-                    duration: const Duration(milliseconds: 300),
-                    curve: Curves.easeOutCubic,
-                    width: 104,
-                    height: 104,
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      color: on ? Hue.beacon : Hue.deck2,
-                      boxShadow: on ? [BoxShadow(color: Hue.beacon.withValues(alpha: .35), blurRadius: 36)] : null,
-                    ),
-                    child: working
-                        ? const Padding(
-                            padding: EdgeInsets.all(34),
-                            child: CircularProgressIndicator(strokeWidth: 3, color: Hue.text),
-                          )
-                        : Icon(Icons.power_settings_new, size: 44, color: on ? Hue.beaconInk : Hue.text),
-                  ),
-                ),
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _BeaconPainter extends CustomPainter {
-  _BeaconPainter({required this.angle, required this.on, required this.working, required this.error});
-  final double angle;
-  final bool on, working, error;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final c = size.center(Offset.zero);
-    final r = size.width / 2;
-    final ringColor = error ? Hue.signal.withValues(alpha: .6) : Hue.line;
-    final ring = Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 1.2
-      ..color = ringColor;
-    canvas.drawCircle(c, r - 2, ring);
-    canvas.drawCircle(c, r - 26, ring..color = ringColor.withValues(alpha: .5));
-    if (!(on || working)) return;
-    // Beam: a soft wedge that sweeps around the lamp.
-    final rect = Rect.fromCircle(center: c, radius: r - 2);
-    final beam = Paint()
-      ..shader = SweepGradient(
-        colors: [
-          Hue.beacon.withValues(alpha: 0),
-          Hue.beacon.withValues(alpha: on ? .42 : .2),
-          Hue.beacon.withValues(alpha: 0),
-        ],
-        stops: const [0.0, 0.09, 0.1],
-        transform: GradientRotation(angle),
-      ).createShader(rect);
-    canvas.drawCircle(c, r - 2, beam);
-    // A bright tick on the outer ring where the beam points.
-    final a = angle + math.pi * 2 * 0.09;
-    final dir = Offset(math.cos(a), math.sin(a));
-    canvas.drawLine(
-      c + dir * (r - 8),
-      c + dir * (r + 1),
-      Paint()
-        ..color = Hue.beacon
-        ..strokeWidth = 3
-        ..strokeCap = StrokeCap.round,
-    );
-  }
-
-  @override
-  bool shouldRepaint(_BeaconPainter old) => old.angle != angle || old.on != on || old.working != working || old.error != error;
 }
 
 // ---------- network card ----------
@@ -508,10 +804,10 @@ class _NetworkCard extends StatelessWidget {
     final t = Theme.of(context).textTheme;
     final d = c.diagnosis;
     final (condText, condColor, condHelp) = switch (c.connected ? d?.condition ?? NetCondition.unknown : NetCondition.unknown) {
-      NetCondition.normal => ('正常', Hue.glass, null),
-      NetCondition.udpRestricted => ('UDP 受限', Hue.beacon, '這個網絡限制 UDP，已改用 TCP 協議（VLESS、Shadowsocks、VMess）。'),
-      NetCondition.serverUnreachable => ('伺服器無法連接', Hue.signal, '本機可以上網，但所有線路都失敗：伺服器 IP 可能被封鎖。恢復連接後會自動通知管理員。'),
-      NetCondition.offline => ('本機沒有網絡', Hue.signal, '請檢查 Wi-Fi 或流動數據。'),
+      NetCondition.normal => ('正常', Hue.accent, null),
+      NetCondition.udpRestricted => ('UDP 受限', Hue.amber, '這個網絡限制 UDP，已改用 TCP 協議（VLESS、Shadowsocks、VMess）。'),
+      NetCondition.serverUnreachable => ('伺服器無法連接', Hue.coral, '本機可以上網，但所有線路都失敗：伺服器 IP 可能被封鎖。恢復連接後會自動通知管理員。'),
+      NetCondition.offline => ('本機沒有網絡', Hue.coral, '請檢查 Wi-Fi 或流動數據。'),
       NetCondition.unknown => (c.connected ? '偵測中…' : '未偵測', Hue.muted, null),
     };
     final net =
@@ -557,27 +853,12 @@ class _NetworkCard extends StatelessWidget {
                     ),
             ),
             const SizedBox(height: 16),
-            SizedBox(
-              width: double.infinity,
-              child: SegmentedButton<SelectionMode>(
-                showSelectedIcon: false,
-                segments: const [
-                  ButtonSegment(value: SelectionMode.smart, label: Text('智能')),
-                  ButtonSegment(value: SelectionMode.auto, label: Text('最低延遲')),
-                  ButtonSegment(value: SelectionMode.manual, label: Text('手動')),
-                ],
-                selected: {c.settings.selection},
-                onSelectionChanged: (v) {
-                  c.settings.selection = v.first;
-                  c.saveSelectionSettings();
-                },
-              ),
-            ),
+            _ModeSelector(controller: c),
             const SizedBox(height: 10),
             Text(switch (c.settings.selection) {
               SelectionMode.smart => '按成功率、延遲、穩定度和防識別能力為目前網絡挑選協議，網絡變更時重新評估。${c.connected ? ago(c.lastEvaluated) : ''}',
               SelectionMode.auto => '只按延遲挑選最快的線路。',
-              SelectionMode.manual => '使用你在下方點選的線路。',
+              SelectionMode.manual => '使用你在線路列表點選的線路。',
             }, style: t.bodySmall?.copyWith(height: 1.5)),
           ],
         ),
@@ -614,18 +895,18 @@ class _NodeRow extends StatelessWidget {
     } else if (!measured) {
       latency = Text('—', style: t.bodySmall);
     } else if (delay == null) {
-      latency = Text('逾時', style: t.bodyMedium?.copyWith(color: Hue.signal));
+      latency = Text('逾時', style: t.bodyMedium?.copyWith(color: Hue.coral));
     } else {
       latency = Text(
         '$delay ms',
-        style: t.bodyMedium?.copyWith(color: delay! < 250 ? Hue.glass : Hue.beacon, fontWeight: FontWeight.w500),
+        style: t.bodyMedium?.copyWith(color: delay! < 250 ? Hue.accent : Hue.amber, fontWeight: FontWeight.w500),
       );
     }
     return InkWell(
       onTap: onTap,
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 250),
-        color: inUse ? Hue.deck2 : Colors.transparent,
+        color: inUse ? Hue.accent.withValues(alpha: .08) : Colors.transparent,
         padding: const EdgeInsets.fromLTRB(0, 12, 16, 12),
         child: Row(
           children: [
@@ -635,7 +916,7 @@ class _NodeRow extends StatelessWidget {
               height: 34,
               margin: const EdgeInsets.only(right: 13),
               decoration: BoxDecoration(
-                color: inUse ? Hue.beacon : Colors.transparent,
+                color: inUse ? Hue.accent : Colors.transparent,
                 borderRadius: const BorderRadius.horizontal(right: Radius.circular(3)),
               ),
             ),
@@ -651,9 +932,9 @@ class _NodeRow extends StatelessWidget {
                     crossAxisAlignment: WrapCrossAlignment.center,
                     children: [
                       Text('${node.network.toUpperCase()} ${node.portLabel}', style: t.bodySmall),
-                      if (best) const Tag('最佳', color: Hue.beacon),
-                      if (suspect) const Tag('疑似被封', color: Hue.signal),
-                      if (udpBlocked) const Tag('UDP 受限', color: Hue.signal),
+                      if (best) Tag('最佳', color: Hue.accent),
+                      if (suspect) Tag('疑似被封', color: Hue.coral),
+                      if (udpBlocked) Tag('UDP 受限', color: Hue.coral),
                       if (node.isTunnel && !suspect) const Tag('易被識別'),
                     ],
                   ),

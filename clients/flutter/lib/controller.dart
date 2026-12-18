@@ -90,6 +90,9 @@ class AppController extends ChangeNotifier {
 
   CoreStatus get status => core.status;
   bool get connected => status == CoreStatus.connected;
+
+  /// When the current connection came up (for the timer on the home page).
+  DateTime? connectedSince;
   Profile? get active => profiles.where((p) => p.id == activeId).firstOrNull;
   ClashApi get clash => ClashApi(_apiSecret);
 
@@ -126,6 +129,7 @@ class AppController extends ChangeNotifier {
     autoPaused = p.getBool(_kAutoPaused) ?? false;
     _statusSub = core.statusStream.listen((st) {
       if (st == CoreStatus.connected) {
+        connectedSince ??= DateTime.now();
         if (paused) {
           // Android resumed by itself (timer, notification, left the router).
           _log('VPN 已恢復');
@@ -134,6 +138,7 @@ class AppController extends ChangeNotifier {
         _startLoops();
         unawaited(evaluate());
       } else if (st != CoreStatus.connecting) {
+        connectedSince = null;
         _stopLoops();
       }
       if (st == CoreStatus.error) message = core.lastError;

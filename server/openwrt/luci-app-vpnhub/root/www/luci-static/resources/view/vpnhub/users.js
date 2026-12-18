@@ -3,12 +3,29 @@
 'require fs';
 'require ui';
 
+// LuCI-styled confirmation instead of window.confirm(). Resolves true for OK.
+function ask(title, text, ok, danger) {
+	return new Promise(function(resolve) {
+		ui.showModal(title, [
+			E('p', {}, text),
+			E('div', { 'class': 'right' }, [
+				E('button', { 'class': 'btn', 'click': function() { ui.hideModal(); resolve(false); } }, '取消'), ' ',
+				E('button', { 'class': 'btn ' + (danger ? 'cbi-button-negative' : 'cbi-button-action'), 'click': function() { ui.hideModal(); resolve(true); } }, ok)
+			])
+		]);
+	});
+}
+
 // VPN-HUB server: users, their subscription links and QR codes.
 
 function api(method, path, body) {
 	var args = [ 'api', method, path ];
 	if (body !== undefined) args.push(JSON.stringify(body));
-	return fs.exec_direct('/usr/bin/vpnhub', args, 'json').then(function(r) {
+	// JSON, or a data: URL for images (QR codes).
+	return fs.exec_direct('/usr/bin/vpnhub', args, 'text').then(function(t) {
+		t = String(t || '').trim();
+		if (t.indexOf('data:') == 0) return t;
+		var r = JSON.parse(t || 'null');
 		if (r && r.error) throw new Error(r.error);
 		return r;
 	});
@@ -66,16 +83,19 @@ return view.extend({
 	},
 
 	remove: function(u) {
-		if (!confirm('刪除用戶 ' + u.name + '？此操作無法復原。')) return;
-		return api('DELETE', '/api/users/' + u.id).then(this.reload.bind(this)).catch(fail);
+		return ask('刪除 ' + u.name + '？', '這位用戶的鏈接會立即失效，此操作無法復原。', '刪除用戶', true).then(function(ok) {
+			if (ok) return api('DELETE', '/api/users/' + u.id).then(this.reload.bind(this)).catch(fail);
+		}.bind(this));
 	},
 
 	reset: function(u) {
-		if (!confirm('重置 ' + u.name + ' 後，舊鏈接和密鑰立即失效，需要重新匯入。繼續？')) return;
-		return api('POST', '/api/users/' + u.id + '/reset', {}).then(function() {
-			ui.hideModal();
-			return this.reload();
-		}.bind(this)).catch(fail);
+		return ask('重置 ' + u.name + '？', '舊的訂閱鏈接和所有密鑰會立即失效，用戶需要重新匯入新鏈接。', '重置', true).then(function(ok) {
+			if (!ok) return;
+			return api('POST', '/api/users/' + u.id + '/reset', {}).then(function() {
+				ui.hideModal();
+				return this.reload();
+			}.bind(this)).catch(fail);
+		}.bind(this));
 	},
 
 	show: function(u) {

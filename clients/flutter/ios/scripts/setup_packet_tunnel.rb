@@ -54,8 +54,9 @@ end
 
 # Runner sources and entitlements.
 runner_group = project.main_group.find_subpath('Runner', false)
-unless app.source_build_phase.files_references.any? { |r| r.path == 'VpnCorePlugin.swift' }
-  app.add_file_references([runner_group.new_reference('VpnCorePlugin.swift')])
+%w[VpnCorePlugin.swift GlassTabBar.swift].each do |name|
+  next if app.source_build_phase.files_references.any? { |r| r.path == name }
+  app.add_file_references([runner_group.new_reference(name)])
 end
 unless runner_group.files.any? { |r| r.path == 'Runner.entitlements' }
   runner_group.new_reference('Runner.entitlements')
