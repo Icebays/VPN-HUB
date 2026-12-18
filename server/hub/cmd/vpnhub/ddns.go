@@ -93,6 +93,7 @@ func cmdDDNS(args []string) error {
 		}
 		d.Enabled = true
 	}
+	start := time.Now()
 	if err := call(*dir, "PUT", "/api/settings", s, nil); err != nil {
 		return err
 	}
@@ -102,9 +103,9 @@ func cmdDDNS(args []string) error {
 	}
 	// The server checks right after a change; show the outcome.
 	var st ddns.Status
-	for i := 0; i < 20; i++ {
+	for i := 0; i < 60; i++ {
 		time.Sleep(500 * time.Millisecond)
-		if call(*dir, "GET", "/api/ddns", nil, &st) == nil && st.State != "updating" && !st.CheckedAt.IsZero() {
+		if call(*dir, "GET", "/api/ddns", nil, &st) == nil && st.State != "updating" && st.CheckedAt.After(start) {
 			break
 		}
 	}

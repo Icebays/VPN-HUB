@@ -175,7 +175,11 @@ echo "==> firewall (fw4) rules"
 # fw4's input chain only sees the internal ports: accept those (vpnhub drops
 # any packet that hits them directly) plus the panel. The rotation range
 # itself is deliberately NOT opened.
-INTERNAL=$(sed -n 's/^  [a-z0-9-]* *[a-z+]*\/\([0-9]*\)$/\1/p' "$DATA_DIR/INITIAL-CREDENTIALS.txt" | tr '\n' ' ')
+# Ports come from the saved settings, so a re-install over existing data
+# opens the same ones.
+INTERNAL=$(jsonfilter -i "$DATA_DIR/config.json" -e '@.protocols[@.enabled=true].port' 2>/dev/null | tr '\n' ' ' | sed 's/ $//')
+LISTEN=$(jsonfilter -i "$DATA_DIR/config.json" -e '@.panel.listen' 2>/dev/null)
+[ -n "${LISTEN##*:}" ] && PANEL_PORT=${LISTEN##*:}
 while uci -q delete firewall.vpnhub_ports; do :; done
 while uci -q delete firewall.vpnhub_range; do :; done
 while uci -q delete firewall.vpnhub_panel; do :; done
@@ -228,5 +232,5 @@ fi
 
 echo
 echo "VPN-HUB is running on OpenWrt."
-grep -E "Admin panel|Username|Password" "$DATA_DIR/INITIAL-CREDENTIALS.txt" || true
+grep -E "Admin panel|Username|Password" "$DATA_DIR/INITIAL-CREDENTIALS.txt" 2>/dev/null || echo "Existing data kept: the admin panel and password are unchanged (reset with: vpnhub passwd <new> --dir $DATA_DIR)."
 echo "Manage users: LuCI → Services → VPN-HUB, the web panel, or: vpnhub user add <name> --dir $DATA_DIR"

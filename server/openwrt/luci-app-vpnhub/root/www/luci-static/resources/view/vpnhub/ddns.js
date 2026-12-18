@@ -60,6 +60,7 @@ return view.extend({
 
 	statusBox: function(st) {
 		var box = document.getElementById('dd-status') || E('div', { 'id': 'dd-status', 'class': 'cbi-section' });
+		if (st && !st.enabled) st = { enabled: false };
 		var head, lines = [];
 		if (!st) head = '無法讀取 DDNS 狀態';
 		else if (!st.enabled) head = 'DDNS 未啟用。填好下面的資料並儲存即可開始。';

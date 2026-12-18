@@ -737,6 +737,7 @@ function renderDDNS(d) {
   const box = $("#ddns-box");
   if (!box) return;
   if (!d) { box.innerHTML = `<p class="muted">無法讀取 DDNS 狀態。</p>`; return; }
+  if (!d.enabled) d = { enabled: false };
   const set = (t) => t && !String(t).startsWith("0001");
   let head;
   if (!d.enabled) head = "DDNS 未啟用";

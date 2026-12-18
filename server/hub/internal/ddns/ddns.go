@@ -14,6 +14,7 @@ import (
 	"log"
 	"net"
 	"net/http"
+	"os"
 	"strings"
 	"sync"
 	"time"
@@ -58,6 +59,7 @@ type Updater struct {
 	sent map[string]sent // "A" / "AAAA" -> last address the provider accepted
 	conf string          // fingerprint of the settings that sent was made with
 	next time.Time
+	wake chan struct{}
 }
 
 type sent struct {
@@ -73,6 +75,7 @@ func New(settings func() core.DDNSSettings) *Updater {
 		LookupIP: LookupIP,
 		st:       Status{State: "idle"},
 		sent:     map[string]sent{},
+		wake:     make(chan struct{}, 1),
 	}
 }
 
@@ -86,11 +89,15 @@ func (u *Updater) Status() Status {
 	return st
 }
 
-// Kick makes the next Run tick check right away (after settings change).
+// Kick makes Run check right away (after a settings change).
 func (u *Updater) Kick() {
 	u.mu.Lock()
 	u.next = time.Time{}
 	u.mu.Unlock()
+	select {
+	case u.wake <- struct{}{}:
+	default:
+	}
 }
 
 // Run checks every Interval (default 5 minutes) until ctx ends.
@@ -120,6 +127,7 @@ func (u *Updater) Run(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case <-t.C:
+		case <-u.wake:
 		}
 	}
 }
@@ -243,7 +251,7 @@ func Validate(set core.DDNSSettings) error {
 		}
 		return nil
 	case "cloudflare", "duckdns", "dynv6", "dnspod":
-		if err := need(set.Token, "Token"); err != nil {
+		if err := need(set.Token, " API Token"); err != nil {
 			return err
 		}
 		if set.Provider == "dnspod" && !strings.Contains(set.Token, ",") {
@@ -275,11 +283,19 @@ func Validate(set core.DDNSSettings) error {
 
 // ---- public IP ----
 
-// Lookup services, overridable for tests.
+// Lookup services, overridable for tests (and with VPNHUB_DDNS_LOOKUP4 /
+// VPNHUB_DDNS_LOOKUP6, space-separated URLs).
 var (
-	LookupV4 = []string{"https://api.ipify.org", "https://ipv4.icanhazip.com", "https://ifconfig.me/ip"}
-	LookupV6 = []string{"https://api6.ipify.org", "https://ipv6.icanhazip.com"}
+	LookupV4 = lookupList("VPNHUB_DDNS_LOOKUP4", "https://api.ipify.org", "https://ipv4.icanhazip.com", "https://ifconfig.me/ip")
+	LookupV6 = lookupList("VPNHUB_DDNS_LOOKUP6", "https://api6.ipify.org", "https://ipv6.icanhazip.com")
 )
+
+func lookupList(env string, def ...string) []string {
+	if v := strings.Fields(os.Getenv(env)); len(v) > 0 {
+		return v
+	}
+	return def
+}
 
 // LookupIP asks public services for this machine's address over network
 // ("tcp4" or "tcp6"), directly (never through a proxy, which would

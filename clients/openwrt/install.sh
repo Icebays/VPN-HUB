@@ -29,7 +29,7 @@ while [ $# -gt 0 ]; do
       done
       uci -q commit dhcp; /etc/init.d/dnsmasq reload 2>/dev/null || true
       rm -rf /www/luci-static/resources/view/vpnhub-client /usr/share/luci/menu.d/luci-app-vpnhub-client.json /usr/share/rpcd/acl.d/luci-app-vpnhub-client.json /tmp/luci-indexcache*
-      rm -rf /www/luci-static/vhos /usr/share/ucode/luci/template/themes/vhos /www/luci-static/resources/menu-vhos.js
+      rm -rf /www/luci-static/vhos /usr/share/ucode/luci/template/themes/vhos /www/luci-static/resources/menu-vhos.js /www/luci-static/resources/view/status/include/00_vhos_devices.js
       uci -q delete luci.themes.vhOS
       [ "$(uci -q get luci.main.mediaurlbase)" = /luci-static/vhos ] && uci -q set luci.main.mediaurlbase=/luci-static/bootstrap
       uci -q commit luci
@@ -168,6 +168,7 @@ www/luci-static/vhos/fonts/barlow-sc-500.woff2
 www/luci-static/vhos/fonts/barlow-sc-600.woff2
 www/luci-static/vhos/fonts/OFL.txt
 www/luci-static/resources/menu-vhos.js
+www/luci-static/resources/view/status/include/00_vhos_devices.js
 etc/uci-defaults/30_luci-theme-vhos"
     for f in $THEME_FILES; do
       mkdir -p "/$(dirname "$f")"
