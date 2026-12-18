@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/icebays/vpn-hub/server/hub/internal/core"
+	"github.com/icebays/vpn-hub/server/hub/internal/ddns"
 	"github.com/icebays/vpn-hub/server/hub/internal/gen"
 	"github.com/icebays/vpn-hub/server/hub/internal/hub"
 	"github.com/icebays/vpn-hub/server/hub/internal/update"
@@ -32,6 +33,7 @@ const usage = `vpnhub - VPN-HUB server control plane
 
 Usage:
   vpnhub update [check|now|tonight|cancel]   GitHub releases (hotfix now, larger updates at night)
+  vpnhub ddns [status|update|off]   dynamic DNS; vpnhub ddns set --provider P --domain D --token T
   vpnhub init   --host <public ip/domain> [--dir DIR] [--panel-port 8443] [--admin-pass PW]
                 [--firewall auto|nft|iptables|none] [--protocols vless-reality,hysteria2,...]
   vpnhub serve  [--dir DIR]
@@ -85,6 +87,8 @@ func main() {
 		err = cmdAPI(args)
 	case "update", "upgrade":
 		err = cmdUpdate(args)
+	case "ddns":
+		err = cmdDDNS(args)
 	case "version", "--version", "-v":
 		fmt.Println("vpnhub", version)
 	case "help", "-h", "--help":
@@ -203,6 +207,11 @@ func cmdServe(args []string) error {
 		store.Read(func(s *core.Settings, _ *core.State) { u = s.Update })
 		return u
 	}, func() { restart <- struct{}{} })
+	srv.DDNS = ddns.New(func() core.DDNSSettings {
+		var d core.DDNSSettings
+		store.Read(func(s *core.Settings, _ *core.State) { d = s.DDNS })
+		return d
+	})
 	log.Printf("vpnhub %s starting (data %s, firewall %s)", version, *dir, h.FW.Name())
 	errc := make(chan error, 3)
 	hubDone := make(chan error, 1)
@@ -214,6 +223,7 @@ func cmdServe(args []string) error {
 		}
 	}()
 	go srv.Updater.Run(ctx)
+	go srv.DDNS.Run(ctx)
 	select {
 	case <-ctx.Done():
 		<-hubDone

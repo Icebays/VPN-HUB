@@ -1,49 +1,55 @@
-#!/bin/sh
-# Packs the OpenWrt packages into one download per CPU and package format,
-# so a release has a few router files instead of thirty:
+#!/usr/bin/env bash
+# Builds the OpenWrt installers, one per router CPU and role:
 #
-#   VPN-HUB-openwrt-<cpu>-ipk.tar.gz   OpenWrt 24.10 and older (opkg)
-#   VPN-HUB-openwrt-<cpu>-apk.tar.gz   OpenWrt 25.12 and newer (apk)
+#   VPN-HUB-Client-OpenWrt-<cpu>.tar.gz   router as a client (whole-home VPN)
+#   VPN-HUB-Server-OpenWrt-<cpu>.tar.gz   router as a VPN-HUB server
 #
-# Each holds that CPU's packages, the CPU-independent ones, install.sh
-# (bundle-install.sh) and 使用方法.txt.
+# Each holds the install script and LuCI files from this checkout plus the
+# binaries (slim sing-box; vpnhub for the server), so it installs without
+# GitHub. The online install scripts download the same bundles. Works with
+# opkg (OpenWrt 24.10 and older) and apk (25.12 and newer) alike.
 #
-#   packaging/openwrt/make-bundles.sh <dir with .ipk/.apk files> <out dir>
-set -eu
-SRC=${1:?package dir}
-OUT=${2:?out dir}
-HERE=$(cd "$(dirname "$0")" && pwd)
+#   UPX_BIN=/path/to/upx packaging/openwrt/make-bundles.sh <sing-box dir> <dist dir> <out dir> [cpu...]
+#
+# <sing-box dir>: sing-box-<cpu> from build-sing-box.sh.
+# <dist dir>: vpnhub-linux-<cpu>.tar.gz from server/scripts/build-release.sh.
+# UPX_BIN (optional) packs the server's vpnhub (about 2.5 MB instead of 9 MB).
+set -euo pipefail
+
+SB=$(cd "${1:?sing-box dir}" && pwd)
+DIST=$(cd "${2:?dist dir}" && pwd)
+OUT=${3:?out dir}
+shift 3
+CPUS=${*:-"amd64 arm64 armv7 mipsle-softfloat mips-softfloat"}
+UPX_BIN=${UPX_BIN:-}
+ROOT=$(cd "$(dirname "$0")/../.." && pwd)
 mkdir -p "$OUT"
+OUT=$(cd "$OUT" && pwd)
 WORK=$(mktemp -d)
 trap 'rm -rf "$WORK"' EXIT
 
-n=0
-for sb in "$SRC"/sing-box-vpnhub*_*.ipk "$SRC"/sing-box-vpnhub*_*.apk; do
-  [ -f "$sb" ] || continue
-  base=${sb##*/}
-  fmt=${base##*.}
-  cpu=${base##*_}
-  cpu=${cpu%.*}
-  name=VPN-HUB-openwrt-$cpu-$fmt
-  dir=$WORK/$name
-  mkdir -p "$dir"
-  for p in "$SRC"/*."$fmt"; do
-    pb=${p##*/}
-    case "$pb" in
-      sing-box-vpnhub* | vpnhub* | luci-app-vpnhub* | luci-theme-vhos*) ;;
-      *) continue ;; # not ours (e.g. the Android app, also an .apk)
-    esac
-    case "$pb" in
-      *_"$cpu"."$fmt" | *_all.ipk) cp "$p" "$dir/" ;;
-      *_*) ;; # another CPU
-      *) cp "$p" "$dir/" ;; # .apk without a CPU suffix: any CPU
-    esac
-  done
-  cp "$HERE/bundle-install.sh" "$dir/install.sh"
-  chmod 755 "$dir/install.sh"
-  sed "s/@NAME@/$name/g" "$HERE/bundle-readme.txt" > "$dir/使用方法.txt"
-  tar -C "$WORK" -czf "$OUT/$name.tar.gz" "$name"
-  echo "$OUT/$name.tar.gz"
-  n=$((n + 1))
+pack() { # <bundle name>
+  tar --owner=0 --group=0 --numeric-owner -C "$WORK" -czf "$OUT/$1.tar.gz" "$1"
+  echo "$1.tar.gz  $(du -h "$OUT/$1.tar.gz" | cut -f1)"
+}
+
+for cpu in $CPUS; do
+  name=VPN-HUB-Client-OpenWrt-$cpu
+  d=$WORK/$name
+  mkdir -p "$d"
+  cp -r "$ROOT/clients/openwrt/." "$d/"
+  install -m755 "$SB/sing-box-$cpu" "$d/sing-box"
+  sed "s/@NAME@/$name/g" "$ROOT/packaging/openwrt/readme-client.txt" > "$d/使用方法.txt"
+  pack "$name"
+
+  name=VPN-HUB-Server-OpenWrt-$cpu
+  d=$WORK/$name
+  mkdir -p "$d"
+  cp -r "$ROOT/server/openwrt/." "$d/"
+  install -m755 "$SB/sing-box-$cpu" "$d/sing-box"
+  tar -xzf "$DIST/vpnhub-linux-$cpu.tar.gz" -C "$d" vpnhub
+  chmod 755 "$d/vpnhub"
+  if [ -n "$UPX_BIN" ]; then "$UPX_BIN" -q --lzma --best "$d/vpnhub" >/dev/null; fi
+  sed "s/@NAME@/$name/g" "$ROOT/packaging/openwrt/readme-server.txt" > "$d/使用方法.txt"
+  pack "$name"
 done
-[ "$n" -gt 0 ] || { echo "no sing-box-vpnhub packages in $SRC" >&2; exit 1; }

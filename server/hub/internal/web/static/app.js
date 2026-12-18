@@ -650,6 +650,7 @@ function group(title, desc, body, cls = "") {
 async function loadSettings() {
   settings = await api("GET", "settings");
   api("GET", "update").then(renderUpdate).catch(() => renderUpdate(null));
+  api("GET", "ddns").then(renderDDNS).catch(() => renderDDNS(null));
   const s = settings, p = s.protocols, r = s.rotation, c = s.client;
   const sw = (name, v, text) => `<label class="switch"><input type="checkbox" name="${name}" ${v ? "checked" : ""}>${esc(text)}</label>`;
   const inp = (name, v, text, type = "text", hint = "") => `<label class="field">${esc(text)}<input name="${name}" type="${type}" value="${esc(v)}">${hint ? `<small>${esc(hint)}</small>` : ""}</label>`;
@@ -657,6 +658,7 @@ async function loadSettings() {
   const proto = (on, name, fields) => `<div class="proto-set">${sw(on, eval0(on), name)}${fields}</div>`;
   const eval0 = (k) => ({ vl_on: p.vless_reality.enabled, hy_on: p.hysteria2.enabled, ss_on: p.shadowsocks.enabled, vm_on: p.vmess_ws.enabled, wg_on: p.wireguard.enabled, ov_on: p.openvpn.enabled }[k]);
   const up = s.update || {};
+  const dd = s.ddns || {};
   $("#settings-form").innerHTML =
     group("軟件更新", "修正版（例如 1.2.3 → 1.2.4）一發佈就安裝；功能更新在晚上的維護時段安裝。更新時服務會中斷幾秒。",
       `<div id="update-box" class="update-box" aria-live="polite"><p class="muted">正在讀取更新狀態…</p></div>
@@ -666,6 +668,21 @@ async function loadSettings() {
         ${inp("up_window", up.window || "03:00-05:00", "維護時段（伺服器時間）", "text", "例如 03:00-05:00")}</div>`) +
     group("伺服器", "客戶端連接時使用的名稱和地址。更換 IP 後在這裏修改，訂閱會自動更新。",
       inp("name", s.name, "名稱（顯示在客戶端）") + inp("public_host", s.public_host, "公開 IP 或域名"), "grid-2") +
+    group("DDNS 動態域名", "家用寬頻或雲伺服器換 IP 後自動更新域名，客戶端用域名連接就不怕 IP 變。",
+      `<div id="ddns-box" class="update-box" aria-live="polite"><p class="muted">正在讀取 DDNS 狀態…</p></div>
+      <div class="grid-2" style="display:grid;gap:16px">
+        ${sw("dd_on", dd.enabled, "啟用 DDNS")}
+        ${sw("dd_public", dd.use_as_public_host, "用這個域名作為公開地址")}
+        <label class="field">服務商<select name="dd_provider">${DDNS_PROVIDERS.map(([v, t]) => `<option value="${v}" ${v === (dd.provider || "cloudflare") ? "selected" : ""}>${esc(t)}</option>`).join("")}</select></label>
+        ${inp("dd_domain", dd.domain || "", "域名", "text", "例如 vpn.example.com 或 myname.duckdns.org")}
+        <div data-dd="cloudflare dnspod">${inp("dd_zone", dd.zone || "", "主域名（可留空）", "text", "例如 example.com，留空自動判斷")}</div>
+        <div data-dd="cloudflare duckdns dynv6 dnspod">${inp("dd_token", dd.token || "", "API Token", "password", "Cloudflare：有 DNS 編輯權限的 API Token；DNSPod：ID,Token")}</div>
+        <div data-dd="dyndns2">${inp("dd_server", dd.server || "", "更新伺服器", "text", "例如 members.dyndns.org")}</div>
+        <div data-dd="noip dynu dyndns2">${inp("dd_user", dd.username || "", "用戶名")}</div>
+        <div data-dd="noip dynu dyndns2">${inp("dd_pass", dd.password || "", "密碼", "password")}</div>
+        <div data-dd="custom">${inp("dd_url", dd.url || "", "更新網址", "text", "{ip}、{type}、{domain} 會被替換，例如 https://example.com/update?ip={ip}")}</div>
+        ${inp("dd_interval", dd.interval ? prettyDur(dd.interval) : "5m", "檢查間隔", "text", "最短 1m")}
+        ${sw("dd_v6", dd.ipv6, "同時更新 IPv6（AAAA）")}</div>`) +
     group("端口輪換", "定時為每個協議換上新的隨機端口；舊端口在寬限期內繼續可用，客戶端有時間更新。",
       `<div class="grid-3" style="display:grid;gap:16px">${sw("rot_enabled", r.enabled, "啟用定時輪換")}
         ${inp("rot_interval", prettyDur(r.interval), "輪換間隔", "text", "例如 6h、90m")}
@@ -707,6 +724,40 @@ async function loadSettings() {
         ${sel("fw_backend", s.firewall.backend, "防火牆後端", ["auto", "nft", "iptables", "none"])}</div>
       ${sw("fw_hide", s.firewall.hide_internal_ports, "隱藏內部端口（防掃描）")}`) +
     `<div class="save-bar"><span>端口與協議的修改會即時套用。</span><button class="btn primary" type="submit">儲存並套用</button></div>`;
+  const prov = $("#settings-form [name=dd_provider]");
+  const showProv = () => $$("#settings-form [data-dd]").forEach((el) => { el.hidden = !el.dataset.dd.split(" ").includes(prov.value); });
+  prov.addEventListener("change", showProv);
+  showProv();
+}
+const DDNS_PROVIDERS = [
+  ["cloudflare", "Cloudflare"], ["duckdns", "DuckDNS（免費）"], ["dynv6", "dynv6（免費）"], ["noip", "No-IP"],
+  ["dynu", "Dynu（免費）"], ["dnspod", "DNSPod（騰訊雲）"], ["dyndns2", "其他 DynDNS2 服務"], ["custom", "自訂網址"],
+];
+function renderDDNS(d) {
+  const box = $("#ddns-box");
+  if (!box) return;
+  if (!d) { box.innerHTML = `<p class="muted">無法讀取 DDNS 狀態。</p>`; return; }
+  if (!d.enabled) d = { enabled: false };
+  const set = (t) => t && !String(t).startsWith("0001");
+  let head;
+  if (!d.enabled) head = "DDNS 未啟用";
+  else if (d.state === "updating") head = `正在更新 ${esc(d.domain)}…`;
+  else if (d.error) head = `${esc(d.domain)} 更新失敗`;
+  else if (set(d.checked_at)) head = `${esc(d.domain)} → ${esc([d.ipv4, d.ipv6].filter(Boolean).join("、") || "—")}`;
+  else head = `${esc(d.domain)} 等待第一次更新`;
+  const bits = [];
+  if (set(d.checked_at)) bits.push(`上次檢查：${fmtAgo(d.checked_at)}`);
+  if (set(d.updated_at)) bits.push(`上次更改記錄：${fmtAgo(d.updated_at)}`);
+  if (d.message && !d.error) bits.push(esc(d.message));
+  const err = d.error ? `<p class="note bad">${esc(d.error)}</p>` : "";
+  const actions = d.enabled ? `<div class="update-actions"><button class="btn sm" type="button" id="ddns-now">立即更新</button></div>` : "";
+  box.innerHTML = `<div class="update-head"><b>${head}</b><span>${bits.join("，") || (d.enabled ? "" : "填好下面的資料並儲存即可開始。")}</span></div>${err}${actions}`;
+  const b = $("#ddns-now", box);
+  if (b) b.addEventListener("click", async () => {
+    b.disabled = true;
+    try { renderDDNS(await api("POST", "ddns/update")); toast("DDNS 已更新"); }
+    catch (e) { toast(e.message, true); api("GET", "ddns").then(renderDDNS).catch(() => {}); }
+  });
 }
 $("#settings-form").addEventListener("submit", async (e) => {
   e.preventDefault();
@@ -732,6 +783,11 @@ $("#settings-form").addEventListener("submit", async (e) => {
   Object.assign(s.client, { bypass_cn: on("cl_bypass"), remote_dns: g("cl_remote"), local_dns: g("cl_local"), update_interval_hours: num(g("cl_update")) });
   Object.assign(s.panel, { listen: g("pn_listen"), path: g("pn_path"), tls: g("pn_tls"), domain: g("pn_domain"), public_url: g("pn_public").trim(), trusted_proxies: g("pn_proxies").trim() });
   Object.assign(s.firewall, { backend: g("fw_backend"), hide_internal_ports: on("fw_hide") });
+  s.ddns = Object.assign(s.ddns || {}, {
+    enabled: on("dd_on"), provider: g("dd_provider"), domain: g("dd_domain").trim(), zone: g("dd_zone").trim(),
+    token: g("dd_token").trim(), username: g("dd_user").trim(), password: g("dd_pass"), server: g("dd_server").trim(),
+    url: g("dd_url").trim(), ipv6: on("dd_v6"), interval: g("dd_interval").trim() || "5m", use_as_public_host: on("dd_public"),
+  });
   s.update = Object.assign(s.update || {}, { auto_hotfix: on("up_hotfix"), auto_major: on("up_major"), window: g("up_window").trim() });
   const btn = $(".save-bar button", e.target);
   btn.disabled = true;

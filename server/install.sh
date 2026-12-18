@@ -116,6 +116,21 @@ command -v systemctl >/dev/null || die "systemd is required (on Alpine use the D
 TMP=$(mktemp -d)
 trap 'rm -rf "$TMP"' EXIT
 
+# Release files: each version's VPN-HUB-Server-Linux-<CPU>.tar.gz is in the
+# "files-<tag>" release beside it (the release itself only has the apps).
+# Releases before v3.0.1 had vpnhub-linux-<CPU>.tar.gz in the release itself.
+release_file() { # <name> <output file> [name in releases before v3.0.1]
+  if [ -z "${RELEASE_TAG:-}" ]; then
+    RELEASE_TAG=$VERSION
+    if [ "$RELEASE_TAG" = latest ]; then
+      RELEASE_TAG=$(curl -fsSLI -o /dev/null -w '%{url_effective}' "https://github.com/$REPO/releases/latest") || return 1
+      RELEASE_TAG=${RELEASE_TAG##*/}
+    fi
+  fi
+  curl -fsL --retry 3 -o "$2" "https://github.com/$REPO/releases/download/files-$RELEASE_TAG/$1" ||
+    curl -fsL --retry 3 -o "$2" "https://github.com/$REPO/releases/download/$RELEASE_TAG/${3:-$1}"
+}
+
 # ---- sing-box ----
 info "Installing sing-box $SING_BOX_VERSION ($ARCH)"
 # The -musl builds are static (the plain amd64/arm64 ones need glibc); not
@@ -137,13 +152,9 @@ if [ $FROM_SOURCE = 1 ]; then
   SRC=$(cd "$(dirname "$0")/hub" 2>/dev/null && pwd) || die "run --from-source from a checkout of the repository"
   (cd "$SRC" && CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X main.version=source" -o "$TMP/vpnhub" ./cmd/vpnhub)
 else
-  if [ "$VERSION" = latest ]; then
-    URL="https://github.com/$REPO/releases/latest/download/vpnhub-linux-$ARCH.tar.gz"
-  else
-    URL="https://github.com/$REPO/releases/download/$VERSION/vpnhub-linux-$ARCH.tar.gz"
-  fi
   info "Downloading vpnhub ($ARCH)"
-  curl -fL --retry 3 -o "$TMP/vpnhub.tgz" "$URL" || die "download failed: $URL (no release yet? use --from-source)"
+  release_file "VPN-HUB-Server-Linux-$ARCH.tar.gz" "$TMP/vpnhub.tgz" "vpnhub-linux-$ARCH.tar.gz" ||
+    die "could not download VPN-HUB-Server-Linux-$ARCH.tar.gz ($VERSION) from github.com/$REPO (no release yet? use --from-source)"
   tar -xzf "$TMP/vpnhub.tgz" -C "$TMP"
 fi
 install -m 755 "$TMP/vpnhub" "$BIN_DIR/vpnhub"

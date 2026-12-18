@@ -76,9 +76,12 @@ func TestCheckAndInstall(t *testing.T) {
 				Name string `json:"name"`
 				URL  string `json:"browser_download_url"`
 			}
+			// v1.2.9 keeps its server files in the files-v1.2.9 companion.
 			rels := []map[string]any{
+				{"tag_name": "files-v1.2.9", "prerelease": true, "assets": []asset{{AssetName(), srv.URL + "/a"}, {"SHA256SUMS", srv.URL + "/s"}}},
 				{"tag_name": "v1.3.0-rc1", "prerelease": true},
-				{"tag_name": "v1.2.9", "body": "fix", "assets": []asset{{AssetName(), srv.URL + "/a"}, {"SHA256SUMS", srv.URL + "/s"}}},
+				{"tag_name": "v1.2.9", "body": "fix", "assets": []asset{{"VPN-HUB-Android.apk", srv.URL + "/apk"}}},
+				{"tag_name": "files-v1.2.4", "prerelease": true, "assets": []asset{{AssetName(), srv.URL + "/old"}}},
 				{"tag_name": "v1.2.4"},
 			}
 			_ = json.NewEncoder(w).Encode(rels)
@@ -201,5 +204,48 @@ func TestHandoff(t *testing.T) {
 		if c.run && (ran != c.saved || env[len(env)-1] != handoffEnv+"=1") {
 			t.Errorf("exec %q env %v", ran, env[len(env)-1:])
 		}
+	}
+}
+
+// Releases before v3.0.1 carried vpnhub-linux-<arch>.tar.gz in the release itself.
+func TestInstallLegacyName(t *testing.T) {
+	var tgz bytes.Buffer
+	gz := gzip.NewWriter(&tgz)
+	tw := tar.NewWriter(gz)
+	bin := []byte("legacy")
+	_ = tw.WriteHeader(&tar.Header{Name: "vpnhub", Mode: 0o755, Size: int64(len(bin)), Typeflag: tar.TypeReg})
+	_, _ = tw.Write(bin)
+	_ = tw.Close()
+	_ = gz.Close()
+	sum := sha256.Sum256(tgz.Bytes())
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/s" {
+			_, _ = w.Write([]byte(hex.EncodeToString(sum[:]) + "  " + LegacyAssetName() + "\n"))
+			return
+		}
+		_, _ = w.Write(tgz.Bytes())
+	}))
+	defer srv.Close()
+	exe := filepath.Join(t.TempDir(), "vpnhub")
+	exePath = func() (string, error) { return exe, nil }
+	defer func() { exePath = target }()
+	rel := &release{Tag: "v2.0.2"}
+	rel.Assets = append(rel.Assets,
+		struct {
+			Name string `json:"name"`
+			URL  string `json:"browser_download_url"`
+			Size int64  `json:"size"`
+		}{Name: LegacyAssetName(), URL: srv.URL + "/a"},
+		struct {
+			Name string `json:"name"`
+			URL  string `json:"browser_download_url"`
+			Size int64  `json:"size"`
+		}{Name: "SHA256SUMS", URL: srv.URL + "/s"})
+	u := New("v2.0.1", func() core.UpdateSettings { return core.UpdateSettings{} }, nil)
+	if err := u.install(context.Background(), rel); err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := os.ReadFile(exe); !bytes.Equal(b, bin) {
+		t.Fatalf("got %q", b)
 	}
 }

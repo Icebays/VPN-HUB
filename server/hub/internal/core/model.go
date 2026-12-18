@@ -81,6 +81,36 @@ type Settings struct {
 	Protocols ProtocolSettings `json:"protocols"`
 	Client    ClientSettings   `json:"client"`
 	Update    UpdateSettings   `json:"update"`
+	DDNS      DDNSSettings     `json:"ddns"`
+}
+
+// DDNSSettings keeps a DNS name pointing at the server's public IP, so a
+// new IP (for example after the old one was blocked) reaches clients that
+// connect by name without anyone changing their settings.
+type DDNSSettings struct {
+	Enabled bool `json:"enabled"`
+	// Provider: cloudflare, duckdns, dynv6, noip, dynu, dyndns2, dnspod or custom.
+	Provider string `json:"provider"`
+	// Domain is the full name to update, e.g. "vpn.example.com".
+	Domain string `json:"domain"`
+	// Zone is the DNS zone (e.g. "example.com") for Cloudflare and DNSPod;
+	// found automatically when empty.
+	Zone string `json:"zone,omitempty"`
+	// Token: API token (Cloudflare, DuckDNS, dynv6) or "ID,Token" (DNSPod).
+	Token    string `json:"token,omitempty"`
+	Username string `json:"username,omitempty"`
+	Password string `json:"password,omitempty"`
+	// Server is the update host of a generic DynDNS2 service.
+	Server string `json:"server,omitempty"`
+	// URL is called for the custom provider; {ip}, {type} and {domain}
+	// are replaced.
+	URL string `json:"url,omitempty"`
+	// IPv6 also keeps an AAAA record up to date.
+	IPv6 bool `json:"ipv6,omitempty"`
+	// Interval between checks of the public IP (default 5m).
+	Interval Duration `json:"interval,omitempty"`
+	// UseAsPublicHost makes Domain the address in every subscription.
+	UseAsPublicHost bool `json:"use_as_public_host,omitempty"`
 }
 
 // UpdateSettings controls updates from GitHub releases. A hotfix (same

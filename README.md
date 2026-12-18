@@ -26,16 +26,16 @@
 
    | 裝置 | 下載 |
    |---|---|
-   | Android | [VPN-HUB-android-arm64.apk](https://github.com/icebays/vpn-hub/releases/latest/download/VPN-HUB-android-arm64.apk) |
-   | iPhone / iPad | [VPN-HUB-ios-unsigned.ipa](https://github.com/icebays/vpn-hub/releases/latest/download/VPN-HUB-ios-unsigned.ipa)（需自行簽名，見 [iOS 簽名](#ios-簽名)） |
-   | Mac | [VPN-HUB-macos-universal.dmg](https://github.com/icebays/vpn-hub/releases/latest/download/VPN-HUB-macos-universal.dmg) |
-   | Windows | [VPN-HUB-windows-x64.zip](https://github.com/icebays/vpn-hub/releases/latest/download/VPN-HUB-windows-x64.zip) |
-   | Linux 桌面 | [VPN-HUB-linux-x64.tar.gz](https://github.com/icebays/vpn-hub/releases/latest/download/VPN-HUB-linux-x64.tar.gz) |
+   | Android 手機 / 平板 | [VPN-HUB-Client-Android.apk](https://github.com/icebays/vpn-hub/releases/latest/download/VPN-HUB-Client-Android.apk)（所有 Android 裝置通用） |
+   | iPhone / iPad | [VPN-HUB-Client-iOS-unsigned.ipa](https://github.com/icebays/vpn-hub/releases/latest/download/VPN-HUB-Client-iOS-unsigned.ipa)（需自行簽名，見 [iOS 簽名](#ios-簽名)） |
+   | Mac | [VPN-HUB-Client-macOS.dmg](https://github.com/icebays/vpn-hub/releases/latest/download/VPN-HUB-Client-macOS.dmg) |
+   | Windows | [VPN-HUB-Client-Windows.zip](https://github.com/icebays/vpn-hub/releases/latest/download/VPN-HUB-Client-Windows.zip) |
+   | Linux 桌面 | [VPN-HUB-Client-Linux.tar.gz](https://github.com/icebays/vpn-hub/releases/latest/download/VPN-HUB-Client-Linux.tar.gz) |
    | OpenWrt 路由器 | 一行指令安裝，見 [OpenWrt 路由器客戶端](#openwrt-路由器客戶端全屋翻牆) |
 
 3. **加入伺服器**：App 掃描面板上用戶的二維碼，或貼上 `vpnhub://` 鏈接，按連接。第三方客戶端（Shadowrocket、Clash、v2rayN 等）用面板上的訂閱鏈接。
 
-每個版本的 [Releases 頁面](https://github.com/icebays/vpn-hub/releases/latest) 頂部都有同樣的步驟。只需要下載以 `VPN-HUB-` 開頭的檔案；其餘檔案供安裝腳本和自動更新使用。
+每個版本的 [Releases 頁面](https://github.com/icebays/vpn-hub/releases/latest) 只有這五個 App，頂部有同樣的步驟。檔名寫明用途：`VPN-HUB-Client-<裝置>` 是客戶端，`VPN-HUB-Server-<裝置>` 是伺服器。伺服器程式和路由器安裝包放在旁邊的 `files-<版本>` 預發佈版本，由安裝指令和面板自動更新下載，不用理會。
 
 ## 功能
 
@@ -49,14 +49,32 @@
 | 隱藏內部端口 | sing-box 的真實端口只接受經 NAT 轉入的連接，直接掃描內部端口無回應 |
 | 多用戶 | 每個用戶獨立 UUID / 密碼 / WireGuard 金鑰 / 訂閱 token，可設定到期日、停用、重置 |
 | 管理面板 | 繁體中文網頁面板：總覽（輪換時鐘、健康狀況）、用戶管理（QR 碼、鏈接；每位用戶的在線狀態、使用中的協議、用量和現時上下載速度，每 3 秒更新）、封鎖紀錄、設定、手動輪換；跟隨系統深淺色；可放在 Cloudflare / nginx 等 CDN 或反向代理後面 |
+| DDNS 動態域名 | 伺服器（Linux、Docker、OpenWrt）和 OpenWrt 路由器客戶端都可自動更新域名：Cloudflare、DuckDNS、dynv6、No-IP、Dynu、DNSPod（騰訊雲）、其他 DynDNS2 服務、自訂網址，支援 IPv6；伺服器可把域名設為所有訂閱的公開地址 |
 | 軟件更新 | 面板一鍵從 GitHub 更新（Linux、Docker、OpenWrt 均可）：修正版即時自動安裝，功能更新在凌晨維護時段安裝，核對 SHA256 |
-| OpenWrt LuCI | 伺服器和客戶端都有 LuCI 介面（服務 → VPN-HUB），亦提供 `.ipk`（opkg）和 `.apk`（OpenWrt 25.12+）套件 |
+| OpenWrt LuCI | 伺服器和客戶端都有 LuCI 介面（服務 → VPN-HUB）；同一個安裝包適用 opkg（24.10 或更舊）和 apk（25.12 或更新） |
 | LuCI 主題 vhOS | 和管理面板同一套配色（海軍藍，跟隨系統深色 / 淺色），左側可摺疊選單、同款開場光束登入頁，手機可用；狀態總覽有雷達式「區域網絡裝置」掃描（在線數目、裝置類型、Wi-Fi / 有線）；OpenWrt 所有原有功能照用 |
 | 細容量路由器 | OpenWrt 用精簡版 sing-box（只含用到的協議，UPX 壓縮），約 10 MB，官方版約 90 MB；整套客戶端約 10–12 MB |
 | 暫停 VPN | App 可暫停 15 分鐘 / 30 分鐘 / 2 小時，時間到自動恢復 |
 | 路由器聯動 | App 自動發現區域網絡內的 VPN-HUB 路由器（包括子路由 / 旁路由之下），密碼或二維碼配對一次後可在 App 內查看線路、切換節點、改設定，逐部裝置揀全局 / 分流 / 直連，自訂網域規則；連上這部路由器的網絡時 App 自動暫停本機 VPN，避免重複翻牆（手動開啟則不會暫停） |
 | 訂閱 | 同一鏈接按 User-Agent 自動輸出 sing-box JSON / Clash (mihomo) YAML / V2Ray base64；另有 WireGuard `.conf` 與 OpenVPN `.ovpn` |
 | 分流 | 客戶端可選「國內網站直連」（geosite-cn / geoip-cn） |
+
+## v3.0.1 更新
+
+- **DDNS 動態域名**：所有伺服器（Linux、Docker、OpenWrt）和 OpenWrt 路由器客戶端都可以自動更新域名，家用寬頻換 IP 也不用改設定。支援 Cloudflare、DuckDNS、dynv6、No-IP、Dynu、DNSPod（騰訊雲）、其他 DynDNS2 服務和自訂網址，可同時更新 IPv6。設定方法見 [DDNS 動態域名](#ddns-動態域名)。
+- **下載頁面重新整理**：一部裝置一個檔案，檔名寫明是客戶端還是伺服器、用在哪種裝置：
+
+  | 以前 | 現在 |
+  |---|---|
+  | Android 有 arm64 和 x86_64 兩個 APK | 一個通用的 `VPN-HUB-Client-Android.apk` |
+  | `VPN-HUB-Android.apk`、`VPN-HUB-macOS.dmg` 等 | `VPN-HUB-Client-Android.apk`、`VPN-HUB-Client-macOS.dmg` 等 |
+  | 路由器離線包按 CPU 和套件格式（ipk / apk）分成 10 個，客戶端和伺服器混在同一個包 | 每款 CPU 一個 `VPN-HUB-Client-OpenWrt-<CPU>` 和一個 `VPN-HUB-Server-OpenWrt-<CPU>`，opkg 和 apk 通用 |
+  | 伺服器程式 `vpnhub-linux-<CPU>.tar.gz` | `VPN-HUB-Server-Linux-<CPU>.tar.gz` |
+  | 精簡版 sing-box 獨立一個檔案 | 已放進路由器安裝包 |
+
+  Releases 頁面只放五個 App；伺服器程式、路由器安裝包和 `SHA256SUMS` 放在 `files-<版本>` 預發佈版本，由安裝指令和面板自動更新使用。路由器一行安裝指令也改為下載這些安裝包。
+- **修正**：OpenWrt 伺服器重新安裝時按已儲存的設定開放防火牆端口；用安裝指令安裝 OpenWrt 客戶端時一併安裝 vhOS 的「連線裝置」列表；路由器沒網絡時安裝腳本不會因更新軟件源失敗而中止。
+- **升級**：v2.0.2 或更早的伺服器，舊版的面板更新認不出新檔名，請重新執行一次安裝指令（設定和用戶會保留），之後面板更新恢復正常；Docker 版執行 `docker compose pull && docker compose up -d`。Android 如提示「與現有套件衝突」，先解除安裝舊版再安裝（以前的版本每次用不同的簽名）。
 
 ## v2.0.2 更新
 
@@ -296,8 +314,8 @@ docker compose exec vpnhub vpnhub user add bob
 sh -c "$(wget -qO- https://raw.githubusercontent.com/icebays/vpn-hub/main/server/openwrt/install.sh)" -- --host <WAN IP 或 DDNS> --user alice
 ```
 
-路由器連不上 GitHub 時，用 Releases 的離線安裝包 `VPN-HUB-openwrt-<CPU>-<ipk|apk>.tar.gz`（CPU 對照表見 Releases 頁面），解壓後執行
-`sh install.sh server --host <WAN IP 或 DDNS> --user alice`。管理介面在 LuCI「服務 → VPN-HUB」。
+路由器連不上 GitHub 時，在電腦下載 `VPN-HUB-Server-OpenWrt-<CPU>.tar.gz`（Releases 頁面「路由器連不上 GitHub？」有 CPU 對照表和下載連結；opkg 和 apk 通用），上載到路由器 `/tmp` 解壓，然後執行
+`sh VPN-HUB-Server-OpenWrt-<CPU>/install.sh --host <WAN IP 或 DDNS> --user alice`。管理介面在 LuCI「服務 → VPN-HUB」。
 
 路由器需有公網 IP（或上層光貓把輪換範圍端口轉發到路由器）。支援 x86_64、aarch64、armv7/v6/v5、mipsel/mips（softfloat）、mips64、riscv64、loongarch64。
 
@@ -314,11 +332,41 @@ vpnhub user list | show alice | reset alice | disable alice | enable alice | del
 vpnhub rotate                     # 立即輪換所有協議端口（vpnhub rotate hysteria2 只換一個）
 vpnhub passwd <新密碼>             # 重設管理員密碼
 vpnhub update                     # 檢查 GitHub 新版本（update now 立即安裝，update tonight 在維護時段安裝）
+vpnhub ddns                       # DDNS 狀態（ddns update 立即更新，ddns set ... 設定，ddns off 關閉）
 ```
 
 - **軟件更新**：面板「設定 → 軟件更新」可檢查及安裝 GitHub 上的新版本。修正版（1.2.3 → 1.2.4）預設發佈後自動安裝；功能更新（1.2 → 1.3）預設在凌晨 03:00–05:00 安裝。每次更新都會核對 SHA256SUMS，舊版本保留為 `vpnhub.old`。Docker 版同樣可在面板更新（見上方 Docker 一節）。
 
 `vpnhub user show alice` 會列出：App 匯入鏈接（`vpnhub://import?...`）、訂閱鏈接、各協議分享鏈接。
+
+### DDNS 動態域名
+
+伺服器沒有固定 IP（例如家用寬頻、會換 IP 的雲主機）時，讓域名自動跟着 IP 走。每 5 分鐘檢查一次公網 IP，有變才更新；每天另外確認一次，免費服務不會因為太久沒更新而收回域名。
+
+- **管理面板**：「設定 → DDNS 動態域名」，揀服務商、填域名和 Token（或用戶名 / 密碼），儲存後立即更新，上方顯示目前 IP 和結果。開啟「用這個域名作為公開地址」，所有用戶的訂閱自動改用域名連接。
+- **OpenWrt**：LuCI「服務 → VPN-HUB → DDNS」。
+- **命令列**：
+
+```bash
+vpnhub ddns set --provider cloudflare --domain vpn.example.com --token <API Token> --public-host
+vpnhub ddns set --provider duckdns --domain myname.duckdns.org --token <Token>
+vpnhub ddns set --provider noip --domain myname.ddns.net --user <用戶名> --pass <密碼>
+vpnhub ddns set --provider dnspod --domain vpn.example.com --token <ID>,<Token>
+vpnhub ddns                       # 狀態
+vpnhub ddns update                # 立即更新
+vpnhub ddns off                   # 關閉
+```
+
+| 服務商 | 需要 |
+|---|---|
+| Cloudflare | 有「Zone:Read」和「DNS:Edit」權限的 API Token；記錄不存在時自動建立（不經 Cloudflare 代理） |
+| DuckDNS、dynv6 | 網站上的 Token |
+| No-IP、Dynu | 帳戶用戶名和密碼（Dynu 可用 IP 更新密碼） |
+| DNSPod（騰訊雲） | `ID,Token` 格式的 API Token |
+| 其他 DynDNS2 服務 | 更新伺服器（例如 `members.dyndns.org`）、用戶名、密碼 |
+| 自訂網址 | 任何 http(s) 網址，`{ip}`、`{type}`（A / AAAA）、`{domain}` 會被替換 |
+
+可加 `--ipv6` 同時更新 AAAA 記錄，`--interval 10m` 改檢查間隔，`--zone example.com` 指定主域名（Cloudflare / DNSPod，一般自動判斷）。
 
 ## 客戶端
 
@@ -335,11 +383,11 @@ vpnhub update                     # 檢查 GitHub 新版本（update now 立即�
 
 | 平台 | 安裝 | 說明 |
 |---|---|---|
-| Android 7+ | Releases 下載 `VPN-HUB-android-arm64.apk` | 系統 VPN（VpnService），需允許 VPN 權限 |
+| Android 7+ | Releases 下載 `VPN-HUB-Client-Android.apk`（手機、平板、x86 模擬器通用） | 系統 VPN（VpnService），需允許 VPN 權限 |
 | iOS 15+ | 需自行簽名（見下） | NetworkExtension 封包隧道 |
-| macOS 12+ | `VPN-HUB-macos-universal.dmg` | 拖入「應用程式」；未簽名：首次打開前執行 `xattr -cr /Applications/VPN-HUB.app` |
-| Windows 10+ | `VPN-HUB-windows-x64.zip` | 解壓後執行 `vpnhub.exe`；TUN 模式需「以系統管理員身分執行」 |
-| Linux | `VPN-HUB-linux-x64.tar.gz` | 代理模式：在系統 / 瀏覽器設定 SOCKS5/HTTP `127.0.0.1:2080`；TUN 模式會要求 root 密碼 |
+| macOS 12+ | `VPN-HUB-Client-macOS.dmg` | 拖入「應用程式」；未簽名：首次打開前執行 `xattr -cr /Applications/VPN-HUB.app` |
+| Windows 10+ | `VPN-HUB-Client-Windows.zip` | 解壓後執行 `vpnhub.exe`；TUN 模式需「以系統管理員身分執行」 |
+| Linux | `VPN-HUB-Client-Linux.tar.gz`（解壓後執行 `VPN-HUB/vpnhub`） | 代理模式：在系統 / 瀏覽器設定 SOCKS5/HTTP `127.0.0.1:2080`；TUN 模式會要求 root 密碼 |
 
 桌面版有兩種模式（設定頁切換）：**系統代理**（免管理員權限）與 **TUN 全局**（接管所有程式流量）。
 
@@ -356,7 +404,7 @@ flutter build ipa                                     # 或用 Xcode 打開 ios/
 ```
 
 在 Apple Developer 網站為 `BUNDLE_ID` 和 `BUNDLE_ID.PacketTunnel` 啟用 **Network Extensions** 與 **App Groups**（`group.BUNDLE_ID`）。
-CI 產出的 `VPN-HUB-ios-unsigned.ipa` 也可用 Sideloadly 等工具配合你的開發者帳號重新簽名。
+CI 產出的 `VPN-HUB-Client-iOS-unsigned.ipa` 也可用 Sideloadly 等工具配合你的開發者帳號重新簽名。
 
 ### OpenWrt 路由器客戶端（全屋翻牆）
 
@@ -364,26 +412,27 @@ CI 產出的 `VPN-HUB-ios-unsigned.ipa` 也可用 Sideloadly 等工具配合你�
 sh -c "$(wget -qO- https://raw.githubusercontent.com/icebays/vpn-hub/main/clients/openwrt/install.sh)" -- 'vpnhub://import?...'
 ```
 
-路由器連不上 GitHub 時，在電腦下載 Releases 的離線安裝包 `VPN-HUB-openwrt-<CPU>-<ipk|apk>.tar.gz`（`ipk` 給 OpenWrt 24.10 或更舊，`apk` 給 25.12 或更新；CPU 對照表見 Releases 頁面），上載到路由器 `/tmp` 解壓，然後執行
-`sh install.sh client 'vpnhub://import?...'`。安裝包內的 `使用方法.txt` 有完整步驟；kmod-tun 等依賴仍需連到 OpenWrt 軟件源。
+路由器連不上 GitHub 時，在電腦下載 `VPN-HUB-Client-OpenWrt-<CPU>.tar.gz`（opkg 和 apk 通用；Releases 頁面「路由器連不上 GitHub？」有 CPU 對照表和下載連結），上載到路由器 `/tmp` 解壓，然後執行
+`sh VPN-HUB-Client-OpenWrt-<CPU>/install.sh 'vpnhub://import?...'`。安裝包內的 `使用方法.txt` 有完整步驟；kmod-tun 等依賴仍需連到 OpenWrt 軟件源。
 
 **容量**：路由器用的 sing-box 是精簡版，只編譯 VPN-HUB 用到的協議（VLESS-Reality、VMess、Shadowsocks、Hysteria2、WireGuard、OpenVPN、TUN），再用 UPX 壓縮；
 LuCI 的 JS / CSS 打包時已壓縮，主題字型只保留拉丁字母。安裝後大小（實測）：
 
-| 套件 | 安裝後大小 | 原本 |
+| 部分 | 安裝後大小 | 原本 |
 |---|---|---|
-| `sing-box-vpnhub` | 9.5 MB（mips）、9.7 MB（mipsel / armv7）、10 MB（arm64）、12 MB（x86_64） | 官方版 85–103 MB |
+| sing-box（精簡版） | 9.5 MB（mips）、9.7 MB（mipsel / armv7）、10 MB（arm64）、12 MB（x86_64） | 官方版 85–103 MB |
 | `vpnhub`（只有伺服器需要） | 2.5 MB（arm64 / mipsel）、2.9 MB（x86_64） | 8.5–10 MB |
-| `vpnhub-client` + `luci-app-vpnhub-client` | 約 140 KB | |
-| `luci-theme-vhos` | 約 75 KB | |
+| 路由器客戶端 + LuCI | 約 140 KB | |
+| vhOS 主題 | 約 75 KB | |
 
 UPX 壓縮的程式啟動時會先解壓到記憶體，比未壓縮版多用約 10 MB RAM，建議路由器有 128 MB RAM 或以上。
-安裝腳本會優先下載 Release 上的精簡版（`sing-box-slim-<版本>-linux-<CPU>.tar.gz`），下載不到才用官方版。
+精簡版已包含在路由器安裝包內（一行安裝指令也是下載同一個安裝包）。
 
 安裝 sing-box（TUN + auto_redirect），每 30 分鐘更新訂閱、每 3 分鐘測試所有節點：按成功率、延遲和穩定度智能選擇線路，
 連續失敗的端口 / 協議自動回報伺服器換新。
 
 - **LuCI**：「服務 → VPN-HUB 客戶端」查看線路和最近動態、切換節點、匯入訂閱；「設定」頁可改選擇方式、偏好（平衡 / 速度 / 穩定）、國內直連、自動回報。
+- **DDNS**：「設定」頁下方的「DDNS 動態域名」，服務商和伺服器版相同（見 [DDNS 動態域名](#ddns-動態域名)）。地址取自路由器的 WAN 介面（WAN 是內網地址時，經 WAN 介面向外查詢），不會誤報 VPN 伺服器的 IP；每 5 分鐘和 WAN 重新連線時檢查。指令：`vpnhub-client ddns`（狀態）、`vpnhub-client ddns update force`（立即更新）；設定存於 `uci show vpnhub_client.ddns`。
 - **vhOS 主題**：安裝時一併裝上並設為 LuCI 主題（需要 OpenWrt 23.05 或更新）；不想用可加 `--no-theme`，或在「系統 → 系統 → 語言與樣式」換回 Bootstrap。
 - **App 配對**：LuCI 按「顯示配對二維碼」，用手機 App 掃描；或在 App 輸入路由器管理密碼。只需配對一次。
 - **逐部裝置設定**：在 App 的路由器頁面點選區域網絡內任何一部裝置，揀「全局」（全部經 VPN）、「分流」（跟路由器規則，例如國內直連）或「直連」（不用 VPN，走普通網絡）。按 MAC 地址識別，裝置換 IP 都有效。
@@ -433,7 +482,10 @@ flutter build apk --split-per-abi --target-platform android-arm64,android-x64
 
 - `.github/workflows/ci.yml`：每次推送執行伺服器單元測試（所有產生的設定都經 `sing-box check` 驗證）、端到端測試（nftables 與 iptables 兩種後端）、Flutter 靜態分析、shellcheck。
 - `.github/workflows/release.yml`：推送 `v*` tag（例如 `git tag v2.0.0 && git push origin v2.0.0`）後自動編譯並發佈：
-  vpnhub 全架構壓縮包、Docker 映像（ghcr.io）、APK、未簽名 IPA、macOS DMG、Windows / Linux App、OpenWrt 離線安裝包（每款 CPU 的 `.ipk` / `.apk` 套件，`packaging/openwrt/build-packages.sh` + `make-bundles.sh`）。
+  - `v<版本>`（Releases 頁面）：五個客戶端 App——`VPN-HUB-Client-Android.apk`（通用 APK）、`-iOS-unsigned.ipa`、`-macOS.dmg`、`-Windows.zip`、`-Linux.tar.gz`。
+  - `files-v<版本>`（預發佈，安裝指令和面板更新用）：`VPN-HUB-Server-Linux-<CPU>.tar.gz`（12 款 CPU）、`VPN-HUB-Client-OpenWrt-<CPU>.tar.gz` 和 `VPN-HUB-Server-OpenWrt-<CPU>.tar.gz`（各 5 款 CPU，`packaging/openwrt/make-bundles.sh`）、`SHA256SUMS`。
+  - Docker 映像推送到 `ghcr.io/icebays/vpn-hub`。
+  - 想要 `.ipk` / `.apk` 套件可自行用 `packaging/openwrt/build-packages.sh` 建置。
   - Android 正式簽名（可選）：在 repo Secrets 設定 `ANDROID_KEYSTORE_BASE64`、`ANDROID_KEYSTORE_PASSWORD`、`ANDROID_KEY_ALIAS`、`ANDROID_KEY_PASSWORD`，否則使用 debug 簽名。
 
 ## 測試狀態
@@ -464,7 +516,7 @@ clients/
   flutter/             跨平台 App（Android / iOS / macOS / Windows / Linux）
   mobile-core/         iOS 用的 sing-box gomobile 封裝
   openwrt/             OpenWrt 路由器客戶端、App 用的區域網絡 API、LuCI App（luci-app-vpnhub-client）、LuCI 主題（luci-theme-vhos）
-packaging/openwrt/     .ipk / .apk 套件建置
+packaging/openwrt/     路由器安裝包（make-bundles.sh）、精簡版 sing-box、.ipk / .apk 套件建置
 docs/                  反向代理設定、截圖
 ```
 

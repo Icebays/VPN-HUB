@@ -23,6 +23,7 @@ import (
 	"golang.org/x/crypto/acme/autocert"
 
 	"github.com/icebays/vpn-hub/server/hub/internal/core"
+	"github.com/icebays/vpn-hub/server/hub/internal/ddns"
 	"github.com/icebays/vpn-hub/server/hub/internal/hub"
 	"github.com/icebays/vpn-hub/server/hub/internal/update"
 )
@@ -35,6 +36,7 @@ type Server struct {
 	Hub     *hub.Hub
 	Version string
 	Updater *update.Updater
+	DDNS    *ddns.Updater
 
 	limMu sync.Mutex
 	fails map[string]*failure
@@ -105,6 +107,8 @@ func (s *Server) registerAPI(api *http.ServeMux, wrap func(http.HandlerFunc) htt
 	api.HandleFunc("GET /api/update", wrap(s.handleUpdateGet))
 	api.HandleFunc("POST /api/update/check", wrap(s.handleUpdateCheck))
 	api.HandleFunc("POST /api/update/apply", wrap(s.handleUpdateApply))
+	api.HandleFunc("GET /api/ddns", wrap(s.handleDDNSGet))
+	api.HandleFunc("POST /api/ddns/update", wrap(s.handleDDNSUpdate))
 }
 
 // ControlSocketPath is where the local CLI reaches a running server.

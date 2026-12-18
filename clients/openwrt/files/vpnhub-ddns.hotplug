@@ -1,0 +1,9 @@
+#!/bin/sh
+# VPN-HUB client: update DDNS as soon as the WAN gets an address.
+[ "$ACTION" = ifup ] || [ "$ACTION" = ifupdate ] || exit 0
+case "$INTERFACE" in
+	"$(uci -q get vpnhub_client.ddns.wan || echo wan)"|"$(uci -q get vpnhub_client.ddns.wan6 || echo wan6)") ;;
+	*) exit 0 ;;
+esac
+[ "$(uci -q get vpnhub_client.ddns.enabled)" = 1 ] || exit 0
+( sleep 5; /usr/bin/vpnhub-client ddns update >/dev/null 2>&1 ) &
