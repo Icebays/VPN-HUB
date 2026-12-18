@@ -6,6 +6,8 @@
 #   VERSION=v1.0.0 APK=/path/to/apk packaging/openwrt/build-packages.sh <dist-dir> <out-dir>
 #
 # <dist-dir> holds vpnhub-linux-<arch>.tar.gz from server/scripts/build-release.sh.
+# SB_DIR: sing-box-<arch> binaries from build-sing-box.sh (slim build); without it
+# they are built here (packed with UPX when UPX points to upx).
 # Without APK (an apk-tools 3 binary) only .ipk files are built.
 #
 # Packages:
@@ -34,6 +36,7 @@ mkdir -p "$OUT"
 OUT=$(cd "$OUT" && pwd)
 WORK=$(mktemp -d)
 trap 'rm -rf "$WORK"' EXIT
+SB_DIR=${SB_DIR:-$WORK/sb}
 
 # OpenWrt package architecture -> release CPU family (same table as the installers).
 ARCH_CHECK='[ -n "$IPKG_INSTROOT" ] && exit 0
@@ -176,12 +179,12 @@ pkg vpnhub-client "$VER" all "sing-box-vpnhub, curl, ca-bundle, kmod-tun, ucode,
   "$r" "" "$CLIENT_POSTINST" "$CLIENT_PRERM"
 
 r="$WORK/root-luci-client"
-mkdir -p "$r"; cp -a "$ROOT/clients/openwrt/luci-app-vpnhub-client/root/." "$r/"
+mkdir -p "$r"; cp -a "$ROOT/clients/openwrt/luci-app-vpnhub-client/root/." "$r/" && python3 "$ROOT/packaging/openwrt/minify.py" "$r"
 pkg luci-app-vpnhub-client "$VER" all "vpnhub-client, luci-base" \
   "LuCI app for the VPN-HUB router client (Services -> VPN-HUB 客戶端)" "$r" "" "$LUCI_POSTINST"
 
 r="$WORK/root-luci-server"
-mkdir -p "$r"; cp -a "$ROOT/server/openwrt/luci-app-vpnhub/root/." "$r/"
+mkdir -p "$r"; cp -a "$ROOT/server/openwrt/luci-app-vpnhub/root/." "$r/" && python3 "$ROOT/packaging/openwrt/minify.py" "$r"
 pkg luci-app-vpnhub "$VER" all "vpnhub, luci-base" \
   "LuCI app for the VPN-HUB server (Services -> VPN-HUB)" "$r" "" "$LUCI_POSTINST"
 
@@ -199,7 +202,7 @@ uci -q commit luci
 exit 0'
 
 r="$WORK/root-luci-theme"
-mkdir -p "$r"; cp -a "$ROOT/clients/openwrt/luci-theme-vhos/root/." "$r/"
+mkdir -p "$r"; cp -a "$ROOT/clients/openwrt/luci-theme-vhos/root/." "$r/" && python3 "$ROOT/packaging/openwrt/minify.py" "$r"
 pkg luci-theme-vhos "$VER" all "luci-base" \
   "vhOS: the VPN-HUB theme for LuCI (sidebar layout, follows the system light/dark mode)" "$r" "" "$THEME_POSTINST" "$THEME_PRERM"
 
@@ -221,20 +224,14 @@ for arch in $ARCHES; do
     "$r" "$check" "$SERVER_POSTINST" "$SERVER_PRERM"
 
   r="$WORK/root-sb-$arch"
-  mkdir -p "$r/usr/bin" "$WORK/sb-$arch"
-  # OpenWrt uses musl: take the static -musl build where there is one.
-  sb=""
-  for v in "$arch-musl" "$arch"; do
-    if curl -fsL --retry 3 -o "$WORK/sb-$arch/sb.tgz" \
-      "https://github.com/SagerNet/sing-box/releases/download/v${SB_VER}/sing-box-${SB_VER}-linux-${v}.tar.gz"; then
-      sb="sing-box-${SB_VER}-linux-${v}"; break
-    fi
-  done
-  [ -n "$sb" ] || { echo "no sing-box $SB_VER build for $arch" >&2; exit 1; }
-  tar -xzf "$WORK/sb-$arch/sb.tgz" -C "$WORK/sb-$arch"
-  install -m755 "$WORK/sb-$arch/$sb/sing-box" "$r/usr/bin/sing-box"
+  mkdir -p "$r/usr/bin"
+  # Slim build: only the protocols VPN-HUB uses, about a tenth of the upstream size with UPX.
+  if [ ! -f "$SB_DIR/sing-box-$arch" ]; then
+    "$ROOT/packaging/openwrt/build-sing-box.sh" "$SB_VER" "$SB_DIR" "$arch"
+  fi
+  install -m755 "$SB_DIR/sing-box-$arch" "$r/usr/bin/sing-box"
   pkg sing-box-vpnhub "$SB_VER" "$arch" "" \
-    "sing-box $SB_VER (upstream build) for VPN-HUB" "$r" "$check"
+    "sing-box $SB_VER, slim build for VPN-HUB (VLESS-Reality, VMess, Shadowsocks, Hysteria2, WireGuard, OpenVPN, TUN)" "$r" "$check"
 done
 
 ls -la "$OUT"

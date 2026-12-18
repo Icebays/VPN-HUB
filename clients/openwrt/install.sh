@@ -56,16 +56,22 @@ for p in ca-bundle curl kmod-tun kmod-nft-tproxy kmod-nft-socket ucode ucode-mod
 if ! sing-box version 2>/dev/null | grep -q "$SING_BOX_VERSION"; then
   echo "==> sing-box $SING_BOX_VERSION ($ARCH)"
   TMP=$(mktemp -d)
-  # OpenWrt uses musl: take the static -musl build where there is one.
-  SB_ARCH=""
-  for v in "$ARCH-musl" "$ARCH"; do
-    if curl -fsL --retry 3 -o "$TMP/sb.tgz" "https://github.com/SagerNet/sing-box/releases/download/v${SING_BOX_VERSION}/sing-box-${SING_BOX_VERSION}-linux-${v}.tar.gz"; then
-      SB_ARCH=$v; break
-    fi
-  done
-  [ -n "$SB_ARCH" ] || { echo "could not download sing-box $SING_BOX_VERSION for $ARCH"; exit 1; }
-  tar -xzf "$TMP/sb.tgz" -C "$TMP"
-  cp "$TMP/sing-box-${SING_BOX_VERSION}-linux-${SB_ARCH}/sing-box" /usr/bin/sing-box
+  # First the slim build from the VPN-HUB release (about 10 MB instead of 90 MB),
+  # then the upstream release (OpenWrt uses musl: the static -musl build where there is one).
+  if curl -fsL --retry 3 -o "$TMP/sb.tgz" "https://github.com/icebays/vpn-hub/releases/latest/download/sing-box-slim-${SING_BOX_VERSION}-linux-${ARCH}.tar.gz" \
+    && tar -xzf "$TMP/sb.tgz" -C "$TMP" sing-box 2>/dev/null; then
+    cp "$TMP/sing-box" /usr/bin/sing-box
+  else
+    SB_ARCH=""
+    for v in "$ARCH-musl" "$ARCH"; do
+      if curl -fsL --retry 3 -o "$TMP/sb.tgz" "https://github.com/SagerNet/sing-box/releases/download/v${SING_BOX_VERSION}/sing-box-${SING_BOX_VERSION}-linux-${v}.tar.gz"; then
+        SB_ARCH=$v; break
+      fi
+    done
+    [ -n "$SB_ARCH" ] || { echo "could not download sing-box $SING_BOX_VERSION for $ARCH"; exit 1; }
+    tar -xzf "$TMP/sb.tgz" -C "$TMP"
+    cp "$TMP/sing-box-${SING_BOX_VERSION}-linux-${SB_ARCH}/sing-box" /usr/bin/sing-box
+  fi
   chmod 755 /usr/bin/sing-box
   rm -rf "$TMP"
 fi

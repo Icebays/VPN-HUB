@@ -345,8 +345,20 @@ jobs:
           mkdir -p /tmp/apk-tools
           tar -xzf /tmp/apk-tools.apk -C /tmp/apk-tools 2>/dev/null || true
           /tmp/apk-tools/sbin/apk.static --version
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.26"
+          cache: false
+      # Slim sing-box for routers (only the protocols VPN-HUB uses), packed with UPX:
+      # about 10 MB instead of 85-100 MB. Also published for the OpenWrt install scripts.
+      - name: Slim sing-box
+        run: |
+          curl -fsSL -o /tmp/upx.txz https://github.com/upx/upx/releases/download/v5.0.2/upx-5.0.2-amd64_linux.tar.xz
+          tar -xJf /tmp/upx.txz -C /tmp
+          UPX=/tmp/upx-5.0.2-amd64_linux/upx packaging/openwrt/build-sing-box.sh "$SING_BOX_VERSION" sbslim
+          mkdir -p out && cp sbslim/*.tar.gz out/
       - name: Build packages
-        run: VERSION="${RELEASE_TAG}" APK=/tmp/apk-tools/sbin/apk.static packaging/openwrt/build-packages.sh dist out
+        run: SB_DIR="$PWD/sbslim" VERSION="${RELEASE_TAG}" APK=/tmp/apk-tools/sbin/apk.static packaging/openwrt/build-packages.sh dist out
       - name: Script bundles
         run: |
           tar -C clients/openwrt -czf out/vpnhub-openwrt-client.tar.gz install.sh vpnhub-client vpnhub-router-api files luci-app-vpnhub-client luci-theme-vhos

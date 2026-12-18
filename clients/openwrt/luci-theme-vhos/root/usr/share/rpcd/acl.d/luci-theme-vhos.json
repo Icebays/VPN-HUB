@@ -1,0 +1,15 @@
+{
+	"luci-theme-vhos": {
+		"description": "Grant access to the vhOS device scan on the status overview",
+		"read": {
+			"file": {
+				"/proc/net/arp": [ "read" ]
+			},
+			"ubus": {
+				"file": [ "read" ],
+				"iwinfo": [ "assoclist" ],
+				"luci-rpc": [ "getHostHints", "getDHCPLeases", "getNetworkDevices", "getWirelessDevices" ]
+			}
+		}
+	}
+}
