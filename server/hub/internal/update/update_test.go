@@ -98,7 +98,7 @@ func TestCheckAndInstall(t *testing.T) {
 		t.Fatal(err)
 	}
 	exePath = func() (string, error) { return exe, nil }
-	defer func() { exePath = executable }()
+	defer func() { exePath = target }()
 
 	restarted := make(chan struct{}, 1)
 	u := New("v1.2.3", func() core.UpdateSettings { return core.UpdateSettings{Repo: "o/r"} }, func() { restarted <- struct{}{} })
@@ -137,5 +137,69 @@ func TestCheckAndInstall(t *testing.T) {
 	}
 	if b, _ := os.ReadFile(exe); string(b) != "old" {
 		t.Fatal("binary replaced despite bad checksum")
+	}
+
+	// A container's first update goes to the data volume, where no
+	// binary (and no bin directory) exists yet.
+	sums = hex.EncodeToString(sum[:]) + "  " + AssetName() + "\n"
+	saved := filepath.Join(dir, "data", "bin", "vpnhub")
+	exePath = func() (string, error) { return saved, nil }
+	u.st.State = "idle"
+	if err := u.Apply(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := os.ReadFile(saved); !bytes.Equal(b, bin) {
+		t.Fatalf("saved binary: %q", b)
+	}
+	if _, err := os.Stat(saved + ".old"); !os.IsNotExist(err) {
+		t.Fatalf("unexpected rollback copy: %v", err)
+	}
+}
+
+func TestPersistedPath(t *testing.T) {
+	t.Setenv("VPNHUB_DIR", "/data/vh")
+	if got := PersistedPath(); got != "/data/vh/bin/vpnhub" {
+		t.Fatal(got)
+	}
+	t.Setenv("VPNHUB_DIR", "")
+	if got := PersistedPath(); got != "/etc/vpnhub/bin/vpnhub" {
+		t.Fatal(got)
+	}
+}
+
+func TestHandoff(t *testing.T) {
+	dir := t.TempDir()
+	fake := func(name, out string) string {
+		p := filepath.Join(dir, name)
+		if err := os.WriteFile(p, []byte("#!/bin/sh\necho '"+out+"'\n"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	newer := fake("newer", "vpnhub v1.3.0")
+	bad := fake("bad", "hello")
+	var ran string
+	var env []string
+	execve := func(p string, _ []string, e []string) error { ran, env = p, e; return nil }
+	cases := []struct {
+		cur, saved string
+		run, err   bool
+	}{
+		{"v1.2.3", newer, true, false},
+		{"dev", newer, true, false},
+		{"v1.3.0", newer, false, false}, // same version: keep the image
+		{"v1.4.0", newer, false, false}, // newer image pulled
+		{"v1.2.3", filepath.Join(dir, "missing"), false, false},
+		{"v1.2.3", bad, false, true},
+	}
+	for _, c := range cases {
+		ran, env = "", nil
+		err := handoff(c.cur, c.saved, execve)
+		if (err != nil) != c.err || (ran != "") != c.run {
+			t.Errorf("%s -> %s: ran %q err %v", c.cur, c.saved, ran, err)
+		}
+		if c.run && (ran != c.saved || env[len(env)-1] != handoffEnv+"=1") {
+			t.Errorf("exec %q env %v", ran, env[len(env)-1:])
+		}
 	}
 }

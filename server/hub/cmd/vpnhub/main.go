@@ -62,6 +62,8 @@ func main() {
 		fmt.Print(usage)
 		os.Exit(2)
 	}
+	// In Docker, run the update the panel saved on the data volume.
+	update.Handoff(version)
 	cmd, args := os.Args[1], os.Args[2:]
 	var err error
 	switch cmd {
@@ -233,7 +235,7 @@ func cmdServe(args []string) error {
 		case <-time.After(15 * time.Second):
 		}
 		time.Sleep(500 * time.Millisecond)
-		exe, err := os.Executable()
+		exe, err := update.Target()
 		if err != nil {
 			return err
 		}

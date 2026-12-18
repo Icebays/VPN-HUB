@@ -20,12 +20,14 @@ import (
 	"log"
 	"net/http"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"runtime/debug"
 	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	"github.com/icebays/vpn-hub/server/hub/internal/core"
@@ -344,14 +346,20 @@ func (u *Updater) install(ctx context.Context, rel *release) error {
 	if err != nil {
 		return err
 	}
+	if err := os.MkdirAll(filepath.Dir(exe), 0o755); err != nil {
+		return err
+	}
 	tmp := exe + ".new"
 	if err := os.WriteFile(tmp, bin, 0o755); err != nil {
 		return err
 	}
-	// Keep the old binary for a manual rollback.
-	_ = os.Remove(exe + ".old")
-	if err := os.Link(exe, exe+".old"); err != nil {
-		_ = copyFile(exe, exe+".old")
+	// Keep the old binary for a manual rollback. A container's first
+	// update has none: the image's own binary stays as the fallback.
+	if _, err := os.Stat(exe); err == nil {
+		_ = os.Remove(exe + ".old")
+		if err := os.Link(exe, exe+".old"); err != nil {
+			_ = copyFile(exe, exe+".old")
+		}
 	}
 	if err := os.Rename(tmp, exe); err != nil {
 		_ = os.Remove(tmp)
@@ -402,7 +410,96 @@ func extract(archive []byte, name string) ([]byte, error) {
 }
 
 // exePath is the binary install replaces; tests point it elsewhere.
-var exePath = executable
+var exePath = target
+
+// Target is the binary an update is installed to, and the one to exec
+// after it: the running binary, or in a container the copy kept on the
+// data volume (the image itself is read-only and replaced on every pull).
+func Target() (string, error) { return exePath() }
+
+func target() (string, error) {
+	if InContainer() {
+		return PersistedPath(), nil
+	}
+	return executable()
+}
+
+// InContainer reports whether vpnhub runs in Docker or Podman.
+func InContainer() bool {
+	for _, f := range []string{"/.dockerenv", "/run/.containerenv"} {
+		if _, err := os.Stat(f); err == nil {
+			return true
+		}
+	}
+	return false
+}
+
+// PersistedPath is where a container keeps updated binaries: bin/vpnhub
+// in the data volume, so an update survives restarts and re-creating the
+// container.
+func PersistedPath() string {
+	dir := os.Getenv("VPNHUB_DIR")
+	if dir == "" {
+		dir = "/etc/vpnhub"
+	}
+	return filepath.Join(dir, "bin", "vpnhub")
+}
+
+// Handoff runs the updated binary the panel saved on the data volume
+// when it is newer than the image's own, so a container keeps its update
+// after a restart. A newer image (docker compose pull) wins over an older
+// saved binary. It only returns when nothing needs to change.
+func Handoff(current string) {
+	if !InContainer() || os.Getenv(handoffEnv) != "" {
+		return
+	}
+	if err := handoff(current, PersistedPath(), syscall.Exec); err != nil {
+		log.Printf("update: %v", err)
+	}
+}
+
+const handoffEnv = "VPNHUB_HANDOFF"
+
+func handoff(current, saved string, execve func(string, []string, []string) error) error {
+	st, err := os.Stat(saved)
+	if err != nil || !st.Mode().IsRegular() {
+		return nil
+	}
+	if self, err := executable(); err == nil {
+		if ss, err := os.Stat(self); err == nil && os.SameFile(ss, st) {
+			return nil
+		}
+	}
+	v, err := binaryVersion(saved)
+	if err != nil {
+		return fmt.Errorf("%s: %w", saved, err)
+	}
+	if _, ok := parse(current); ok && compare(v, current) <= 0 {
+		return nil // the image is as new or newer
+	}
+	if _, ok := parse(v); !ok {
+		return nil
+	}
+	env := append(os.Environ(), handoffEnv+"=1")
+	return execve(saved, append([]string{saved}, os.Args[1:]...), env)
+}
+
+// binaryVersion runs "<bin> version", which prints "vpnhub v1.2.3".
+func binaryVersion(bin string) (string, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, bin, "version")
+	cmd.Env = append(os.Environ(), handoffEnv+"=1")
+	out, err := cmd.Output()
+	if err != nil {
+		return "", err
+	}
+	f := strings.Fields(string(out))
+	if len(f) != 2 || f[0] != "vpnhub" {
+		return "", fmt.Errorf("unexpected version output %q", out)
+	}
+	return f[1], nil
+}
 
 func executable() (string, error) {
 	exe, err := os.Executable()
@@ -425,16 +522,19 @@ func canSelfUpdate() (bool, string) {
 	if runtime.GOOS != "linux" {
 		return false, "只有 Linux 版可以自動更新"
 	}
-	if _, err := os.Stat("/.dockerenv"); err == nil {
-		return false, "Docker 版請執行 docker compose pull && docker compose up -d 更新"
-	}
-	exe, err := executable()
+	exe, err := exePath()
 	if err != nil {
 		return false, err.Error()
 	}
-	f, err := os.CreateTemp(filepath.Dir(exe), ".vpnhub-update-*")
+	dir := filepath.Dir(exe)
+	if InContainer() {
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			return false, "沒有權限寫入 " + dir + "（請把資料目錄掛載為可寫的 volume，或執行 docker compose pull && docker compose up -d 更新）"
+		}
+	}
+	f, err := os.CreateTemp(dir, ".vpnhub-update-*")
 	if err != nil {
-		return false, "沒有權限寫入 " + filepath.Dir(exe)
+		return false, "沒有權限寫入 " + dir
 	}
 	f.Close()
 	_ = os.Remove(f.Name())
