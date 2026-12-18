@@ -12,6 +12,8 @@ BYPASS=1
 THEME=1
 LINK=""
 RAW="https://raw.githubusercontent.com/icebays/vpn-hub/main/clients/openwrt"
+REPO="icebays/vpn-hub"
+VERSION="latest"
 
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -50,15 +52,52 @@ case "$DISTRIB_ARCH" in
   *) echo "unsupported architecture $DISTRIB_ARCH"; exit 1 ;;
 esac
 
-if command -v apk >/dev/null 2>&1; then apk update >/dev/null; PM="apk add"; else opkg update >/dev/null; PM="opkg install"; fi
+# Dependencies come from the OpenWrt feeds (reachable from mainland China);
+# an offline install goes on if they are already there.
+if command -v apk >/dev/null 2>&1; then PM="apk add"; apk update >/dev/null 2>&1 || true
+else PM="opkg install"; opkg update >/dev/null 2>&1 || true; fi
 for p in ca-bundle curl kmod-tun kmod-nft-tproxy kmod-nft-socket ucode ucode-mod-fs ucode-mod-uci; do $PM $p >/dev/null 2>&1 || true; done
 
-if ! sing-box version 2>/dev/null | grep -q "$SING_BOX_VERSION"; then
+# Release files: each version's VPN-HUB-Client-OpenWrt-<CPU>.tar.gz (this
+# script, the LuCI files and a slim sing-box) is in the "files-<tag>" release
+# beside it. Releases before v3.0.1 kept a sing-box-slim archive in the
+# release itself.
+release_file() { # <name> <output file> [name in releases before v3.0.1]
+  if [ -z "${RELEASE_TAG:-}" ]; then
+    RELEASE_TAG=$VERSION
+    if [ "$RELEASE_TAG" = latest ]; then
+      RELEASE_TAG=$(curl -fsSLI -o /dev/null -w '%{url_effective}' "https://github.com/$REPO/releases/latest") || return 1
+      RELEASE_TAG=${RELEASE_TAG##*/}
+    fi
+  fi
+  curl -fsL --retry 3 -o "$2" "https://github.com/$REPO/releases/download/files-$RELEASE_TAG/$1" ||
+    curl -fsL --retry 3 -o "$2" "https://github.com/$REPO/releases/download/$RELEASE_TAG/${3:-$1}"
+}
+
+TMP=$(mktemp -d)
+trap 'rm -rf "$TMP"' EXIT
+# Run from an unpacked bundle (offline install), or fetch this CPU's bundle.
+# CPUs without one use the files on GitHub and the upstream sing-box.
+SELF_DIR=$(cd "$(dirname "$0")" 2>/dev/null && pwd || true)
+if [ ! -f "$SELF_DIR/sing-box" ] || [ ! -f "$SELF_DIR/vpnhub-client" ]; then
+  echo "==> VPN-HUB-Client-OpenWrt-$ARCH"
+  if release_file "VPN-HUB-Client-OpenWrt-$ARCH.tar.gz" "$TMP/bundle.tgz" && tar -xzf "$TMP/bundle.tgz" -C "$TMP" 2>/dev/null \
+    && [ -f "$TMP/VPN-HUB-Client-OpenWrt-$ARCH/sing-box" ]; then
+    SELF_DIR="$TMP/VPN-HUB-Client-OpenWrt-$ARCH"
+  else
+    echo "  (no bundle for $ARCH; using the files on GitHub)"
+  fi
+fi
+
+if [ -f "$SELF_DIR/sing-box" ]; then
+  echo "==> sing-box (slim, $ARCH)"
+  cp "$SELF_DIR/sing-box" /usr/bin/sing-box.new && mv /usr/bin/sing-box.new /usr/bin/sing-box
+  chmod 755 /usr/bin/sing-box
+elif ! sing-box version 2>/dev/null | grep -q "$SING_BOX_VERSION"; then
   echo "==> sing-box $SING_BOX_VERSION ($ARCH)"
-  TMP=$(mktemp -d)
-  # First the slim build from the VPN-HUB release (about 10 MB instead of 90 MB),
-  # then the upstream release (OpenWrt uses musl: the static -musl build where there is one).
-  if curl -fsL --retry 3 -o "$TMP/sb.tgz" "https://github.com/icebays/vpn-hub/releases/latest/download/sing-box-slim-${SING_BOX_VERSION}-linux-${ARCH}.tar.gz" \
+  # The slim build of releases before v3.0.1, then the upstream release
+  # (OpenWrt uses musl: the static -musl build where there is one).
+  if release_file "sing-box-slim-${SING_BOX_VERSION}-linux-${ARCH}.tar.gz" "$TMP/sb.tgz" \
     && tar -xzf "$TMP/sb.tgz" -C "$TMP" sing-box 2>/dev/null; then
     cp "$TMP/sing-box" /usr/bin/sing-box
   else
@@ -73,11 +112,9 @@ if ! sing-box version 2>/dev/null | grep -q "$SING_BOX_VERSION"; then
     cp "$TMP/sing-box-${SING_BOX_VERSION}-linux-${SB_ARCH}/sing-box" /usr/bin/sing-box
   fi
   chmod 755 /usr/bin/sing-box
-  rm -rf "$TMP"
 fi
 
 echo "==> vpnhub-client"
-SELF_DIR=$(cd "$(dirname "$0")" 2>/dev/null && pwd || true)
 if [ -f "$SELF_DIR/vpnhub-client" ]; then cp "$SELF_DIR/vpnhub-client" /usr/bin/vpnhub-client
 else curl -fsSL -o /usr/bin/vpnhub-client "$RAW/vpnhub-client"; fi
 chmod 755 /usr/bin/vpnhub-client

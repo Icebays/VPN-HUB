@@ -76,8 +76,12 @@ openwrt_arch() {
 ARCH=$(openwrt_arch) || { echo "unsupported architecture $DISTRIB_ARCH"; exit 1; }
 echo "==> OpenWrt $DISTRIB_RELEASE ($DISTRIB_ARCH -> $ARCH)"
 
+SELF_DIR=$(cd "$(dirname "$0")" 2>/dev/null && pwd || true)
 if [ "$PKG_MODE" = 0 ]; then
-if command -v apk >/dev/null 2>&1; then PM="apk add"; apk update >/dev/null; else PM="opkg install"; opkg update >/dev/null; fi
+# Dependencies come from the OpenWrt feeds (reachable from mainland China);
+# an offline install goes on if they are already there.
+if command -v apk >/dev/null 2>&1; then PM="apk add"; apk update >/dev/null 2>&1 || true
+else PM="opkg install"; opkg update >/dev/null 2>&1 || true; fi
 for pkg in ca-bundle curl kmod-nft-nat kmod-tun; do
   $PM $pkg >/dev/null 2>&1 || true
 done
@@ -86,35 +90,69 @@ command -v nft >/dev/null || { echo "nftables (fw4) is required (OpenWrt 22.03+)
 TMP=$(mktemp -d)
 trap 'rm -rf "$TMP"' EXIT
 
-echo "==> sing-box $SING_BOX_VERSION"
-# First the slim build from the VPN-HUB release (about 10 MB instead of 90 MB),
-# then the upstream release (OpenWrt uses musl: the static -musl build where there is one).
-if curl -fsL --retry 3 -o "$TMP/sb.tgz" "https://github.com/$REPO/releases/latest/download/sing-box-slim-${SING_BOX_VERSION}-linux-${ARCH}.tar.gz" \
-  && tar -xzf "$TMP/sb.tgz" -C "$TMP" sing-box 2>/dev/null; then
-  cp "$TMP/sing-box" "$BIN_DIR/sing-box"
-else
-  SB_ARCH=""
-  for v in "$ARCH-musl" "$ARCH"; do
-    if curl -fsL --retry 3 -o "$TMP/sb.tgz" \
-      "https://github.com/SagerNet/sing-box/releases/download/v${SING_BOX_VERSION}/sing-box-${SING_BOX_VERSION}-linux-${v}.tar.gz"; then
-      SB_ARCH=$v; break
+# Release files: each version's VPN-HUB-Server-OpenWrt-<CPU>.tar.gz (this
+# script, the LuCI files, vpnhub and a slim sing-box) and
+# VPN-HUB-Server-Linux-<CPU>.tar.gz are in the "files-<tag>" release beside
+# it. Releases before v3.0.1 used other names, in the release itself.
+release_file() { # <name> <output file> [name in releases before v3.0.1]
+  if [ -z "${RELEASE_TAG:-}" ]; then
+    RELEASE_TAG=$VERSION
+    if [ "$RELEASE_TAG" = latest ]; then
+      RELEASE_TAG=$(curl -fsSLI -o /dev/null -w '%{url_effective}' "https://github.com/$REPO/releases/latest") || return 1
+      RELEASE_TAG=${RELEASE_TAG##*/}
     fi
-  done
-  [ -n "$SB_ARCH" ] || { echo "could not download sing-box $SING_BOX_VERSION for $ARCH"; exit 1; }
-  tar -xzf "$TMP/sb.tgz" -C "$TMP"
-  cp "$TMP/sing-box-${SING_BOX_VERSION}-linux-${SB_ARCH}/sing-box" "$BIN_DIR/sing-box"
+  fi
+  curl -fsL --retry 3 -o "$2" "https://github.com/$REPO/releases/download/files-$RELEASE_TAG/$1" ||
+    curl -fsL --retry 3 -o "$2" "https://github.com/$REPO/releases/download/$RELEASE_TAG/${3:-$1}"
+}
+
+# Run from an unpacked bundle (offline install), or fetch this CPU's bundle.
+# CPUs without one get vpnhub and the upstream sing-box separately.
+if [ ! -f "$SELF_DIR/vpnhub" ] || [ ! -f "$SELF_DIR/sing-box" ]; then
+  echo "==> VPN-HUB-Server-OpenWrt-$ARCH"
+  if release_file "VPN-HUB-Server-OpenWrt-$ARCH.tar.gz" "$TMP/bundle.tgz" && tar -xzf "$TMP/bundle.tgz" -C "$TMP" 2>/dev/null \
+    && [ -f "$TMP/VPN-HUB-Server-OpenWrt-$ARCH/vpnhub" ]; then
+    SELF_DIR="$TMP/VPN-HUB-Server-OpenWrt-$ARCH"
+  else
+    echo "  (no bundle for $ARCH; downloading vpnhub and sing-box separately)"
+  fi
+fi
+
+/etc/init.d/vpnhub stop 2>/dev/null || true
+if [ -f "$SELF_DIR/sing-box" ]; then
+  echo "==> sing-box (slim, $ARCH)"
+  cp "$SELF_DIR/sing-box" "$BIN_DIR/sing-box"
+else
+  echo "==> sing-box $SING_BOX_VERSION"
+  # The slim build of releases before v3.0.1, then the upstream release
+  # (OpenWrt uses musl: the static -musl build where there is one).
+  if release_file "sing-box-slim-${SING_BOX_VERSION}-linux-${ARCH}.tar.gz" "$TMP/sb.tgz" \
+    && tar -xzf "$TMP/sb.tgz" -C "$TMP" sing-box 2>/dev/null; then
+    cp "$TMP/sing-box" "$BIN_DIR/sing-box"
+  else
+    SB_ARCH=""
+    for v in "$ARCH-musl" "$ARCH"; do
+      if curl -fsL --retry 3 -o "$TMP/sb.tgz" \
+        "https://github.com/SagerNet/sing-box/releases/download/v${SING_BOX_VERSION}/sing-box-${SING_BOX_VERSION}-linux-${v}.tar.gz"; then
+        SB_ARCH=$v; break
+      fi
+    done
+    [ -n "$SB_ARCH" ] || { echo "could not download sing-box $SING_BOX_VERSION for $ARCH"; exit 1; }
+    tar -xzf "$TMP/sb.tgz" -C "$TMP"
+    cp "$TMP/sing-box-${SING_BOX_VERSION}-linux-${SB_ARCH}/sing-box" "$BIN_DIR/sing-box"
+  fi
 fi
 chmod 755 "$BIN_DIR/sing-box"
 
 echo "==> vpnhub"
-if [ "$VERSION" = latest ]; then
-  URL="https://github.com/$REPO/releases/latest/download/vpnhub-linux-$ARCH.tar.gz"
+if [ -f "$SELF_DIR/vpnhub" ]; then
+  cp "$SELF_DIR/vpnhub" "$BIN_DIR/vpnhub"
 else
-  URL="https://github.com/$REPO/releases/download/$VERSION/vpnhub-linux-$ARCH.tar.gz"
+  release_file "VPN-HUB-Server-Linux-$ARCH.tar.gz" "$TMP/vh.tgz" "vpnhub-linux-$ARCH.tar.gz" ||
+    { echo "could not download VPN-HUB-Server-Linux-$ARCH.tar.gz ($VERSION)"; exit 1; }
+  tar -xzf "$TMP/vh.tgz" -C "$TMP"
+  cp "$TMP/vpnhub" "$BIN_DIR/vpnhub"
 fi
-curl -fL --retry 3 -o "$TMP/vh.tgz" "$URL"
-tar -xzf "$TMP/vh.tgz" -C "$TMP"
-cp "$TMP/vpnhub" "$BIN_DIR/vpnhub"
 chmod 755 "$BIN_DIR/vpnhub"
 fi
 command -v nft >/dev/null || { echo "nftables (fw4) is required (OpenWrt 22.03+)"; exit 1; }
@@ -161,7 +199,6 @@ EOF
 echo "==> procd service"
 if [ "$PKG_MODE" = 0 ]; then
   RAW="https://raw.githubusercontent.com/$REPO/main/server/openwrt"
-  SELF_DIR=$(cd "$(dirname "$0")" 2>/dev/null && pwd || true)
   if [ -f "$SELF_DIR/files/vpnhub.init" ]; then cp "$SELF_DIR/files/vpnhub.init" /etc/init.d/vpnhub
   else curl -fsSL -o /etc/init.d/vpnhub "$RAW/files/vpnhub.init"; fi
 fi
@@ -174,7 +211,6 @@ sleep 3
 if [ "$PKG_MODE" = 0 ] && [ -d /www/luci-static/resources ]; then
   echo "==> luci-app-vpnhub"
   RAW="https://raw.githubusercontent.com/$REPO/main/server/openwrt"
-  SELF_DIR=$(cd "$(dirname "$0")" 2>/dev/null && pwd || true)
   for f in usr/share/luci/menu.d/luci-app-vpnhub.json usr/share/rpcd/acl.d/luci-app-vpnhub.json \
            www/luci-static/resources/view/vpnhub/overview.js www/luci-static/resources/view/vpnhub/users.js; do
     mkdir -p "/$(dirname "$f")"

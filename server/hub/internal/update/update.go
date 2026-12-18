@@ -182,8 +182,21 @@ func (u *Updater) fetchLatest(ctx context.Context) (*release, error) {
 			best = r
 		}
 	}
+	if best != nil {
+		// The release itself only carries the apps people download; the
+		// server archives and SHA256SUMS are in its "files-<tag>" companion.
+		for i := range rels {
+			if rels[i].Tag == FilesTag(best.Tag) && !rels[i].Draft {
+				best.Assets = append(best.Assets, rels[i].Assets...)
+			}
+		}
+	}
 	return best, nil
 }
+
+// FilesTag is the tag of the release that holds tag's server and router
+// files (vpnhub-linux-*, sing-box-slim-*, OpenWrt bundles, SHA256SUMS).
+func FilesTag(tag string) string { return "files-" + tag }
 
 // Apply installs the release found by the last Check now.
 func (u *Updater) Apply(ctx context.Context) error {
@@ -271,9 +284,15 @@ func (u *Updater) Run(ctx context.Context) {
 
 // ---- install ----
 
-// AssetName is the release archive for this build, as build-release.sh
-// names it.
-func AssetName() string {
+// AssetName is the server archive for this build in a release's
+// files-<tag> companion. Releases before v3.0.1 named it LegacyAssetName.
+func AssetName() string { return "VPN-HUB-Server-Linux-" + assetArch() + ".tar.gz" }
+
+// LegacyAssetName is the archive name build-release.sh writes, which
+// releases before v3.0.1 published as is.
+func LegacyAssetName() string { return "vpnhub-linux-" + assetArch() + ".tar.gz" }
+
+func assetArch() string {
 	arch := runtime.GOARCH
 	variant := ""
 	if bi, ok := debug.ReadBuildInfo(); ok {
@@ -295,19 +314,24 @@ func AssetName() string {
 		}
 		arch += "-" + variant
 	}
-	return "vpnhub-linux-" + arch + ".tar.gz"
+	return arch
 }
 
 func (u *Updater) install(ctx context.Context, rel *release) error {
 	want := AssetName()
-	var assetURL, sumsURL string
+	var assetURL, legacyURL, sumsURL string
 	for _, a := range rel.Assets {
 		switch a.Name {
 		case want:
 			assetURL = a.URL
+		case LegacyAssetName():
+			legacyURL = a.URL
 		case "SHA256SUMS":
 			sumsURL = a.URL
 		}
+	}
+	if assetURL == "" && legacyURL != "" {
+		want, assetURL = LegacyAssetName(), legacyURL
 	}
 	if assetURL == "" {
 		return fmt.Errorf("%s 沒有 %s", rel.Tag, want)

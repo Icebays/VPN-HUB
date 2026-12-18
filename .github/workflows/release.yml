@@ -151,12 +151,12 @@ jobs:
           keyAlias=$KEY_ALIAS
           keyPassword=$KEY_PASSWORD
           EOT
-      - run: flutter build apk --release --split-per-abi --target-platform android-arm64,android-x64
+      # One universal APK (phones and x86 emulators/tablets).
+      - run: flutter build apk --release --target-platform android-arm64,android-x64
       - name: Rename
         run: |
           mkdir -p out
-          cp build/app/outputs/flutter-apk/app-arm64-v8a-release.apk out/VPN-HUB-android-arm64.apk
-          cp build/app/outputs/flutter-apk/app-x86_64-release.apk out/VPN-HUB-android-x86_64.apk
+          cp build/app/outputs/flutter-apk/app-release.apk out/VPN-HUB-Client-Android.apk
       - uses: actions/upload-artifact@v4
         with:
           name: android
@@ -198,7 +198,7 @@ jobs:
         run: |
           mkdir -p out/Payload
           cp -R build/ios/iphoneos/Runner.app out/Payload/
-          (cd out && zip -qry VPN-HUB-ios-unsigned.ipa Payload)
+          (cd out && zip -qry VPN-HUB-Client-iOS-unsigned.ipa Payload)
       - uses: actions/upload-artifact@v4
         with:
           name: ios
@@ -235,7 +235,7 @@ jobs:
           mkdir -p out dmg
           cp -R build/macos/Build/Products/Release/VPN-HUB.app dmg/
           ln -s /Applications dmg/Applications
-          hdiutil create -volname "VPN-HUB" -srcfolder dmg -ov -format UDZO out/VPN-HUB-macos-universal.dmg
+          hdiutil create -volname "VPN-HUB" -srcfolder dmg -ov -format UDZO out/VPN-HUB-Client-macOS.dmg
       - uses: actions/upload-artifact@v4
         with:
           name: macos
@@ -272,7 +272,7 @@ jobs:
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force out | Out-Null
-          Compress-Archive -Path build/windows/x64/runner/Release/* -DestinationPath out/VPN-HUB-windows-x64.zip
+          Compress-Archive -Path build/windows/x64/runner/Release/* -DestinationPath out/VPN-HUB-Client-Windows.zip
       - uses: actions/upload-artifact@v4
         with:
           name: windows
@@ -309,14 +309,14 @@ jobs:
       - run: flutter build linux --release
       - run: |
           mkdir -p out
-          tar -C build/linux/x64/release -czf out/VPN-HUB-linux-x64.tar.gz bundle
+          tar -C build/linux/x64/release --transform 's|^bundle|VPN-HUB|' -czf out/VPN-HUB-Client-Linux.tar.gz bundle
       - uses: actions/upload-artifact@v4
         with:
           name: linux-desktop
           path: clients/flutter/out/*.tar.gz
 
   openwrt-packages:
-    name: OpenWrt packages (ipk / apk)
+    name: OpenWrt bundles
     needs: server-binaries
     runs-on: ubuntu-latest
     steps:
@@ -337,32 +337,21 @@ jobs:
         with:
           name: server
           path: dist
-      - name: apk-tools 3 (static build from Alpine)
-        run: |
-          base=https://dl-cdn.alpinelinux.org/alpine/v3.23/main/x86_64
-          f=$(curl -fsSL "$base/" | grep -o 'apk-tools-static-3[^"]*\.apk' | sort -uV | tail -1)
-          curl -fsSL -o /tmp/apk-tools.apk "$base/$f"
-          mkdir -p /tmp/apk-tools
-          tar -xzf /tmp/apk-tools.apk -C /tmp/apk-tools 2>/dev/null || true
-          /tmp/apk-tools/sbin/apk.static --version
       - uses: actions/setup-go@v5
         with:
           go-version: "1.26"
           cache: false
       # Slim sing-box for routers (only the protocols VPN-HUB uses), packed with UPX:
-      # about 10 MB instead of 85-100 MB. Also published for the OpenWrt install scripts.
+      # about 10 MB instead of 85-100 MB; goes into the router bundles.
       - name: Slim sing-box
         run: |
           curl -fsSL -o /tmp/upx.txz https://github.com/upx/upx/releases/download/v5.0.2/upx-5.0.2-amd64_linux.tar.xz
           tar -xJf /tmp/upx.txz -C /tmp
           UPX_BIN=/tmp/upx-5.0.2-amd64_linux/upx packaging/openwrt/build-sing-box.sh "$SING_BOX_VERSION" sbslim
-          mkdir -p out && cp sbslim/*.tar.gz out/
-      - name: Build packages
-        run: SB_DIR="$PWD/sbslim" UPX_BIN=/tmp/upx-5.0.2-amd64_linux/upx VERSION="${RELEASE_TAG}" APK=/tmp/apk-tools/sbin/apk.static packaging/openwrt/build-packages.sh dist pkgs
-      # One offline download per CPU and package format instead of thirty
-      # separate packages: VPN-HUB-openwrt-<cpu>-<ipk|apk>.tar.gz.
-      - name: Offline bundles
-        run: packaging/openwrt/make-bundles.sh pkgs out
+      # VPN-HUB-Client-OpenWrt-<cpu>.tar.gz and VPN-HUB-Server-OpenWrt-<cpu>.tar.gz:
+      # install script + LuCI files + binaries; used offline and by the online scripts.
+      - name: Router bundles
+        run: UPX_BIN=/tmp/upx-5.0.2-amd64_linux/upx packaging/openwrt/make-bundles.sh sbslim dist out
       - uses: actions/upload-artifact@v4
         with:
           name: openwrt
@@ -392,14 +381,43 @@ jobs:
           path: artifacts
           pattern: "!(*.dockerbuild)"
           merge-multiple: true
-      - run: |
-          (cd artifacts && sha256sum * > SHA256SUMS)
-          # Download links in the release notes point at this release's files.
+      # The release people see holds only the five client apps, one per device.
+      # Everything that install scripts and the in-panel updater download
+      # (server archives, router bundles, SHA256SUMS) goes to a separate
+      # "files-<tag>" pre-release.
+      - name: Sort files
+        run: |
+          mkdir -p apps files
+          mv artifacts/VPN-HUB-Client-Android.apk artifacts/VPN-HUB-Client-iOS-unsigned.ipa \
+             artifacts/VPN-HUB-Client-macOS.dmg artifacts/VPN-HUB-Client-Windows.zip \
+             artifacts/VPN-HUB-Client-Linux.tar.gz apps/
+          for f in artifacts/vpnhub-linux-*.tar.gz; do
+            cpu=${f#artifacts/vpnhub-linux-}
+            mv "$f" "files/VPN-HUB-Server-Linux-$cpu"
+          done
+          mv artifacts/VPN-HUB-*-OpenWrt-*.tar.gz files/
+          leftover=$(ls artifacts)
+          if [ -n "$leftover" ]; then echo "unexpected files: $leftover"; exit 1; fi
+          { (cd apps && sha256sum -- *); (cd files && sha256sum -- *); } > "$RUNNER_TEMP/SHA256SUMS"
+          mv "$RUNNER_TEMP/SHA256SUMS" files/
+          ls -l apps files
+          # Download links in the notes point at this release's files.
           sed "s/@TAG@/${RELEASE_TAG}/g" .github/release-body.md > "$RUNNER_TEMP/release-body.md"
-      - uses: softprops/action-gh-release@v2
+          sed "s/@TAG@/${RELEASE_TAG}/g" .github/release-files-body.md > "$RUNNER_TEMP/files-body.md"
+      - name: Publish server and router files
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: files-${{ env.RELEASE_TAG }}
+          name: ${{ env.RELEASE_TAG }} 伺服器 / 路由器安裝檔（安裝指令自動下載）
+          files: files/*
+          body_path: ${{ runner.temp }}/files-body.md
+          prerelease: true
+          make_latest: false
+      - name: Publish apps
+        uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ env.RELEASE_TAG }}
-          files: artifacts/*
+          files: apps/*
           body_path: ${{ runner.temp }}/release-body.md
           generate_release_notes: true
           make_latest: true

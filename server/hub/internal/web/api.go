@@ -13,6 +13,7 @@ import (
 	qrcode "github.com/skip2/go-qrcode"
 
 	"github.com/icebays/vpn-hub/server/hub/internal/core"
+	"github.com/icebays/vpn-hub/server/hub/internal/ddns"
 	"github.com/icebays/vpn-hub/server/hub/internal/gen"
 	"github.com/icebays/vpn-hub/server/hub/internal/hub"
 )
@@ -388,6 +389,15 @@ func (s *Server) handleSettingsPut(w http.ResponseWriter, r *http.Request) {
 	if !decode(w, r, &next) {
 		return
 	}
+	next.DDNS.Domain = strings.TrimSuffix(strings.TrimSpace(next.DDNS.Domain), ".")
+	if err := ddns.Validate(next.DDNS); err != nil {
+		writeErr(w, http.StatusBadRequest, err)
+		return
+	}
+	// With DDNS the name follows the server's IP: subscriptions use it.
+	if next.DDNS.Enabled && next.DDNS.UseAsPublicHost && next.DDNS.Domain != "" {
+		next.PublicHost = next.DDNS.Domain
+	}
 	restartNeeded := false
 	err := s.Hub.Store.Update(func(set *core.Settings, st *core.State) error {
 		old := *set
@@ -430,6 +440,9 @@ func (s *Server) handleSettingsPut(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.applyOrWarn(w)
+	if s.DDNS != nil {
+		s.DDNS.Kick()
+	}
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true, "restart_needed": restartNeeded})
 }
 
