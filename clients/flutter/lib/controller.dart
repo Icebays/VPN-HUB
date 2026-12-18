@@ -652,7 +652,9 @@ class AppController extends ChangeNotifier {
   Future<void> _handleFindings(Profile p, Diagnosis d) async {
     final keys = d.findings.map((f) => f.key).toSet();
     _findingRounds.removeWhere((k, _) => !keys.contains(k));
-    var rotated = false;
+    // A port that fails here may already have been rotated away (another
+    // user reported it), so fetch the current ports after any finding.
+    var refresh = false;
     for (final f in d.findings) {
       final rounds = (_findingRounds[f.key] ?? 0) + 1;
       _findingRounds[f.key] = rounds;
@@ -665,6 +667,7 @@ class AppController extends ChangeNotifier {
           unawaited(_maybeRefresh(force: true));
         case FindingKind.port:
         case FindingKind.protocol:
+          refresh = true;
           final n = f.node!;
           final what = f.kind == FindingKind.port ? '${NodeInfo.protoLabel(n.proto)} 端口 ${n.portLabel} 疑似被封' : '${NodeInfo.protoLabel(n.proto)} 協議疑似被識別封鎖';
           if (!settings.autoReport) {
@@ -674,14 +677,13 @@ class AppController extends ChangeNotifier {
           try {
             final r = await _hub(p)
                 .report(kind: f.kind.name, proto: n.proto, port: f.kind == FindingKind.port ? n.port : 0, network: networkType, detail: f.detail);
-            rotated |= r;
             _log(r ? '$what，伺服器已更換端口' : '$what，已通知伺服器', warn: true);
           } catch (e) {
             _log('$what（回報失敗：$e）', warn: true);
           }
       }
     }
-    if (rotated) await _maybeRefresh(force: true);
+    if (refresh) await _maybeRefresh(force: true);
   }
 
   Future<void> _flushServerReport(Profile p) async {

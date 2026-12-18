@@ -1,10 +1,10 @@
-
 import 'package:material_ui/material_ui.dart';
 
 import '../controller.dart';
 import '../models.dart';
 import 'router_page.dart';
 import 'plat.dart';
+import 'glass.dart';
 import 'theme.dart';
 
 class SettingsPage extends StatelessWidget {
@@ -32,21 +32,13 @@ class SettingsPage extends StatelessWidget {
                   children: [
                     Text('智能選擇偏好', style: t.bodyLarge),
                     const SizedBox(height: 10),
-                    SizedBox(
-                      width: double.infinity,
-                      child: SegmentedButton<Preference>(
-                        showSelectedIcon: false,
-                        segments: const [
-                          ButtonSegment(value: Preference.balanced, label: Text('平衡')),
-                          ButtonSegment(value: Preference.speed, label: Text('速度優先')),
-                          ButtonSegment(value: Preference.stealth, label: Text('隱蔽優先')),
-                        ],
-                        selected: {s.preference},
-                        onSelectionChanged: (v) {
-                          s.preference = v.first;
-                          controller.saveSelectionSettings();
-                        },
-                      ),
+                    GlassSegments(
+                      labels: const ['平衡', '速度優先', '隱蔽優先'],
+                      index: Preference.values.indexOf(s.preference),
+                      onChanged: (i) {
+                        s.preference = Preference.values[i];
+                        controller.saveSelectionSettings();
+                      },
                     ),
                     const SizedBox(height: 10),
                     Text(switch (s.preference) {
@@ -62,13 +54,13 @@ class SettingsPage extends StatelessWidget {
             Card(
               child: Column(
                 children: [
-                  SwitchListTile(
+                  GlassSwitchTile(
                     value: s.autoReport,
                     onChanged: (v) => _set(() => s.autoReport = v),
                     title: const Text('自動偵測並回報封鎖'),
                     subtitle: const Text('端口或協議連續兩次偵測失敗時，通知伺服器立即更換端口'),
                   ),
-                  SwitchListTile(
+                  GlassSwitchTile(
                     value: s.bypassCN,
                     onChanged: (v) => _set(() => s.bypassCN = v),
                     title: const Text('國內網站直連'),
@@ -81,7 +73,7 @@ class SettingsPage extends StatelessWidget {
             Card(
               child: Column(
                 children: [
-                  SwitchListTile(
+                  GlassSwitchTile(
                     value: s.autoPauseOnRouter,
                     onChanged: (v) => _set(() => s.autoPauseOnRouter = v),
                     title: const Text('在 VPN-HUB 路由器的網絡自動暫停'),

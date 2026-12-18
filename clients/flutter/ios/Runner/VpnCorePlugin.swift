@@ -100,12 +100,19 @@ final class VpnCorePlugin: NSObject, FlutterPlugin, FlutterStreamHandler {
           DispatchQueue.main.async {
             self.manager = m
             do {
-              if m.connection.status == .connected || m.connection.status == .connecting {
-                // New profile: restart so the extension reads it.
-                m.connection.stopVPNTunnel()
-                DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
-                  try? m.connection.startVPNTunnel()
+              if m.connection.status == .connected, let session = m.connection as? NETunnelProviderSession {
+                // New profile: the extension swaps the core and keeps the tunnel up.
+                try session.sendProviderMessage("reload".data(using: .utf8)!) { reply in
+                  DispatchQueue.main.async {
+                    if let reply, String(data: reply, encoding: .utf8) == "ok" {
+                      self.sink?("connected")
+                    } else {
+                      self.restart(m)
+                    }
+                  }
                 }
+              } else if m.connection.status == .connecting || m.connection.status == .reasserting {
+                self.restart(m)
               } else {
                 try m.connection.startVPNTunnel()
               }
@@ -116,6 +123,24 @@ final class VpnCorePlugin: NSObject, FlutterPlugin, FlutterStreamHandler {
           }
         }
       }
+    }
+  }
+
+  /// Stops the tunnel, waits until it is really down, then starts it again
+  /// (starting while it is still stopping fails and leaves the VPN off).
+  private func restart(_ m: NETunnelProviderManager, attempt: Int = 0) {
+    if attempt == 0 { m.connection.stopVPNTunnel() }
+    let s = m.connection.status
+    if s == .disconnected || s == .invalid || attempt >= 50 {
+      do {
+        try m.connection.startVPNTunnel()
+      } catch {
+        sink?("error:" + error.localizedDescription)
+      }
+      return
+    }
+    DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { [weak self] in
+      self?.restart(m, attempt: attempt + 1)
     }
   }
 

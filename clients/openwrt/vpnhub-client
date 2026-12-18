@@ -312,7 +312,9 @@ cmd_check() {
 	# Findings are acted on when seen in two consecutive rounds.
 	grep "^F$TAB" "$RUN/analysis" | cut -f2- > "$RUN/findings.now"
 	touch "$RUN/findings"
-	rotated=0
+	# A failing port may already have been rotated away by another user's
+	# report: fetch the current ports after any port / protocol finding.
+	refresh=0
 	while IFS="$TAB" read -r kind pr po nw; do
 		[ -n "$kind" ] || continue
 		grep -qxF "$(printf '%s\t%s\t%s\t%s' "$kind" "$pr" "$po" "$nw")" "$RUN/findings" || continue
@@ -322,12 +324,13 @@ cmd_check() {
 				cmd_update force
 				;;
 			port|protocol)
+				refresh=1
 				[ "$AUTO_REPORT" = 1 ] || continue
 				what="$pr"; [ "$kind" = port ] && what="$pr 端口 $po"
 				resp=$(hub_post report "{\"kind\":\"$kind\",\"proto\":\"$pr\",\"port\":$po,\"network\":\"router\",\"detail\":\"連續兩輪偵測失敗\"}" 2>/dev/null) ||
 					{ log "report failed: $kind $pr $po"; continue; }
 				if [ "$(echo "$resp" | jsonfilter -e '@.rotated' 2>/dev/null)" = true ]; then
-					event warn "已回報 $what 被封，伺服器已更換端口"; rotated=1
+					event warn "已回報 $what 被封，伺服器已更換端口"
 				else
 					event info "已回報 $what 無法連接"
 				fi
@@ -335,7 +338,7 @@ cmd_check() {
 		esac
 	done < "$RUN/findings.now"
 	mv "$RUN/findings.now" "$RUN/findings"
-	[ $rotated = 1 ] && cmd_update
+	[ $refresh = 1 ] && cmd_update
 
 	# A server block noted earlier is reported once the hub answers again.
 	if [ -f "$CONF_DIR/pending_server" ] && { [ "$cond" = normal ] || [ "$cond" = udpRestricted ]; }; then

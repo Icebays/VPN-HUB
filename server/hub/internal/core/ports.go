@@ -116,6 +116,10 @@ func (a *allocator) hopRange(l4 []string, size int) (int, int, error) {
 // retired until now+grace (or now+0 when immediate is true, e.g. the port is
 // known to be blocked; it still stays one minute to avoid cutting sessions
 // mid-refresh).
+// ReportGrace is how long the old ports stay open after a rotation
+// triggered by a block report (clients refresh at least hourly).
+const ReportGrace = 3 * time.Hour
+
 func Rotate(s *Settings, st *State, proto Proto, now time.Time, immediate bool) error {
 	pi, ok := s.ProtoInfoOf(proto)
 	if !ok {
@@ -147,8 +151,12 @@ func Rotate(s *Settings, st *State, proto Proto, now time.Time, immediate bool) 
 		}
 	}
 	grace := s.Rotation.Grace.D()
-	if immediate {
-		grace = time.Minute
+	if immediate && grace > ReportGrace {
+		// After a block report: shorter, but long enough for every other
+		// client to fetch the new ports first. The port may be blocked only
+		// on the reporter's network, so closing it at once would cut off
+		// everyone else who is still using it.
+		grace = ReportGrace
 	}
 	exp := now.Add(grace)
 	for _, r := range ps.Current {

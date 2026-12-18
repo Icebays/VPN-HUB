@@ -1,4 +1,3 @@
-
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -6,6 +5,7 @@ import '../controller.dart';
 import '../models.dart';
 import 'scan_page.dart';
 import 'plat.dart';
+import 'glass.dart';
 import 'theme.dart';
 
 class ProfilesPage extends StatelessWidget {
@@ -60,12 +60,17 @@ class ProfilesPage extends StatelessWidget {
         padding: EdgeInsets.fromLTRB(18, 10, 18, MediaQuery.paddingOf(context).bottom + 28),
         children: [
           const PageTitle('訂閱', lede: '從管理員取得二維碼或 vpnhub:// 鏈接。端口輪換後，訂閱會在連接期間自動更新。'),
-          Wrap(
-            spacing: 12,
-            runSpacing: 8,
+          Row(
             children: [
-              FilledButton.icon(onPressed: () => _paste(context), icon: const Icon(Icons.content_paste), label: const Text('貼上鏈接')),
-              if (canScan) OutlinedButton.icon(onPressed: () => _scan(context), icon: const Icon(Icons.qr_code_scanner), label: const Text('掃描二維碼')),
+              Expanded(
+                child: GlassAction(label: '貼上鏈接', symbol: 'doc.on.clipboard', icon: Icons.content_paste, prominent: true, onPressed: () => _paste(context)),
+              ),
+              if (canScan) ...[
+                const SizedBox(width: 12),
+                Expanded(
+                  child: GlassAction(label: '掃描二維碼', symbol: 'qrcode.viewfinder', icon: Icons.qr_code_scanner, onPressed: () => _scan(context)),
+                ),
+              ],
             ],
           ),
           const SizedBox(height: 20),

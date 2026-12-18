@@ -47,34 +47,32 @@ sh VPN-HUB-Client-OpenWrt-arm64/install.sh 'vpnhub://import?...'
 
 </details>
 
-## v3.0.1 有甚麼新東西
+## v3.0.2 有甚麼新東西
 
-**DDNS 動態域名**：伺服器（Linux、Docker、OpenWrt）和 OpenWrt 路由器客戶端都可以自動更新域名，寬頻換 IP 也不用改設定。
+**修正：連線一段時間後自動斷線**
 
-- 支援 Cloudflare、DuckDNS、dynv6、No-IP、Dynu、DNSPod（騰訊雲）、其他 DynDNS2 服務和自訂網址，可同時更新 IPv6。
-- 伺服器：面板「設定 → DDNS 動態域名」、LuCI「服務 → VPN-HUB → DDNS」或指令 `vpnhub ddns set --provider cloudflare --domain vpn.example.com --token <API Token>`。開啟「用這個域名作為公開地址」後，所有用戶的訂閱自動改用域名。
-- 路由器客戶端：LuCI「服務 → VPN-HUB 客戶端 → 設定」，或 `vpnhub-client ddns update`。地址取自路由器的 WAN 介面，不會誤報 VPN 伺服器的 IP；每 5 分鐘和 WAN 重新連線時檢查。
+- 有用戶回報封鎖時，伺服器以前一分鐘後就關閉舊端口，同一端口上的其他用戶會突然斷線。現在舊端口會保留 3 小時，客戶端在這段時間內自動更新訂閱，換到新端口。
+- 智能選擇或測速切換線路時，以前會中斷所有正在進行的連接。現在只有新連接改用新線路，進行中的下載和視像通話不受影響。
+- App 偵測到端口被封或協議被識別時會立即更新訂閱，不再等到每小時的定時更新。OpenWrt 路由器客戶端也一樣。
+- Android：更新訂閱後即時套用新設定（以前要手動斷開重連）；核心被系統終止時自動重新啟動，不會直接斷開 VPN。
+- iPhone：更新訂閱時在 VPN 內直接重新載入設定，不再先關閉 VPN 再開，以免開不返。
 
-**下載頁面重新整理**：一部裝置一個檔案，名稱直接寫明是客戶端還是伺服器、用在哪種裝置。
+**App 首頁重新設計**
 
-| 以前 | 現在 |
-|---|---|
-| Android 有 arm64 和 x86_64 兩個 APK | 一個通用的 `VPN-HUB-Client-Android.apk` |
-| `VPN-HUB-Android.apk`、`VPN-HUB-macOS.dmg` 等 | `VPN-HUB-Client-<裝置>`，一看就知是客戶端 |
-| 路由器離線包按 CPU 和套件格式（ipk / apk）分成 10 個，客戶端和伺服器混在一起 | 每款 CPU 一個 `VPN-HUB-Client-OpenWrt-<CPU>` 和一個 `VPN-HUB-Server-OpenWrt-<CPU>`，opkg 和 apk 通用 |
-| 伺服器程式 `vpnhub-linux-<CPU>.tar.gz` | `VPN-HUB-Server-Linux-<CPU>.tar.gz`（由安裝指令和面板更新自動下載） |
-| 精簡版 sing-box 獨立放一個檔案 | 已放進路由器安裝包 |
+- 拿走磚牆動畫。連接框（狀態、主機、線路、連接 / 暫停按鈕）放在畫面最底，單手就按到。
+- 中間改為一個靜態的防偽花紋，中心的盾牌和花紋跟隨狀態變色：綠色已受保護、紅色未受保護、橙色暫停。
+- 網絡狀況移到右上角，按下可以看網絡、線路和最近動態。
+- 連接成功、失敗時有震動回饋。
 
-這個頁面只放五個 App；安裝指令和面板更新用的檔案放在 [files-@TAG@](https://github.com/icebays/vpn-hub/releases/tag/files-@TAG@)，一般不用理會。
+**iPhone：iOS 26 / 27 原生 Liquid Glass**
 
-**其他修正**
-
-- OpenWrt 伺服器重新安裝時，防火牆端口按已儲存的設定開放（以前找不到首次安裝記錄時會漏開）。
-- OpenWrt 客戶端用安裝指令安裝時，vhOS 主題的「連線裝置」列表也會一併安裝。
-- 路由器沒網絡時，安裝腳本不會因為更新軟件源失敗而中止。
+- 底部分頁列改用系統原生的分頁列（SwiftUI TabView），App 畫面在它下面，玻璃效果會折射畫面內容。
+- 按鈕、分段選擇和開關都改用系統原生控制項（UIButton glass / prominent glass、UISegmentedControl、UISwitch），暫停選單是系統選單。
+- 開啟路由器或掃描二維碼等全頁畫面時，分頁列會自動收起，返回後再出現。
+- iOS 26 以前的系統和 Android 繼續使用原有的海軍藍控制項。
 
 **升級注意**
 
-- **Android**：之前的版本每次用不同的簽名，安裝時如果提示「與現有套件衝突」或「未安裝應用程式」，請先解除安裝舊版再安裝（之後重新掃描二維碼匯入）。
-- **v2.0.2 或更早的伺服器**：舊版的面板更新認不出新檔名，請重新執行一次上面的安裝指令（設定和用戶會保留），之後面板更新恢復正常。Docker 版執行 `docker compose pull && docker compose up -d`（或 `docker pull ghcr.io/icebays/vpn-hub:latest` 再重新建立容器）。
-- **OpenWrt 路由器**：重新執行一次安裝指令即可升級，設定保留。
+- **伺服器**：在面板按「更新」，或重新執行安裝指令（設定和用戶會保留）。斷線修正有一部分在伺服器，請伺服器和 App 都更新。
+- **Android**：如果安裝時提示「與現有套件衝突」或「未安裝應用程式」，請先解除安裝舊版再安裝，之後重新掃描二維碼匯入。
+- **OpenWrt 路由器客戶端**：重新執行一次安裝指令即可升級，設定保留。

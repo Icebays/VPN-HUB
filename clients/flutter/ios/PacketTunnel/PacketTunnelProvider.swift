@@ -71,6 +71,29 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
     completionHandler()
   }
 
+  /// "reload": the app saved a new profile (ports rotated...). Swap the
+  /// core and keep the tunnel, so the VPN does not go down.
+  override func handleAppMessage(_ messageData: Data, completionHandler: ((Data?) -> Void)? = nil) {
+    guard String(data: messageData, encoding: .utf8) == "reload" else {
+      completionHandler?(nil)
+      return
+    }
+    guard let dir = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: appGroup),
+      let config = try? String(contentsOf: dir.appendingPathComponent("config.json"), encoding: .utf8)
+    else {
+      completionHandler?("error:沒有設定檔".data(using: .utf8))
+      return
+    }
+    var err: NSError?
+    VpnhubcoreStop(&err)
+    var startErr: NSError?
+    if VpnhubcoreStart(config, dir.appendingPathComponent("core").path, &startErr) {
+      completionHandler?("ok".data(using: .utf8))
+    } else {
+      completionHandler?("error:\(startErr?.localizedDescription ?? "unknown")".data(using: .utf8))
+    }
+  }
+
   private func startTunnel(fd: Int32, port: Int) {
     // Small task stacks keep the extension under the iOS memory limit.
     let yaml = """

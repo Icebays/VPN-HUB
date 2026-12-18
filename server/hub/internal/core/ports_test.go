@@ -73,9 +73,14 @@ func TestPruneAndBurn(t *testing.T) {
 	if len(st.Ports[ProtoVLESS].Retired) != 2 {
 		t.Fatalf("want 2 retired, got %d", len(st.Ports[ProtoVLESS].Retired))
 	}
-	PruneExpired(st, now.Add(2*time.Minute))
+	// Other clients keep the old ports until they have fetched new ones.
+	PruneExpired(st, now.Add(time.Hour))
+	if len(st.Ports[ProtoVLESS].Retired) != 2 {
+		t.Fatalf("report rotation must keep the old ports for a while")
+	}
+	PruneExpired(st, now.Add(ReportGrace+time.Minute))
 	if len(st.Ports[ProtoVLESS].Retired) != 0 {
-		t.Fatalf("immediate rotation should expire within minutes")
+		t.Fatalf("report rotation should expire after ReportGrace")
 	}
 	a := newAllocator(s, st, now)
 	if a.free(old, []string{"tcp"}) {

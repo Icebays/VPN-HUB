@@ -1,10 +1,12 @@
 import 'dart:async';
 
 import 'package:app_links/app_links.dart';
+import 'package:cupertino_native_better/cupertino_native_better.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'controller.dart';
+import 'ui/glass.dart';
 import 'ui/home_page.dart';
 import 'ui/intro.dart';
 import 'ui/nav.dart';
@@ -43,6 +45,12 @@ class _VpnHubAppState extends State<VpnHubApp> with WidgetsBindingObserver {
   late int _tab = widget.initialTab;
   late bool _intro = widget.intro;
 
+  /// iOS 26+: the tab bar is the system's own TabView (Liquid Glass), with
+  /// the Flutter screens inside it. [_nativeFailed] falls back to the
+  /// Flutter bar.
+  bool _native = false, _nativeFailed = false;
+  final _hider = NativeBarHider();
+
   @override
   void initState() {
     super.initState();
@@ -51,6 +59,39 @@ class _VpnHubAppState extends State<VpnHubApp> with WidgetsBindingObserver {
     try {
       _links = AppLinks().uriLinkStream.listen(_onLink, onError: (_) {});
     } catch (_) {}
+    if (!_intro) WidgetsBinding.instance.addPostFrameCallback((_) => _enableNativeBar());
+  }
+
+  Future<void> _enableNativeBar() async {
+    if (!iosGlass || _native || _nativeFailed) return;
+    try {
+      await CNTabBarNative.enable(
+        asRoot: true,
+        showCloseButton: false,
+        minimizeBehavior: CNTabMinimizeBehavior.never,
+        selectedIndex: _tab,
+        tintColor: Hue.accent,
+        isDark: Hue.p.dark,
+        tabs: [for (final d in _dest) CNTab(title: d.label, sfSymbol: CNSymbol(d.symbol), activeSfSymbol: CNSymbol(d.selectedSymbol))],
+        onTabSelected: (i) {
+          if (mounted && i != _tab) setState(() => _tab = i);
+        },
+        onDismissed: () {
+          if (!mounted) return;
+          setState(() {
+            _native = false;
+            _nativeFailed = true;
+          });
+        },
+      );
+    } catch (_) {
+      // Keep the Flutter bar.
+    }
+    if (!mounted) return;
+    setState(() {
+      _native = CNTabBarNative.isEnabled;
+      _nativeFailed = !_native;
+    });
   }
 
   Future<void> _onLink(Uri uri) async {
@@ -79,6 +120,10 @@ class _VpnHubAppState extends State<VpnHubApp> with WidgetsBindingObserver {
     final p = Palette.of(WidgetsBinding.instance.platformDispatcher.platformBrightness);
     if (p == Hue.p) return;
     Hue.p = p;
+    if (_native) {
+      CNTabBarNative.setBrightness(isDark: p.dark).ignore();
+      CNTabBarNative.setStyle(tintColor: p.accent).ignore();
+    }
     // Colours are read from [Hue] while building, so rebuild everything.
     void dirty(Element e) {
       e.markNeedsBuild();
@@ -109,6 +154,9 @@ class _VpnHubAppState extends State<VpnHubApp> with WidgetsBindingObserver {
       title: 'VPN-HUB',
       debugShowCheckedModeBanner: false,
       scaffoldMessengerKey: _messenger,
+      // Keeps the native glass controls under sheets and dialogs, and hides
+      // the native tab bar while a full page is pushed.
+      navigatorObservers: [CNTabBarRouteObserver(), _hider],
       theme: buildTheme(Hue.p),
       themeAnimationDuration: Duration.zero,
       builder: (context, child) => AnnotatedRegion<SystemUiOverlayStyle>(
@@ -116,13 +164,21 @@ class _VpnHubAppState extends State<VpnHubApp> with WidgetsBindingObserver {
         child: Stack(
           children: [
             ?child,
-            if (_intro) Positioned.fill(child: Intro(onDone: () => setState(() => _intro = false))),
+            if (_intro)
+              Positioned.fill(
+                child: Intro(
+                  onDone: () {
+                    setState(() => _intro = false);
+                    _enableNativeBar();
+                  },
+                ),
+              ),
           ],
         ),
       ),
       home: LayoutBuilder(
         builder: (context, box) {
-          final wide = box.maxWidth >= 720;
+          final wide = box.maxWidth >= 720 && !_native;
           final pages = [
             HomePage(controller: widget.controller, sidebar: wide),
             ProfilesPage(controller: widget.controller),
@@ -151,7 +207,9 @@ class _VpnHubAppState extends State<VpnHubApp> with WidgetsBindingObserver {
             ],
           );
           void go(int i) {
-            if (i != _tab) setState(() => _tab = i);
+            if (i == _tab) return;
+            setState(() => _tab = i);
+            if (_native) CNTabBarNative.setSelectedIndex(i).ignore();
           }
 
           if (wide) {
@@ -164,12 +222,15 @@ class _VpnHubAppState extends State<VpnHubApp> with WidgetsBindingObserver {
               ),
             );
           }
-          final glass = GlassTabBar(dests: _dest, index: _tab, onSelect: go);
+          // The native bar is outside Flutter: the safe area at the bottom
+          // already includes it. Until it is up (during the opening
+          // animation) no bar is drawn, so it does not jump.
+          final flutterBar = !_native && (!iosGlass || _nativeFailed);
           return Scaffold(
             // Pages scroll under the floating bar.
             extendBody: true,
             body: SafeArea(bottom: false, child: body),
-            bottomNavigationBar: nativeGlassTabBar ? NativeTabBar(dests: _dest, index: _tab, onSelect: go, fallback: glass) : glass,
+            bottomNavigationBar: flutterBar ? GlassTabBar(dests: _dest, index: _tab, onSelect: go) : null,
           );
         },
       ),

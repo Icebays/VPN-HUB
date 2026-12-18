@@ -175,12 +175,15 @@ func ClientConfig(s *core.Settings, st *core.State, u *core.User, o ClientOption
 	selector = append(selector, tagDirect)
 
 	var groups []M
-	groups = append(groups, M{"type": "selector", "tag": tagProxy, "outbounds": selector, "default": selector[0], "interrupt_exist_connections": true})
+	groups = append(groups, M{"type": "selector", "tag": tagProxy, "outbounds": selector, "default": selector[0], "interrupt_exist_connections": false})
 	if len(proxyTags) > 0 {
 		groups = append(groups, M{
 			"type": "urltest", "tag": tagAuto, "outbounds": proxyTags,
 			"url": s.Client.URLTestURL, "interval": "3m", "tolerance": 100, "idle_timeout": "30m",
-			"interrupt_exist_connections": true,
+			// Switching node only affects new connections: open ones (a
+			// video call, a download) are not cut every time a probe
+			// finds a slightly faster node.
+			"interrupt_exist_connections": false,
 		})
 	}
 	all := append(groups, outbounds...)

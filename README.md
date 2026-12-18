@@ -59,6 +59,12 @@
 | 訂閱 | 同一鏈接按 User-Agent 自動輸出 sing-box JSON / Clash (mihomo) YAML / V2Ray base64；另有 WireGuard `.conf` 與 OpenVPN `.ovpn` |
 | 分流 | 客戶端可選「國內網站直連」（geosite-cn / geoip-cn） |
 
+## v3.0.2 更新
+
+- **修正自動斷線**：因封鎖回報換端口時，舊端口保留 3 小時（以前一分鐘後就關閉，同一端口的其他用戶會被踢斷）；智能選擇切換線路時不再中斷進行中的連接；App 和 OpenWrt 客戶端發現端口被封時立即更新訂閱；Android 更新訂閱後即時套用，核心被系統終止時自動重啟；iPhone 在 VPN 內直接重新載入設定，不再先關後開。
+- **App 首頁**：拿走磚牆動畫；連接框放在畫面最底，中間是跟隨狀態變色的防偽花紋；網絡狀況移到右上角；連接成功、失敗有震動回饋。
+- **iPhone（iOS 26 / 27）**：分頁列、按鈕、分段選擇和開關全部改用系統原生的 Liquid Glass 控制項（[cupertino_native_better](https://pub.dev/packages/cupertino_native_better)）；舊版 iOS 和 Android 不變。
+
 ## v3.0.1 更新
 
 - **DDNS 動態域名**：所有伺服器（Linux、Docker、OpenWrt）和 OpenWrt 路由器客戶端都可以自動更新域名，家用寬頻換 IP 也不用改設定。支援 Cloudflare、DuckDNS、dynv6、No-IP、Dynu、DNSPod（騰訊雲）、其他 DynDNS2 服務和自訂網址，可同時更新 IPv6。設定方法見 [DDNS 動態域名](#ddns-動態域名)。
@@ -100,7 +106,7 @@
 ## 截圖
 
 > 以下截圖全部取自實際運行的程式。伺服器：Linux 一鍵安裝在 Debian 12（systemd）容器實際執行，Docker 為實際啟動的容器，管理面板連著運行中的伺服器；OpenWrt 為 24.10 容器。
-> App：同一套 Flutter 程式在 Linux 上按各平台的設定渲染（各平台獨有的設定項會跟著變），再加上該平台的狀態列或視窗外框；iOS 26 起底部會換成系統原生的 Liquid Glass 分頁列，這個在 Linux 上畫不出，圖中是較舊 iOS 和 Android 用的浮動玻璃分頁列。
+> App：同一套 Flutter 程式在 Linux 上按各平台的設定渲染（各平台獨有的設定項會跟著變），再加上該平台的狀態列或視窗外框；iOS 26 起底部分頁列、按鈕、分段選擇和開關會換成系統原生的 Liquid Glass 控制項，這些在 Linux 上畫不出，圖中是較舊 iOS 和 Android 用的海軍藍控制項。
 
 ### iPhone（iOS）
 
