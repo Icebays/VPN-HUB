@@ -40,6 +40,19 @@
 | 訂閱 | 同一鏈接按 User-Agent 自動輸出 sing-box JSON / Clash (mihomo) YAML / V2Ray base64；另有 WireGuard `.conf` 與 OpenVPN `.ovpn` |
 | 分流 | 客戶端可選「國內網站直連」（geosite-cn / geoip-cn） |
 
+## v2.0.0 更新
+
+- **全新介面**：App、管理面板和 App 圖示改用海軍藍配色，跟隨系統深色 / 淺色模式；確認提示框不再用瀏覽器內置的對話框。
+- **連接動畫**：連接成功時波波撞冧磚牆，失敗就彈返開；iPhone 和 Android 都有震動回饋。App 和網頁開啟時用同一個開場動畫。
+- **App 首頁**：可選主機和線路；暫停期間都可以直接斷開。iOS 26 起用系統原生的 Liquid Glass 分頁列。
+- **管理面板**：用戶頁顯示每個用戶的在線狀態、正在用的協議、用量和現時上載 / 下載速度。
+- **路由器聯動**：在 App 內逐部裝置揀全局 / 分流 / 直連，以及自訂哪些網域一定經或一定不經 VPN。
+- **OpenWrt 主題 vhOS**：和管理面板同一套外觀，保留 OpenWrt 所有原有功能；狀態總覽有雷達式區域網絡裝置掃描（在線數目、裝置類型、Wi-Fi / 有線）。
+- **細容量路由器**：OpenWrt 套件大幅縮細，sing-box 由約 90 MB 減到約 10 MB，vpnhub 由約 9 MB 減到約 2.5 MB。
+- **修正**：OpenWrt 伺服器 LuCI 的用戶二維碼顯示不到；App 切換分頁後上一頁殘留；手機開管理面板時按鈕移位。
+
+由 v1.x 升級：伺服器在面板「軟件更新」按一下即可（大版本更新預設在夜間進行）；OpenWrt 重新執行安裝腳本或安裝新套件，設定會保留。
+
 ## 截圖
 
 > 以下截圖全部取自實際運行的程式。伺服器：Linux 一鍵安裝在 Debian 12（systemd）容器實際執行，Docker 為實際啟動的容器，管理面板連著運行中的伺服器；OpenWrt 為 24.10 容器。
@@ -390,7 +403,7 @@ flutter build apk --split-per-abi --target-platform android-arm64,android-x64
 ## CI / 發佈
 
 - `.github/workflows/ci.yml`：每次推送執行伺服器單元測試（所有產生的設定都經 `sing-box check` 驗證）、端到端測試（nftables 與 iptables 兩種後端）、Flutter 靜態分析、shellcheck。
-- `.github/workflows/release.yml`：推送 `v*` tag（例如 `git tag v1.0.0 && git push origin v1.0.0`）後自動編譯並發佈：
+- `.github/workflows/release.yml`：推送 `v*` tag（例如 `git tag v2.0.0 && git push origin v2.0.0`）後自動編譯並發佈：
   vpnhub 全架構壓縮包、Docker 映像（ghcr.io）、APK、未簽名 IPA、macOS DMG、Windows / Linux App、OpenWrt `.ipk` / `.apk` 套件（`packaging/openwrt/build-packages.sh`）。
   - Android 正式簽名（可選）：在 repo Secrets 設定 `ANDROID_KEYSTORE_BASE64`、`ANDROID_KEYSTORE_PASSWORD`、`ANDROID_KEY_ALIAS`、`ANDROID_KEY_PASSWORD`，否則使用 debug 簽名。
 
