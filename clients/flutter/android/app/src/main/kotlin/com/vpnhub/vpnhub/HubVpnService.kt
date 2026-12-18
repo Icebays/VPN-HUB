@@ -52,6 +52,8 @@ class HubVpnService : VpnService() {
     private var core: Process? = null
     private var tunnelStarted = false
     @Volatile private var stopping = false
+    /** When the core died unexpectedly (restarted while under the limit). */
+    private val coreDeaths = ArrayDeque<Long>()
     private val logTail = ArrayDeque<String>()
 
     // ---- pause ----
@@ -101,6 +103,9 @@ class HubVpnService : VpnService() {
                     stopping = false
                     CoreState.set("connecting")
                     thread(name = "vpnhub-start") { startVpn() }
+                } else {
+                    // New profile (ports rotated...): swap the core, keep the tunnel.
+                    thread(name = "vpnhub-reload") { restartCore("reload") }
                 }
             }
         }
@@ -208,21 +213,7 @@ class HubVpnService : VpnService() {
             if (!cfgFile.exists()) throw IllegalStateException("沒有設定檔，請先匯入訂閱")
             val port = mixedPort(cfgFile.readText())
 
-            val bin = File(applicationInfo.nativeLibraryDir, "libsingbox.so")
-            if (!bin.exists()) throw IllegalStateException("此 APK 不支援本機 CPU 架構 (${Build.SUPPORTED_ABIS.firstOrNull()})")
-
-            val proc = ProcessBuilder(bin.path, "run", "-c", cfgFile.path, "-D", coreDir(this).path)
-                .redirectErrorStream(true)
-                .start()
-            core = proc
-            thread(name = "vpnhub-core-log") { pumpLog(proc) }
-            thread(name = "vpnhub-core-wait") {
-                val code = proc.waitFor()
-                if (!stopping) {
-                    val tail = synchronized(logTail) { logTail.takeLast(3).joinToString("\n") }
-                    stopVpn("核心已退出 ($code)\n$tail")
-                }
-            }
+            val proc = launchCore()
 
             if (!waitPort(port, proc, 30_000)) {
                 val tail = synchronized(logTail) { logTail.takeLast(3).joinToString("\n") }
@@ -275,6 +266,68 @@ class HubVpnService : VpnService() {
             CoreState.set("connected")
         } catch (e: Throwable) {
             Log.e(TAG, "start failed", e)
+            stopVpn(e.message ?: e.toString())
+        }
+    }
+
+    /** Starts the sing-box process; [core] is set to it. */
+    private fun launchCore(): Process {
+        val bin = File(applicationInfo.nativeLibraryDir, "libsingbox.so")
+        if (!bin.exists()) throw IllegalStateException("此 APK 不支援本機 CPU 架構 (${Build.SUPPORTED_ABIS.firstOrNull()})")
+        val proc = ProcessBuilder(bin.path, "run", "-c", configFile(this).path, "-D", coreDir(this).path)
+            .redirectErrorStream(true)
+            .start()
+        core = proc
+        thread(name = "vpnhub-core-log") { pumpLog(proc) }
+        thread(name = "vpnhub-core-wait") {
+            val code = proc.waitFor()
+            // A replaced core (reload) exits on purpose: only the current one counts.
+            if (!stopping && core === proc) onCoreDied(code)
+        }
+        return proc
+    }
+
+    /**
+     * The core exited by itself. Android kills child processes of apps in
+     * some situations (low memory, the "phantom process" limit of Android
+     * 12+), so restart it rather than drop the VPN; give up only if it keeps
+     * dying.
+     */
+    private fun onCoreDied(code: Int) {
+        val now = System.currentTimeMillis()
+        val tail = synchronized(logTail) { logTail.takeLast(3).joinToString("\n") }
+        val recent = synchronized(coreDeaths) {
+            coreDeaths.addLast(now)
+            while (coreDeaths.isNotEmpty() && now - coreDeaths.first() > 5 * 60_000L) coreDeaths.removeFirst()
+            coreDeaths.size
+        }
+        if (recent > 5) {
+            stopVpn("核心已退出 ($code)\n$tail")
+            return
+        }
+        Log.w(TAG, "core exited ($code), restarting: $tail")
+        restartCore("restart")
+    }
+
+    /** Replaces the running core (new profile or after a crash); the TUN and tun2socks stay up. */
+    @Synchronized
+    private fun restartCore(why: String) {
+        if (stopping || paused || tun == null) return
+        try {
+            val port = mixedPort(configFile(this).readText())
+            val old = core
+            core = null
+            old?.destroy()
+            old?.waitFor()
+            val proc = launchCore()
+            if (!waitPort(port, proc, 30_000)) {
+                val tail = synchronized(logTail) { logTail.takeLast(3).joinToString("\n") }
+                throw IllegalStateException("核心啟動失敗\n$tail")
+            }
+            Log.i(TAG, "core $why done")
+            CoreState.set("connected")
+        } catch (e: Throwable) {
+            Log.e(TAG, "core $why failed", e)
             stopVpn(e.message ?: e.toString())
         }
     }
