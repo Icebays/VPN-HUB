@@ -26,7 +26,7 @@
 
    | 裝置 | 下載 |
    |---|---|
-   | Android 手機 / 平板 | [VPN-HUB-Client-Android.apk](https://github.com/icebays/vpn-hub/releases/latest/download/VPN-HUB-Client-Android.apk)（所有 Android 裝置通用） |
+   | Android 手機 / 平板 | [VPN-HUB-Client-Android.apk](https://github.com/icebays/vpn-hub/releases/latest/download/VPN-HUB-Client-Android.apk)（64 位元 Android 7 或以上通用） |
    | iPhone / iPad | [VPN-HUB-Client-iOS-unsigned.ipa](https://github.com/icebays/vpn-hub/releases/latest/download/VPN-HUB-Client-iOS-unsigned.ipa)（需自行簽名，見 [iOS 簽名](#ios-簽名)） |
    | Mac | [VPN-HUB-Client-macOS.dmg](https://github.com/icebays/vpn-hub/releases/latest/download/VPN-HUB-Client-macOS.dmg) |
    | Windows | [VPN-HUB-Client-Windows.zip](https://github.com/icebays/vpn-hub/releases/latest/download/VPN-HUB-Client-Windows.zip) |
@@ -383,7 +383,7 @@ vpnhub ddns off                   # 關閉
 
 | 平台 | 安裝 | 說明 |
 |---|---|---|
-| Android 7+ | Releases 下載 `VPN-HUB-Client-Android.apk`（手機、平板、x86 模擬器通用） | 系統 VPN（VpnService），需允許 VPN 權限 |
+| Android 7+ | Releases 下載 `VPN-HUB-Client-Android.apk`（64 位元手機、平板、x86_64 模擬器通用） | 系統 VPN（VpnService），需允許 VPN 權限 |
 | iOS 15+ | 需自行簽名（見下） | NetworkExtension 封包隧道 |
 | macOS 12+ | `VPN-HUB-Client-macOS.dmg` | 拖入「應用程式」；未簽名：首次打開前執行 `xattr -cr /Applications/VPN-HUB.app` |
 | Windows 10+ | `VPN-HUB-Client-Windows.zip` | 解壓後執行 `vpnhub.exe`；TUN 模式需「以系統管理員身分執行」 |
