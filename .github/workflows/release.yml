@@ -130,6 +130,16 @@ jobs:
         with:
           flutter-version: ${{ env.FLUTTER_VERSION }}
           cache: true
+      - name: App version from the tag
+        shell: bash
+        run: |
+          # v3.1.1 -> version 3.1.1, build number 30101 (major*10000 +
+          # minor*100 + patch), so the installers always match the tag.
+          if [[ "$RELEASE_TAG" =~ ^v([0-9]+)\.([0-9]+)\.([0-9]+)$ ]]; then
+            n=$(( BASH_REMATCH[1] * 10000 + BASH_REMATCH[2] * 100 + BASH_REMATCH[3] ))
+            sed -i.bak "s/^version: .*/version: ${RELEASE_TAG#v}+$n/" pubspec.yaml && rm pubspec.yaml.bak
+          fi
+          grep '^version:' pubspec.yaml
       - name: Install NDK
         run: |
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;${NDK_VERSION}" > /dev/null
@@ -190,6 +200,16 @@ jobs:
         with:
           flutter-version: ${{ env.FLUTTER_VERSION }}
           cache: true
+      - name: App version from the tag
+        shell: bash
+        run: |
+          # v3.1.1 -> version 3.1.1, build number 30101 (major*10000 +
+          # minor*100 + patch), so the installers always match the tag.
+          if [[ "$RELEASE_TAG" =~ ^v([0-9]+)\.([0-9]+)\.([0-9]+)$ ]]; then
+            n=$(( BASH_REMATCH[1] * 10000 + BASH_REMATCH[2] * 100 + BASH_REMATCH[3] ))
+            sed -i.bak "s/^version: .*/version: ${RELEASE_TAG#v}+$n/" pubspec.yaml && rm pubspec.yaml.bak
+          fi
+          grep '^version:' pubspec.yaml
       - run: xcodebuild -version
       - name: Build Vpnhubcore + HevSocks5Tunnel frameworks
         run: ios/scripts/build-frameworks.sh
@@ -228,6 +248,16 @@ jobs:
         with:
           flutter-version: ${{ env.FLUTTER_VERSION }}
           cache: true
+      - name: App version from the tag
+        shell: bash
+        run: |
+          # v3.1.1 -> version 3.1.1, build number 30101 (major*10000 +
+          # minor*100 + patch), so the installers always match the tag.
+          if [[ "$RELEASE_TAG" =~ ^v([0-9]+)\.([0-9]+)\.([0-9]+)$ ]]; then
+            n=$(( BASH_REMATCH[1] * 10000 + BASH_REMATCH[2] * 100 + BASH_REMATCH[3] ))
+            sed -i.bak "s/^version: .*/version: ${RELEASE_TAG#v}+$n/" pubspec.yaml && rm pubspec.yaml.bak
+          fi
+          grep '^version:' pubspec.yaml
       - run: scripts/fetch-cores.sh macos
       - run: flutter build macos --release
       - name: Package DMG
@@ -265,6 +295,16 @@ jobs:
         with:
           flutter-version: ${{ env.FLUTTER_VERSION }}
           cache: true
+      - name: App version from the tag
+        shell: bash
+        run: |
+          # v3.1.1 -> version 3.1.1, build number 30101 (major*10000 +
+          # minor*100 + patch), so the installers always match the tag.
+          if [[ "$RELEASE_TAG" =~ ^v([0-9]+)\.([0-9]+)\.([0-9]+)$ ]]; then
+            n=$(( BASH_REMATCH[1] * 10000 + BASH_REMATCH[2] * 100 + BASH_REMATCH[3] ))
+            sed -i.bak "s/^version: .*/version: ${RELEASE_TAG#v}+$n/" pubspec.yaml && rm pubspec.yaml.bak
+          fi
+          grep '^version:' pubspec.yaml
       - run: scripts/fetch-cores.sh windows
         shell: bash
       - run: flutter build windows --release
@@ -302,6 +342,16 @@ jobs:
         with:
           flutter-version: ${{ env.FLUTTER_VERSION }}
           cache: true
+      - name: App version from the tag
+        shell: bash
+        run: |
+          # v3.1.1 -> version 3.1.1, build number 30101 (major*10000 +
+          # minor*100 + patch), so the installers always match the tag.
+          if [[ "$RELEASE_TAG" =~ ^v([0-9]+)\.([0-9]+)\.([0-9]+)$ ]]; then
+            n=$(( BASH_REMATCH[1] * 10000 + BASH_REMATCH[2] * 100 + BASH_REMATCH[3] ))
+            sed -i.bak "s/^version: .*/version: ${RELEASE_TAG#v}+$n/" pubspec.yaml && rm pubspec.yaml.bak
+          fi
+          grep '^version:' pubspec.yaml
       - run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq clang cmake ninja-build pkg-config libgtk-3-dev
