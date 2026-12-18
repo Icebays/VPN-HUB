@@ -79,7 +79,7 @@ sh VPN-HUB-openwrt-arm64-ipk/install.sh server --host <公網 IP 或 DDNS> --use
 
 ## 這個版本
 
-- **下載更簡單**：OpenWrt 套件合併成每款 CPU 一個離線安裝包（內附安裝腳本），Release 檔案由 56 個減到 35 個；本頁改為按裝置的下載和使用步驟。
+- **下載更簡單**：OpenWrt 套件合併成每款 CPU 一個離線安裝包（內附安裝腳本），Release 檔案由 56 個減到 34 個；本頁改為按裝置的下載和使用步驟。
 - **Docker 版可在面板直接更新**（v2.0.1）：「設定 → 軟件更新」，不用重新拉映像。由 v2.0.0 Docker 版升級需要最後一次 `docker compose pull && docker compose up -d`。
 
 已安裝的伺服器在面板「設定 → 軟件更新」按一下即可更新。v2.0.0 的新介面、vhOS 主題和各平台截圖見 README。
