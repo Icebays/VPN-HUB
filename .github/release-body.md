@@ -2,7 +2,7 @@
 
 | 你的裝置 | 下載 | 安裝 |
 |---|---|---|
-| Android 手機 / 平板 | **[VPN-HUB-Client-Android.apk](https://github.com/icebays/vpn-hub/releases/download/@TAG@/VPN-HUB-Client-Android.apk)** | 打開檔案安裝（所有 Android 裝置通用） |
+| Android 手機 / 平板 | **[VPN-HUB-Client-Android.apk](https://github.com/icebays/vpn-hub/releases/download/@TAG@/VPN-HUB-Client-Android.apk)** | 打開檔案安裝（64 位元 Android 7 或以上通用，近年的手機都是） |
 | iPhone / iPad | **[VPN-HUB-Client-iOS-unsigned.ipa](https://github.com/icebays/vpn-hub/releases/download/@TAG@/VPN-HUB-Client-iOS-unsigned.ipa)** | 未簽名：要用自己的 Apple 開發者帳號簽名，見 README「iOS 簽名」 |
 | Mac | **[VPN-HUB-Client-macOS.dmg](https://github.com/icebays/vpn-hub/releases/download/@TAG@/VPN-HUB-Client-macOS.dmg)** | 拖入「應用程式」，首次打開前執行 `xattr -cr /Applications/VPN-HUB.app` |
 | Windows 10 / 11 | **[VPN-HUB-Client-Windows.zip](https://github.com/icebays/vpn-hub/releases/download/@TAG@/VPN-HUB-Client-Windows.zip)** | 解壓後執行 `vpnhub.exe` |

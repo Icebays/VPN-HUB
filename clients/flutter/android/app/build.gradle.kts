@@ -38,9 +38,13 @@ android {
     }
 
     // libsingbox.so is an executable, so it must be extracted to disk.
+    // The VPN core is built for arm64-v8a and x86_64 only: drop the 32-bit
+    // libraries some plugins ship, or the APK would install on 32-bit
+    // phones and then crash at launch.
     packaging {
         jniLibs {
             useLegacyPackaging = true
+            excludes += listOf("lib/armeabi-v7a/**", "lib/x86/**")
         }
     }
 
