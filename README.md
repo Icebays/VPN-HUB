@@ -30,7 +30,7 @@
 | 智能選擇協議 | 按當前網絡（Wi-Fi / 流動數據 / 有線）分別記錄各協議的成功率、延遲和穩定度，自動挑選最合適的協議；網絡變更時重新評估 |
 | 隱藏內部端口 | sing-box 的真實端口只接受經 NAT 轉入的連接，直接掃描內部端口無回應 |
 | 多用戶 | 每個用戶獨立 UUID / 密碼 / WireGuard 金鑰 / 訂閱 token，可設定到期日、停用、重置 |
-| 管理面板 | 繁體中文網頁面板：總覽（輪換時鐘、健康狀況）、用戶管理（QR 碼、鏈接）、封鎖紀錄、設定、手動輪換；可放在 Cloudflare / nginx 等 CDN 或反向代理後面 |
+| 管理面板 | 繁體中文網頁面板：總覽（輪換時鐘、健康狀況）、用戶管理（QR 碼、鏈接；每位用戶的在線狀態、使用中的協議、用量和現時上下載速度，每 3 秒更新）、封鎖紀錄、設定、手動輪換；跟隨系統深淺色；可放在 Cloudflare / nginx 等 CDN 或反向代理後面 |
 | 軟件更新 | 面板一鍵從 GitHub 更新：修正版即時自動安裝，功能更新在凌晨維護時段安裝，核對 SHA256 |
 | OpenWrt LuCI | 伺服器和客戶端都有 LuCI 介面（服務 → VPN-HUB），亦提供 `.ipk`（opkg）和 `.apk`（OpenWrt 25.12+）套件 |
 | 暫停 VPN | App 可暫停 15 分鐘 / 30 分鐘 / 2 小時，時間到自動恢復 |
@@ -95,7 +95,8 @@
 </tr>
 <tr>
 <td align="center"><img src="docs/screenshots/panel/desk-login.png" width="420"><br>登入</td>
-<td align="center"><img src="docs/screenshots/panel/desk-users.png" width="420"><br>用戶</td>
+<td align="center"><img src="docs/screenshots/panel/desk-users.png" width="420"><br>用戶：在線狀態、協議、用量、現時速度</td>
+<td align="center"><img src="docs/screenshots/panel/desk-users-light.png" width="420"><br>跟隨系統的淺色模式</td>
 </tr>
 </table>
 
