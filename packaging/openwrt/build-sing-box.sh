@@ -4,10 +4,10 @@
 # The upstream release also carries Tailscale, Cloudflared, NaiveProxy, OpenConnect,
 # DHCP, ACME and more, and is about twice the size.
 #
-#   UPX=/path/to/upx packaging/openwrt/build-sing-box.sh <version> <out-dir> [arch...]
+#   UPX_BIN=/path/to/upx packaging/openwrt/build-sing-box.sh <version> <out-dir> [arch...]
 #
 # arch: amd64 arm64 armv7 mipsle-softfloat mips-softfloat (default: all five).
-# With UPX set, each binary is also packed with UPX (LZMA), about a fifth of the
+# With UPX_BIN set, each binary is also packed with UPX (LZMA), about a fifth of the
 # size on flash; it is unpacked into RAM when it starts.
 # Writes <out-dir>/sing-box-<arch> and sing-box-slim-<version>-linux-<arch>.tar.gz
 # (the release asset the OpenWrt install scripts download).
@@ -18,7 +18,7 @@ SB_VER=${SB_VER#v}
 OUT=${2:?out dir}
 shift 2
 ARCHES=${*:-"amd64 arm64 armv7 mipsle-softfloat mips-softfloat"}
-UPX=${UPX:-}
+UPX_BIN=${UPX_BIN:-}
 TAGS="with_gvisor,with_quic,with_wireguard,with_utls,with_clash_api,with_openvpn,badlinkname,tfogo_checklinkname0"
 
 mkdir -p "$OUT"
@@ -46,7 +46,7 @@ for arch in $ARCHES; do
   esac
   bin="$OUT/sing-box-$arch"
   env "${env[@]}" go build -trimpath -tags "$TAGS" -ldflags "$LDFLAGS" -o "$bin" ./cmd/sing-box
-  [ -n "$UPX" ] && "$UPX" -q --lzma --best "$bin" >/dev/null
+  if [ -n "$UPX_BIN" ]; then "$UPX_BIN" -q --lzma --best "$bin" >/dev/null; fi
   tar --owner=0 --group=0 --numeric-owner -C "$OUT" -czf "$OUT/sing-box-slim-$SB_VER-linux-$arch.tar.gz" \
     --transform "s|sing-box-$arch|sing-box|" "sing-box-$arch"
   echo "built sing-box-$arch: $(stat -c %s "$bin") bytes"

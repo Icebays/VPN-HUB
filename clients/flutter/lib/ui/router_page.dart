@@ -8,6 +8,7 @@ import '../models.dart';
 import '../router_client.dart';
 import 'router_rules.dart';
 import 'scan_page.dart';
+import 'plat.dart';
 import 'theme.dart';
 
 /// Pairs this device with a router once: by the router's admin password
@@ -62,7 +63,7 @@ class _PairDialogState extends State<_PairDialog> {
 
   @override
   Widget build(BuildContext context) {
-    final mobile = Platform.isAndroid || Platform.isIOS;
+    final mobile = Plat.mobile;
     final t = Theme.of(context).textTheme;
     return AlertDialog(
       title: Text('配對「${widget.router.name}」'),

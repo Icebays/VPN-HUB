@@ -22,6 +22,7 @@ import 'package:vpnhub/controller.dart';
 import 'package:vpnhub/main.dart';
 import 'package:vpnhub/models.dart';
 import 'package:vpnhub/ui/home_page.dart';
+import 'package:vpnhub/ui/plat.dart';
 import 'package:vpnhub/router_client.dart';
 import 'package:vpnhub/ui/router_page.dart';
 import 'package:vpnhub/ui/theme.dart';
@@ -40,23 +41,220 @@ var _mode = Brightness.dark;
 
 /// Lays the app out at [size] and scales it into the test window, so taps
 /// still land; the screenshot is taken at the layout size.
-Widget frame(AppController c, Size size, {int tab = 0, Widget? page}) => Directionality(
-  textDirection: TextDirection.ltr,
-  child: SizedBox.expand(
-    child: FittedBox(
-      alignment: Alignment.topLeft,
-      child: SizedBox.fromSize(
-        size: size,
-        child: RepaintBoundary(
-          key: _boundary,
-          child: page == null
-              ? VpnHubApp(key: ValueKey('$size$tab$_mode'), controller: c, initialTab: tab, brightness: _mode, intro: false)
-              : MaterialApp(debugShowCheckedModeBanner: false, theme: buildTheme(Hue.p = Palette.of(_mode)), home: page),
+Widget frame(AppController c, Size size, {int tab = 0, Widget? page, Os? os}) {
+  final Widget app = page == null
+      ? VpnHubApp(key: ValueKey('$size$tab$_mode$os'), controller: c, initialTab: tab, brightness: _mode, intro: false)
+      : MaterialApp(debugShowCheckedModeBanner: false, theme: buildTheme(Hue.p = Palette.of(_mode)), home: page);
+  return Directionality(
+    textDirection: TextDirection.ltr,
+    child: SizedBox.expand(
+      child: FittedBox(
+        alignment: Alignment.topLeft,
+        child: SizedBox.fromSize(
+          size: size,
+          child: RepaintBoundary(key: _boundary, child: os == null ? app : chrome(os, size, app)),
         ),
       ),
     ),
-  ),
-);
+  );
+}
+
+/// Phone status bar and home indicator, or a desktop window frame, around
+/// the app, so each platform's screenshot reads as that platform.
+Widget chrome(Os os, Size size, Widget app) {
+  final dark = _mode == Brightness.dark;
+  final fg = dark ? Colors.white : Colors.black;
+  final time = Text(
+    '9:41',
+    style: TextStyle(fontFamily: 'Barlow', fontSize: os == Os.ios ? 17 : 14.5, fontWeight: FontWeight.w600, color: fg),
+  );
+  if (os == Os.ios || os == Os.android) {
+    final ios = os == Os.ios;
+    final top = ios ? 54.0 : 36.0;
+    final bottom = ios ? 34.0 : 20.0;
+    final pad = EdgeInsets.only(top: top, bottom: bottom);
+    return MediaQuery(
+      data: MediaQueryData(size: size, padding: pad, viewPadding: pad, devicePixelRatio: 2, platformBrightness: _mode),
+      child: Stack(
+        children: [
+          Positioned.fill(child: app),
+          Positioned(
+            top: 0,
+            left: 0,
+            right: 0,
+            height: top,
+            child: IgnorePointer(
+              child: Padding(
+                padding: EdgeInsets.symmetric(horizontal: ios ? 34 : 18),
+                child: Stack(
+                  alignment: Alignment.center,
+                  children: [
+                    Align(alignment: Alignment.centerLeft, child: time),
+                    // Dynamic Island, or the camera hole.
+                    ios
+                        ? Container(
+                            width: 124,
+                            height: 36,
+                            decoration: BoxDecoration(color: Colors.black, borderRadius: BorderRadius.circular(18)),
+                          )
+                        : Container(
+                            width: 13,
+                            height: 13,
+                            decoration: const BoxDecoration(color: Colors.black, shape: BoxShape.circle),
+                          ),
+                    Align(
+                      alignment: Alignment.centerRight,
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(Icons.signal_cellular_alt_rounded, size: ios ? 19 : 16, color: fg),
+                          const SizedBox(width: 5),
+                          Icon(Icons.wifi_rounded, size: ios ? 19 : 16, color: fg),
+                          const SizedBox(width: 5),
+                          ios
+                              ? Container(
+                                  width: 26,
+                                  height: 13,
+                                  padding: const EdgeInsets.all(2),
+                                  decoration: BoxDecoration(
+                                    border: Border.all(color: fg.withValues(alpha: .4)),
+                                    borderRadius: BorderRadius.circular(4),
+                                  ),
+                                  child: Container(
+                                    decoration: BoxDecoration(color: fg, borderRadius: BorderRadius.circular(2)),
+                                  ),
+                                )
+                              : Icon(Icons.battery_full_rounded, size: 16, color: fg),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+          Positioned(
+            bottom: ios ? 8 : 7,
+            left: 0,
+            right: 0,
+            child: IgnorePointer(
+              child: Center(
+                child: Container(
+                  width: ios ? 136 : 110,
+                  height: ios ? 5 : 4,
+                  decoration: BoxDecoration(color: fg.withValues(alpha: .85), borderRadius: BorderRadius.circular(3)),
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  // Desktop: the window on a plain backdrop.
+  final bar = switch (os) {
+    Os.macos => 30.0,
+    Os.windows => 32.0,
+    _ => 46.0,
+  };
+  final barColor = dark ? const Color(0xFF26282E) : const Color(0xFFE9EAEE);
+  final title = Text(
+    'VPN-HUB',
+    style: TextStyle(
+      fontFamily: 'Barlow',
+      fontSize: os == Os.linux ? 15 : 13,
+      fontWeight: os == Os.windows ? FontWeight.w400 : FontWeight.w600,
+      color: fg.withValues(alpha: .85),
+    ),
+  );
+  Widget dot(Color c) => Container(
+    width: 12,
+    height: 12,
+    margin: const EdgeInsets.only(right: 8),
+    decoration: BoxDecoration(color: c, shape: BoxShape.circle),
+  );
+  Widget caption(IconData i) => SizedBox(
+    width: 46,
+    height: bar,
+    child: Icon(i, size: 15, color: fg.withValues(alpha: .8)),
+  );
+  final titleBar = switch (os) {
+    Os.macos => Stack(
+      fit: StackFit.expand,
+      children: [
+        Center(child: title),
+        Positioned(
+          left: 13,
+          top: 0,
+          bottom: 0,
+          child: Row(children: [dot(const Color(0xFFFF5F57)), dot(const Color(0xFFFEBC2E)), dot(const Color(0xFF28C840))]),
+        ),
+      ],
+    ),
+    Os.windows => Row(
+      children: [
+        const SizedBox(width: 12),
+        Icon(Icons.shield_rounded, size: 16, color: Hue.accent),
+        const SizedBox(width: 10),
+        title,
+        const Spacer(),
+        caption(Icons.remove),
+        caption(Icons.crop_square),
+        caption(Icons.close),
+      ],
+    ),
+    _ => Stack(
+      fit: StackFit.expand,
+      children: [
+        Center(child: title),
+        Positioned(
+          right: 11,
+          top: 11,
+          child: Container(
+            width: 24,
+            height: 24,
+            decoration: BoxDecoration(color: fg.withValues(alpha: .1), shape: BoxShape.circle),
+            child: Icon(Icons.close, size: 14, color: fg),
+          ),
+        ),
+      ],
+    ),
+  };
+  final radius = switch (os) {
+    Os.macos => 11.0,
+    Os.windows => 8.0,
+    _ => 13.0,
+  };
+  const margin = 28.0;
+  final inner = Size(size.width - margin * 2, size.height - margin * 2 - bar);
+  return ColoredBox(
+    color: dark ? const Color(0xFF3A4458) : const Color(0xFFB9C3D6),
+    child: Padding(
+      padding: const EdgeInsets.all(margin),
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(radius),
+          boxShadow: const [BoxShadow(color: Color(0x55000000), blurRadius: 24, offset: Offset(0, 10))],
+        ),
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(radius),
+          child: Column(
+            children: [
+              SizedBox(height: bar, child: ColoredBox(color: barColor, child: titleBar)),
+              Expanded(
+                child: MediaQuery(
+                  data: MediaQueryData(size: inner, devicePixelRatio: 2, platformBrightness: _mode),
+                  child: app,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    ),
+  );
+}
 
 Future<void> shot(WidgetTester tester, String name) async {
   await tester.pump(const Duration(milliseconds: 600));
@@ -161,6 +359,28 @@ void main() {
         await shot(tester, '$prefix-$name${mode == Brightness.light ? '-light' : ''}');
       }
     }
+    _mode = Brightness.dark;
+
+    // Each platform's own layout and settings, in its status bar or window.
+    for (final (os, mode) in [(Os.ios, Brightness.light), (Os.android, Brightness.dark)]) {
+      Plat.override = os;
+      _mode = mode;
+      for (final (tab, name) in [(0, 'home'), (2, 'settings')]) {
+        await tester.pumpWidget(frame(c, phone, tab: tab, os: os));
+        await tester.pump(const Duration(seconds: 1));
+        await shot(tester, '${os.name}-$name');
+      }
+    }
+    for (final (os, mode) in [(Os.macos, Brightness.light), (Os.windows, Brightness.dark), (Os.linux, Brightness.dark)]) {
+      Plat.override = os;
+      _mode = mode;
+      for (final (tab, name) in [(0, 'home'), (2, 'settings')]) {
+        await tester.pumpWidget(frame(c, const Size(1240, 840), tab: tab, os: os));
+        await tester.pump(const Duration(seconds: 1));
+        await shot(tester, '${os.name}-$name');
+      }
+    }
+    Plat.override = null;
     _mode = Brightness.dark;
 
     // Switching tabs must not leave the previous page drawn underneath.

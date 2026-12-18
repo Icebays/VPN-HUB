@@ -7,7 +7,7 @@
 #
 # <dist-dir> holds vpnhub-linux-<arch>.tar.gz from server/scripts/build-release.sh.
 # SB_DIR: sing-box-<arch> binaries from build-sing-box.sh (slim build); without it
-# they are built here (packed with UPX when UPX points to upx).
+# they are built here. UPX_BIN: path to upx; packs vpnhub (and a sing-box built here).
 # Without APK (an apk-tools 3 binary) only .ipk files are built.
 #
 # Packages:
@@ -215,6 +215,8 @@ for arch in $ARCHES; do
   mkdir -p "$r/usr/bin"
   tar -xzf "$DIST/vpnhub-linux-$arch.tar.gz" -C "$r/usr/bin" vpnhub
   chmod 755 "$r/usr/bin/vpnhub"
+  # Packed with UPX when UPX_BIN is set: about a third of the size on flash.
+  if [ -n "${UPX_BIN:-}" ]; then "$UPX_BIN" -q --lzma --best "$r/usr/bin/vpnhub" >/dev/null; fi
   install -Dm755 "$ROOT/server/openwrt/files/vpnhub.init" "$r/etc/init.d/vpnhub"
   install -Dm755 "$ROOT/server/openwrt/install.sh" "$r/usr/libexec/vpnhub/install.sh"
   mkdir -p "$r/usr/sbin"

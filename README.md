@@ -33,7 +33,8 @@
 | 管理面板 | 繁體中文網頁面板：總覽（輪換時鐘、健康狀況）、用戶管理（QR 碼、鏈接；每位用戶的在線狀態、使用中的協議、用量和現時上下載速度，每 3 秒更新）、封鎖紀錄、設定、手動輪換；跟隨系統深淺色；可放在 Cloudflare / nginx 等 CDN 或反向代理後面 |
 | 軟件更新 | 面板一鍵從 GitHub 更新：修正版即時自動安裝，功能更新在凌晨維護時段安裝，核對 SHA256 |
 | OpenWrt LuCI | 伺服器和客戶端都有 LuCI 介面（服務 → VPN-HUB），亦提供 `.ipk`（opkg）和 `.apk`（OpenWrt 25.12+）套件 |
-| LuCI 主題 vhOS | 和管理面板同一套配色（海軍藍，跟隨系統深色 / 淺色），左側可摺疊選單、同款開場光束登入頁，手機可用；OpenWrt 所有原有功能照用 |
+| LuCI 主題 vhOS | 和管理面板同一套配色（海軍藍，跟隨系統深色 / 淺色），左側可摺疊選單、同款開場光束登入頁，手機可用；狀態總覽有雷達式「區域網絡裝置」掃描（在線數目、裝置類型、Wi-Fi / 有線）；OpenWrt 所有原有功能照用 |
+| 細容量路由器 | OpenWrt 用精簡版 sing-box（只含用到的協議，UPX 壓縮），約 10 MB，官方版約 90 MB；整套客戶端約 10–12 MB |
 | 暫停 VPN | App 可暫停 15 分鐘 / 30 分鐘 / 2 小時，時間到自動恢復 |
 | 路由器聯動 | App 自動發現區域網絡內的 VPN-HUB 路由器（包括子路由 / 旁路由之下），密碼或二維碼配對一次後可在 App 內查看線路、切換節點、改設定，逐部裝置揀全局 / 分流 / 直連，自訂網域規則；連上這部路由器的網絡時 App 自動暫停本機 VPN，避免重複翻牆（手動開啟則不會暫停） |
 | 訂閱 | 同一鏈接按 User-Agent 自動輸出 sing-box JSON / Clash (mihomo) YAML / V2Ray base64；另有 WireGuard `.conf` 與 OpenVPN `.ovpn` |
@@ -41,11 +42,28 @@
 
 ## 截圖
 
-> 以下截圖全部取自實際運行的程式：伺服器在網絡命名空間內運行，OpenWrt 為 24.10 容器，App 為 Linux 桌面版（手機畫面以手機尺寸視窗渲染，Flutter 介面與 Android / iOS 相同）。
+> 以下截圖全部取自實際運行的程式。伺服器：Linux 一鍵安裝在 Debian 12（systemd）容器實際執行，Docker 為實際啟動的容器，管理面板連著運行中的伺服器；OpenWrt 為 24.10 容器。
+> App：同一套 Flutter 程式在 Linux 上按各平台的設定渲染（各平台獨有的設定項會跟著變），再加上該平台的狀態列或視窗外框；iOS 26 起底部會換成系統原生的 Liquid Glass 分頁列，這個在 Linux 上畫不出，圖中是較舊 iOS 和 Android 用的浮動玻璃分頁列。
 
-### 手機 App（Android / iOS）
+### iPhone（iOS）
 
-海軍藍配色，首頁按鈕、線路和暫停集中在同一張卡片。iOS 26 起底部分頁用系統原生的 Liquid Glass 分頁列；Android 和較舊的 iOS 用同款浮動玻璃分頁列。
+<table>
+<tr>
+<td align="center"><img src="docs/screenshots/app/ios-home.png" width="260"><br>已受保護（淺色模式）</td>
+<td align="center"><img src="docs/screenshots/app/ios-settings.png" width="260"><br>設定</td>
+</tr>
+</table>
+
+### Android
+
+<table>
+<tr>
+<td align="center"><img src="docs/screenshots/app/android-home.png" width="260"><br>已受保護（深色模式）</td>
+<td align="center"><img src="docs/screenshots/app/android-settings.png" width="260"><br>設定</td>
+</tr>
+</table>
+
+### 手機 App 功能（iOS / Android 相同）
 
 <table>
 <tr>
@@ -70,34 +88,57 @@
 </tr>
 </table>
 
-### 電腦 App（macOS / Windows / Linux）
+### Mac（macOS）
 
-<img src="docs/screenshots/app/desktop-home.png" width="860">
+<img src="docs/screenshots/app/macos-home.png" width="860">
+
+<img src="docs/screenshots/app/macos-settings.png" width="860">
+
+### Windows
 
 <table>
 <tr>
-<td><img src="docs/screenshots/app/desktop-profiles.png" width="420"></td>
-<td><img src="docs/screenshots/app/desktop-settings.png" width="420"></td>
+<td align="center"><img src="docs/screenshots/app/windows-home.png" width="420"><br>連接</td>
+<td align="center"><img src="docs/screenshots/app/windows-settings.png" width="420"><br>設定：系統代理或 TUN 全局（需系統管理員）</td>
 </tr>
 </table>
 
-### 伺服器管理面板
+### Linux 桌面
+
+<table>
+<tr>
+<td align="center"><img src="docs/screenshots/app/linux-home.png" width="420"><br>連接</td>
+<td align="center"><img src="docs/screenshots/app/linux-settings.png" width="420"><br>設定：SOCKS5 / HTTP 代理或 TUN</td>
+</tr>
+</table>
+
+### Linux 伺服器：一鍵安裝
+
+<img src="docs/screenshots/server/linux-install.png" width="760">
+
+### Docker 伺服器
+
+<img src="docs/screenshots/server/docker-run.png" width="760">
+
+### 伺服器管理面板（Linux / Docker 相同）
 
 <img src="docs/screenshots/panel/desk-dashboard.png" width="860">
 
 <table>
 <tr>
+<td align="center"><img src="docs/screenshots/panel/desk-users.png" width="420"><br>用戶：在線狀態、協議、用量、現時速度</td>
 <td align="center"><img src="docs/screenshots/panel/desk-drawer.png" width="420"><br>用戶的鏈接和二維碼</td>
-<td align="center"><img src="docs/screenshots/panel/desk-reports.png" width="420"><br>封鎖紀錄</td>
 </tr>
 <tr>
+<td align="center"><img src="docs/screenshots/panel/desk-reports.png" width="420"><br>封鎖紀錄</td>
 <td align="center"><img src="docs/screenshots/panel/desk-update.png" width="420"><br>軟件更新</td>
-<td align="center"><img src="docs/screenshots/panel/mobile-dashboard.png" width="200"> <img src="docs/screenshots/panel/mobile-users.png" width="200"><br>手機瀏覽</td>
 </tr>
 <tr>
 <td align="center"><img src="docs/screenshots/panel/desk-login.png" width="420"><br>登入</td>
-<td align="center"><img src="docs/screenshots/panel/desk-users.png" width="420"><br>用戶：在線狀態、協議、用量、現時速度</td>
 <td align="center"><img src="docs/screenshots/panel/desk-users-light.png" width="420"><br>跟隨系統的淺色模式</td>
+</tr>
+<tr>
+<td align="center" colspan="2"><img src="docs/screenshots/panel/mobile-dashboard.png" width="200"> <img src="docs/screenshots/panel/mobile-users.png" width="200"><br>手機瀏覽</td>
 </tr>
 </table>
 
@@ -105,8 +146,12 @@
 
 <table>
 <tr>
-<td align="center"><img src="docs/screenshots/luci/server-overview.png" width="420"><br>總覽</td>
+<td align="center"><img src="docs/screenshots/luci/server-overview.png" width="420"><br>總覽：協議與端口</td>
+<td align="center"><img src="docs/screenshots/luci/server-users.png" width="420"><br>用戶</td>
+</tr>
+<tr>
 <td align="center"><img src="docs/screenshots/luci/server-user-qr.png" width="420"><br>用戶二維碼</td>
+<td></td>
 </tr>
 </table>
 
@@ -125,7 +170,13 @@
 
 ### OpenWrt 主題 vhOS
 
+狀態總覽頂部有「區域網絡裝置」掃描：雷達顯示有幾多部裝置在線，按類型（手機、平板、電腦、電視、遊戲機、智能家居、打印機、網絡設備）分類點數，下面列出每部裝置的 IP、MAC 和連接方式（Wi-Fi 頻段和訊號、有線）。類型按裝置名稱（中英文都認得）和 MAC 廠商判斷。
+
 <table>
+<tr>
+<td align="center"><img src="docs/screenshots/luci/vhos-devices.png" width="420"><br>區域網絡裝置掃描</td>
+<td align="center"><img src="docs/screenshots/luci/vhos-devices-phone.png" width="200"><br>手機（淺色模式）</td>
+</tr>
 <tr>
 <td align="center"><img src="docs/screenshots/luci/vhos-login.png" width="420"><br>登入（開場光束）</td>
 <td align="center"><img src="docs/screenshots/luci/vhos-overview.png" width="420"><br>狀態總覽</td>
@@ -273,6 +324,19 @@ sh -c "$(wget -qO- https://raw.githubusercontent.com/icebays/vpn-hub/main/client
 ```
 
 或從 Releases 下載套件：`sing-box-vpnhub_<CPU>`、`vpnhub-client`、`luci-app-vpnhub-client`、`luci-theme-vhos`（`.ipk` 給 OpenWrt 24.10 或更舊，`.apk` 給 25.12 或更新）。
+
+**容量**：路由器用的 sing-box 是精簡版，只編譯 VPN-HUB 用到的協議（VLESS-Reality、VMess、Shadowsocks、Hysteria2、WireGuard、OpenVPN、TUN），再用 UPX 壓縮；
+LuCI 的 JS / CSS 打包時已壓縮，主題字型只保留拉丁字母。安裝後大小（實測）：
+
+| 套件 | 安裝後大小 | 原本 |
+|---|---|---|
+| `sing-box-vpnhub` | 9.5 MB（mips）、9.7 MB（mipsel / armv7）、10 MB（arm64）、12 MB（x86_64） | 官方版 85–103 MB |
+| `vpnhub`（只有伺服器需要） | 2.5 MB（arm64 / mipsel）、2.9 MB（x86_64） | 8.5–10 MB |
+| `vpnhub-client` + `luci-app-vpnhub-client` | 約 140 KB | |
+| `luci-theme-vhos` | 約 75 KB | |
+
+UPX 壓縮的程式啟動時會先解壓到記憶體，比未壓縮版多用約 10 MB RAM，建議路由器有 128 MB RAM 或以上。
+安裝腳本會優先下載 Release 上的精簡版（`sing-box-slim-<版本>-linux-<CPU>.tar.gz`），下載不到才用官方版。
 
 安裝 sing-box（TUN + auto_redirect），每 30 分鐘更新訂閱、每 3 分鐘測試所有節點：按成功率、延遲和穩定度智能選擇線路，
 連續失敗的端口 / 協議自動回報伺服器換新。

@@ -29,14 +29,14 @@ const KINDS = {
 
 /* Host-name patterns, checked in this order. */
 const NAME_RULES = [
-	[ 'tablet',   /ipad|galaxy-?tab|\btab[-_ ]|matepad|mipad|xiaomi-?pad|kindle|fire-?hd/i ],
-	[ 'console',  /playstation|\bps[345]\b|ps[345]-|xbox|nintendo|switch-?lite|^switch|steam-?deck/i ],
-	[ 'tv',       /\btv\b|-tv|tv-|smarttv|chromecast|roku|apple-?tv|fire-?tv|firestick|shield|bravia|webos|tizen|mibox|mi-?box|xiaomi-?tv|hisense|tcl/i ],
-	[ 'phone',    /iphone|android|galaxy|\bsm-[a-z]\d|pixel|redmi|xiaomi|\bmi-?\d|poco|huawei|honor|oppo|vivo|oneplus|realme|nokia|motorola|moto-|nothing-?phone|meizu/i ],
-	[ 'computer', /macbook|imac|mac-?mini|mac-?studio|mac-?pro|desktop-|laptop-|thinkpad|surface|windows|ubuntu|debian|fedora|\barch\b|manjaro|\bmint\b|raspberrypi|\bpi\b|-pc\b|^pc-|workstation|\bnas\b|synology|diskstation|qnap|truenas|unraid/i ],
-	[ 'printer',  /printer|epson|canon|brother|\bhp[0-9a-f]{6}|deskjet|laserjet|officejet/i ],
-	[ 'iot',      /^esp[_-]|esp32|esp8266|tasmota|shelly|tuya|sonoff|yeelight|\bhue\b|\bnest\b|\becho\b|alexa|homepod|camera|\bcam\b|ipcam|ring-|roborock|roomba|vacuum|\bplug\b|\bbulb\b|zigbee|aqara|xiaomi-?(?:gateway|sensor)/i ],
-	[ 'net',      /openwrt|router|\bap\b|-ap\b|unifi|tp-?link|mesh|repeater|extender|asus-?rt|\brt-/i ]
+	[ 'tablet',   /平板|ipad|galaxy-?tab|\btab[-_ ]|matepad|mipad|xiaomi-?pad|kindle|fire-?hd/i ],
+	[ 'console',  /遊戲機|playstation|\bps[345]\b|ps[345]-|xbox|nintendo|switch-?lite|^switch|steam-?deck/i ],
+	[ 'tv',       /電視|機頂盒|\btv\b|-tv|tv-|smarttv|chromecast|roku|apple-?tv|fire-?tv|firestick|shield|bravia|webos|tizen|mibox|mi-?box|xiaomi-?tv|hisense|tcl/i ],
+	[ 'phone',    /手機|iphone|android|galaxy|\bsm-[a-z]\d|pixel|redmi|xiaomi|\bmi-?\d|poco|huawei|honor|oppo|vivo|oneplus|realme|nokia|motorola|moto-|nothing-?phone|meizu/i ],
+	[ 'computer', /電腦|筆電|macbook|imac|mac-?mini|mac-?studio|mac-?pro|desktop-|laptop-|thinkpad|surface|windows|ubuntu|debian|fedora|\barch\b|manjaro|\bmint\b|raspberrypi|\bpi\b|-pc\b|^pc-|workstation|\bnas\b|synology|diskstation|qnap|truenas|unraid/i ],
+	[ 'printer',  /打印機|印表機|printer|epson|canon|brother|\bhp[0-9a-f]{6}|deskjet|laserjet|officejet/i ],
+	[ 'iot',      /插座|燈泡|攝影機|鏡頭|掃地|^esp[_-]|esp32|esp8266|tasmota|shelly|tuya|sonoff|yeelight|\bhue\b|\bnest\b|\becho\b|alexa|homepod|camera|\bcam\b|ipcam|ring-|roborock|roomba|vacuum|\bplug\b|\bbulb\b|zigbee|aqara|xiaomi-?(?:gateway|sensor)/i ],
+	[ 'net',      /路由|openwrt|router|\bap\b|-ap\b|unifi|tp-?link|mesh|repeater|extender|asus-?rt|\brt-/i ]
 ];
 
 /* A few vendor prefixes that say a lot about the device. */

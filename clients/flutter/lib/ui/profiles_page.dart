@@ -1,4 +1,3 @@
-import 'dart:io';
 
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
@@ -6,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import '../controller.dart';
 import '../models.dart';
 import 'scan_page.dart';
+import 'plat.dart';
 import 'theme.dart';
 
 class ProfilesPage extends StatelessWidget {
@@ -53,7 +53,7 @@ class ProfilesPage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final canScan = Platform.isAndroid || Platform.isIOS || Platform.isMacOS;
+    final canScan = Plat.mobile || Plat.isMacOS;
     return ListenableBuilder(
       listenable: controller,
       builder: (context, _) => ListView(

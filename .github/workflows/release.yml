@@ -355,10 +355,10 @@ jobs:
         run: |
           curl -fsSL -o /tmp/upx.txz https://github.com/upx/upx/releases/download/v5.0.2/upx-5.0.2-amd64_linux.tar.xz
           tar -xJf /tmp/upx.txz -C /tmp
-          UPX=/tmp/upx-5.0.2-amd64_linux/upx packaging/openwrt/build-sing-box.sh "$SING_BOX_VERSION" sbslim
+          UPX_BIN=/tmp/upx-5.0.2-amd64_linux/upx packaging/openwrt/build-sing-box.sh "$SING_BOX_VERSION" sbslim
           mkdir -p out && cp sbslim/*.tar.gz out/
       - name: Build packages
-        run: SB_DIR="$PWD/sbslim" VERSION="${RELEASE_TAG}" APK=/tmp/apk-tools/sbin/apk.static packaging/openwrt/build-packages.sh dist out
+        run: SB_DIR="$PWD/sbslim" UPX_BIN=/tmp/upx-5.0.2-amd64_linux/upx VERSION="${RELEASE_TAG}" APK=/tmp/apk-tools/sbin/apk.static packaging/openwrt/build-packages.sh dist out
       - name: Script bundles
         run: |
           tar -C clients/openwrt -czf out/vpnhub-openwrt-client.tar.gz install.sh vpnhub-client vpnhub-router-api files luci-app-vpnhub-client luci-theme-vhos

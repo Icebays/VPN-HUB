@@ -21,7 +21,11 @@ function ask(title, text, ok, danger) {
 function api(method, path, body) {
 	var args = [ 'api', method, path ];
 	if (body !== undefined) args.push(JSON.stringify(body));
-	return fs.exec_direct('/usr/bin/vpnhub', args, 'json').then(function(r) {
+	// JSON, or a data: URL for images (QR codes).
+	return fs.exec_direct('/usr/bin/vpnhub', args, 'text').then(function(t) {
+		t = String(t || '').trim();
+		if (t.indexOf('data:') == 0) return t;
+		var r = JSON.parse(t || 'null');
 		if (r && r.error) throw new Error(r.error);
 		return r;
 	});
