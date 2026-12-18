@@ -60,7 +60,7 @@
 
 ## v2.0.2 更新
 
-- **下載更簡單**：Releases 頁面頂部按裝置列出下載連結和使用步驟；OpenWrt 套件合併成每款 CPU 一個離線安裝包（`VPN-HUB-openwrt-<CPU>-<ipk|apk>.tar.gz`，內附安裝腳本），檔案數目由 56 個減到 35 個。
+- **下載更簡單**：Releases 頁面頂部按裝置列出下載連結和使用步驟；OpenWrt 套件合併成每款 CPU 一個離線安裝包（`VPN-HUB-openwrt-<CPU>-<ipk|apk>.tar.gz`，內附安裝腳本），檔案數目由 56 個減到 34 個。
 
 ## v2.0.1 更新
 
