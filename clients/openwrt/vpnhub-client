@@ -15,11 +15,14 @@
 #   vpnhub-client device <mac> <global|split|direct> [name]
 #   vpnhub-client domain <add|del> <proxy|direct> <domain or IP/CIDR>
 #   vpnhub-client apply            rebuild the running config from the local rules
+#   vpnhub-client ddns [status [--json]|update [force]]   keep a domain on the WAN IP
 #
 # Settings live in UCI (/etc/config/vpnhub_client, section "main"):
 #   sub_url pin bypass_cn selection(smart|auto|manual)
 #   preference(balanced|speed|stealth) auto_report enabled
 #   proxy_domain direct_domain (lists); "device" sections: mac name mode
+#   section "ddns": enabled provider domain zone token username password
+#   server url ipv6 wan wan6
 
 CONF_DIR=/etc/vpnhub-client
 PROFILE=$CONF_DIR/sing-box.json
@@ -74,6 +77,7 @@ load_config() {
 	PREFERENCE=$(cfg preference balanced)
 	AUTO_REPORT=$(cfg auto_report 1)
 	ENABLED=$(cfg enabled 1)
+	uci -q get vpnhub_client.ddns >/dev/null || { uci -q set vpnhub_client.ddns=ddns; uci -q commit vpnhub_client; }
 }
 
 # ---- helpers ----
@@ -632,6 +636,289 @@ rules_json() {
 	printf '}\n'
 }
 
+# ---- DDNS: keep a domain pointed at this router's WAN address ----
+# UCI section vpnhub_client.ddns: enabled provider domain zone token
+# username password server url ipv6 wan wan6. Run by cron every 5 minutes
+# and by hotplug when the WAN comes up.
+
+DDNS_STATE=$CONF_DIR/ddns.state
+DDNS_SENT=$CONF_DIR/ddns.sent
+CF_API=${VPNHUB_CF_API:-https://api.cloudflare.com/client/v4}
+DUCKDNS_URL=${VPNHUB_DUCKDNS_URL:-https://www.duckdns.org/update}
+DYNV6_URL=${VPNHUB_DYNV6_URL:-https://dynv6.com/api/update}
+DNSPOD_API=${VPNHUB_DNSPOD_API:-https://dnsapi.cn}
+IP4_LOOKUP=${VPNHUB_IP4_LOOKUP:-"https://api.ipify.org https://ipv4.icanhazip.com https://ifconfig.me/ip"}
+IP6_LOOKUP=${VPNHUB_IP6_LOOKUP:-"https://api6.ipify.org https://ipv6.icanhazip.com"}
+
+dcfg() { v=$(uci -q get "vpnhub_client.ddns.$1") && echo "$v" || echo "$2"; }
+
+ddns_load() {
+	DD_ON=$(dcfg enabled 0); DD_PROV=$(dcfg provider cloudflare)
+	DD_DOMAIN=$(dcfg domain | tr 'A-Z' 'a-z' | sed 's/\.$//'); DD_ZONE=$(dcfg zone | sed 's/\.$//')
+	DD_TOKEN=$(dcfg token); DD_USER=$(dcfg username); DD_PASS=$(dcfg password)
+	DD_SERVER=$(dcfg server); DD_URL=$(dcfg url); DD_V6=$(dcfg ipv6 0)
+	DD_WAN=$(dcfg wan wan); DD_WAN6=$(dcfg wan6 wan6)
+}
+
+private4() {
+	case "$1" in
+		10.*|127.*|192.168.*|169.254.*|0.*) return 0 ;;
+		172.1[6-9].*|172.2[0-9].*|172.3[01].*) return 0 ;;
+		100.6[4-9].*|100.[7-9][0-9].*|100.1[01][0-9].*|100.12[0-7].*) return 0 ;;
+	esac
+	return 1
+}
+valid4() { echo "$1" | grep -qE '^([0-9]{1,3}\.){3}[0-9]{1,3}$'; }
+valid6() { echo "$1" | grep -qE '^[0-9a-fA-F:]+$' && case "$1" in *:*) true ;; *) false ;; esac; }
+
+# External lookups leave through the WAN device, not the tunnel: otherwise
+# they would see the VPN server's address.
+wan_dev() { ubus call "network.interface.$1" status 2>/dev/null | jsonfilter -e '@.l3_device' 2>/dev/null; }
+
+wan_ip4() {
+	ip=$(ubus call "network.interface.$DD_WAN" status 2>/dev/null | jsonfilter -e '@["ipv4-address"][0].address' 2>/dev/null)
+	if [ -n "$ip" ] && ! private4 "$ip"; then echo "$ip"; return 0; fi
+	dev=$(wan_dev "$DD_WAN")
+	for u in $IP4_LOOKUP; do
+		# shellcheck disable=SC2086
+		ip=$(curl -4 -fsS -m 8 ${dev:+--interface "$dev"} "$u" 2>/dev/null | tr -d ' \r\n')
+		valid4 "$ip" && { echo "$ip"; return 0; }
+	done
+	return 1
+}
+
+wan_ip6() {
+	ip=$(ubus call "network.interface.$DD_WAN6" status 2>/dev/null | jsonfilter -e '@["ipv6-address"][0].address' 2>/dev/null)
+	case "$ip" in 2*|3*) echo "$ip"; return 0 ;; esac
+	dev=$(wan_dev "$DD_WAN6"); [ -n "$dev" ] || dev=$(wan_dev "$DD_WAN")
+	for u in $IP6_LOOKUP; do
+		# shellcheck disable=SC2086
+		ip=$(curl -6 -fsS -m 8 ${dev:+--interface "$dev"} "$u" 2>/dev/null | tr -d ' \r\n')
+		valid6 "$ip" && { echo "$ip"; return 0; }
+	done
+	return 1
+}
+
+# dget <url> [user pass] [name=value ...]: GET with the values URL-encoded.
+DD_BODY=$RUN/ddns.body
+dget() {
+	u=$1; shift
+	mkdir -p "$RUN"
+	code=$(curl -sS -m 20 -A vpnhub-ddns/1.0 -G -o "$DD_BODY" -w '%{http_code}' "$@" "$u" 2>"$RUN/ddns.err") || {
+		DD_ERR="無法連接 $(echo "$u" | sed 's|^[a-z]*://||; s|[/?].*||')：$(sed 's/^curl: ([0-9]*) //' "$RUN/ddns.err" | head -n1)"
+		return 1
+	}
+	case "$code" in 2*) return 0 ;; esac
+	DD_ERR="伺服器回應 $code：$(head -c 160 "$DD_BODY")"
+	return 1
+}
+
+# zone_candidates: the configured zone, or every parent of the domain.
+zone_candidates() {
+	if [ -n "$DD_ZONE" ]; then echo "$DD_ZONE"; return; fi
+	d=$DD_DOMAIN
+	while :; do
+		echo "$d"
+		case "$d" in *.*.*) d=${d#*.} ;; *) break ;; esac
+	done
+}
+
+cf() { # cf <method> <path> [json]: body in $DD_BODY, fails unless success
+	mkdir -p "$RUN"
+	set -- "$1" "$2" "${3:-}"
+	if [ -n "$3" ]; then
+		curl -sS -m 20 -X "$1" -H "Authorization: Bearer $DD_TOKEN" -H 'Content-Type: application/json' \
+			--data "$3" -o "$DD_BODY" "$CF_API$2" 2>"$RUN/ddns.err"
+	else
+		curl -sS -m 20 -X "$1" -H "Authorization: Bearer $DD_TOKEN" -o "$DD_BODY" "$CF_API$2" 2>"$RUN/ddns.err"
+	fi || { DD_ERR="無法連接 Cloudflare：$(sed 's/^curl: ([0-9]*) //' "$RUN/ddns.err" | head -n1)"; return 1; }
+	[ "$(jsonfilter -i "$DD_BODY" -e '@.success' 2>/dev/null)" = true ] && return 0
+	m=$(jsonfilter -i "$DD_BODY" -e '@.errors[0].message' 2>/dev/null)
+	DD_ERR="Cloudflare：${m:-回應無效}"
+	return 1
+}
+
+send_cloudflare() { # <A|AAAA> <ip>
+	zid=""
+	for z in $(zone_candidates); do
+		cf GET "/zones?name=$z" || return 1
+		zid=$(jsonfilter -i "$DD_BODY" -e '@.result[0].id' 2>/dev/null)
+		[ -n "$zid" ] && break
+	done
+	[ -n "$zid" ] || { DD_ERR="Cloudflare 帳戶內找不到 $DD_DOMAIN 的區域（Token 需要 Zone:Read 和 DNS:Edit 權限）"; return 1; }
+	cf GET "/zones/$zid/dns_records?type=$1&name=$DD_DOMAIN" || return 1
+	rid=$(jsonfilter -i "$DD_BODY" -e '@.result[0].id' 2>/dev/null)
+	cur=$(jsonfilter -i "$DD_BODY" -e '@.result[0].content' 2>/dev/null)
+	if [ -z "$rid" ]; then
+		cf POST "/zones/$zid/dns_records" "{\"type\":\"$1\",\"name\":$(jstr "$DD_DOMAIN"),\"content\":\"$2\",\"ttl\":60,\"proxied\":false}"
+	elif [ "$cur" != "$2" ]; then
+		cf PATCH "/zones/$zid/dns_records/$rid" "{\"content\":\"$2\"}"
+	fi
+}
+
+dp() { # dp <action> name=value...: DNSPod API, status code in $DP_CODE
+	a=$1; shift
+	mkdir -p "$RUN"
+	set -- --data-urlencode "login_token=$DD_TOKEN" --data-urlencode format=json \
+		--data-urlencode "domain=$DP_ZONE" "$@"
+	curl -sS -m 20 -A 'vpnhub-ddns/1.0 (https://github.com/icebays/vpn-hub)' -o "$DD_BODY" "$@" \
+		"$DNSPOD_API/$a" 2>"$RUN/ddns.err" || { DD_ERR="無法連接 DNSPod：$(sed 's/^curl: ([0-9]*) //' "$RUN/ddns.err" | head -n1)"; return 1; }
+	DP_CODE=$(jsonfilter -i "$DD_BODY" -e '@.status.code' 2>/dev/null)
+	DD_ERR="DNSPod：$(jsonfilter -i "$DD_BODY" -e '@.status.message' 2>/dev/null)"
+	[ -n "$DP_CODE" ] || { DD_ERR="DNSPod 回應無效"; return 1; }
+}
+
+send_dnspod() { # <A|AAAA> <ip>
+	DP_ZONE=$DD_ZONE
+	[ -n "$DP_ZONE" ] || DP_ZONE=$(echo "$DD_DOMAIN" | awk -F. '{print $(NF-1)"."$NF}')
+	sub=${DD_DOMAIN%"$DP_ZONE"}; sub=${sub%.}; [ -n "$sub" ] || sub=@
+	dp Record.List --data-urlencode "sub_domain=$sub" --data-urlencode "record_type=$1" || return 1
+	rid=$(jsonfilter -i "$DD_BODY" -e '@.records[0].id' 2>/dev/null)
+	cur=$(jsonfilter -i "$DD_BODY" -e '@.records[0].value' 2>/dev/null)
+	if [ "$DP_CODE" = 1 ] && [ -n "$rid" ]; then
+		[ "$cur" = "$2" ] && return 0
+		dp Record.Modify --data-urlencode "record_id=$rid" --data-urlencode "sub_domain=$sub" \
+			--data-urlencode "record_type=$1" --data-urlencode "record_line=默认" --data-urlencode "value=$2" || return 1
+	elif [ "$DP_CODE" = 1 ] || [ "$DP_CODE" = 10 ]; then
+		dp Record.Create --data-urlencode "sub_domain=$sub" --data-urlencode "record_type=$1" \
+			--data-urlencode "record_line=默认" --data-urlencode "value=$2" || return 1
+	fi
+	[ "$DP_CODE" = 1 ]
+}
+
+send_dyndns2() { # <A|AAAA> <ip>
+	case "$DD_PROV" in
+		noip) base=https://dynupdate.no-ip.com/nic/update ;;
+		dynu) base=https://api.dynu.com/nic/update ;;
+		*) base=$DD_SERVER
+		   case "$base" in *://*) ;; *) base=https://$base ;; esac
+		   case "${base#*://}" in */*) ;; *) base=$base/nic/update ;; esac ;;
+	esac
+	key=myip; [ "$1" = AAAA ] && key=myipv6
+	dget "$base" -u "$DD_USER:$DD_PASS" --data-urlencode "hostname=$DD_DOMAIN" --data-urlencode "$key=$2" || return 1
+	# shellcheck disable=SC2046
+	set -- $(head -c 200 "$DD_BODY")
+	case "$1" in
+		good|nochg) return 0 ;;
+		badauth) DD_ERR="用戶名或密碼不對" ;;
+		nohost) DD_ERR="帳戶內沒有這個域名" ;;
+		notfqdn) DD_ERR="域名格式不對" ;;
+		abuse) DD_ERR="帳戶被暫停（更新太頻密）" ;;
+		badagent) DD_ERR="服務拒絕這個客戶端" ;;
+		911) DD_ERR="服務暫時故障" ;;
+		*) DD_ERR="服務回應：$(head -c 160 "$DD_BODY")" ;;
+	esac
+	return 1
+}
+
+ddns_send() { # <A|AAAA> <ip>
+	DD_ERR=""
+	case "$DD_PROV" in
+		cloudflare) send_cloudflare "$1" "$2" ;;
+		duckdns)
+			key=ip; [ "$1" = AAAA ] && key=ipv6
+			dget "$DUCKDNS_URL" --data-urlencode "domains=${DD_DOMAIN%.duckdns.org}" \
+				--data-urlencode "token=$DD_TOKEN" --data-urlencode "$key=$2" || return 1
+			grep -q '^OK' "$DD_BODY" || { DD_ERR="DuckDNS 拒絕更新（域名或 Token 不對）"; return 1; } ;;
+		dynv6)
+			key=ipv4; [ "$1" = AAAA ] && key=ipv6
+			dget "$DYNV6_URL" --data-urlencode "hostname=$DD_DOMAIN" \
+				--data-urlencode "token=$DD_TOKEN" --data-urlencode "$key=$2" ;;
+		noip|dynu|dyndns2) send_dyndns2 "$1" "$2" ;;
+		dnspod) send_dnspod "$1" "$2" ;;
+		custom)
+			ip=$(printf '%s' "$2" | sed 's/:/%3A/g')
+			u=$(printf '%s' "$DD_URL" | sed "s|{ip}|$ip|g; s|{type}|$1|g; s|{domain}|$DD_DOMAIN|g")
+			if [ -n "$DD_USER" ]; then dget "$u" -u "$DD_USER:$DD_PASS"; else dget "$u"; fi ;;
+		*) DD_ERR="不支援的服務 $DD_PROV"; false ;;
+	esac
+}
+
+ddns_check_conf() {
+	[ -n "$DD_DOMAIN" ] || { echo "請填寫域名"; return; }
+	echo "$DD_DOMAIN" | grep -qE '^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$' || { echo "域名格式不對"; return; }
+	case "$DD_PROV" in
+		cloudflare|duckdns|dynv6) [ -n "$DD_TOKEN" ] || echo "請填寫 API Token" ;;
+		dnspod) case "$DD_TOKEN" in *,*) ;; *) echo "DNSPod 的 Token 格式是 ID,Token" ;; esac ;;
+		noip|dynu) [ -n "$DD_USER" ] && [ -n "$DD_PASS" ] || echo "請填寫用戶名和密碼" ;;
+		dyndns2) [ -n "$DD_USER" ] && [ -n "$DD_PASS" ] && [ -n "$DD_SERVER" ] || echo "請填寫更新伺服器、用戶名和密碼" ;;
+		custom) case "$DD_URL" in http://*|https://*) ;; *) echo "請填寫以 http:// 或 https:// 開頭的更新網址" ;; esac ;;
+		*) echo "不支援的服務 $DD_PROV" ;;
+	esac
+}
+
+# ddns_write <ipv4> <ipv6> <message> <error>
+ddns_write() {
+	now=$(date +%s)
+	upd=$(sed -n 's/^updated=//p' "$DDNS_STATE" 2>/dev/null)
+	[ "$DD_CHANGED" = 1 ] && upd=$now
+	{
+		echo "ipv4=$1"; echo "ipv6=$2"; echo "checked=$now"; echo "updated=$upd"
+		echo "message=$3"; echo "error=$4"
+	} > "$DDNS_STATE.tmp" && mv "$DDNS_STATE.tmp" "$DDNS_STATE"
+}
+
+cmd_ddns_update() { # [force]
+	ddns_load
+	[ "$DD_ON" = 1 ] || { echo "DDNS 未啟用"; return 0; }
+	mkdir -p "$CONF_DIR" "$RUN"
+	# One run at a time (cron, hotplug and LuCI can overlap).
+	exec 9>"$RUN/ddns.lock"
+	if command -v flock >/dev/null; then flock -n 9 || { echo "另一個更新正在進行"; return 0; }; fi
+	bad=$(ddns_check_conf)
+	if [ -n "$bad" ]; then ddns_write "" "" "" "$bad"; echo "$bad"; return 1; fi
+	# A settings change makes every record due again.
+	fp=$(printf '%s|' "$DD_PROV" "$DD_DOMAIN" "$DD_ZONE" "$DD_TOKEN" "$DD_USER" "$DD_SERVER" "$DD_URL" | md5sum | cut -c1-16)
+	[ "$(sed -n 's/^conf=//p' "$DDNS_SENT" 2>/dev/null)" = "$fp" ] || printf 'conf=%s\n' "$fp" > "$DDNS_SENT"
+	now=$(date +%s); errs=""; DD_CHANGED=0; ip4=""; ip6=""
+	for rec in A AAAA; do
+		if [ "$rec" = A ]; then
+			ip=$(wan_ip4) || { errs="${errs:+$errs；}找不到 WAN 的公網 IPv4"; continue; }; ip4=$ip
+		else
+			[ "$DD_V6" = 1 ] || continue
+			ip=$(wan_ip6) || { errs="${errs:+$errs；}找不到 WAN 的公網 IPv6"; continue; }; ip6=$ip
+		fi
+		last=$(sed -n "s/^$rec=//p" "$DDNS_SENT")
+		last_ip=${last% *}; last_at=${last#* }
+		if [ "$1" != force ] && [ "$last_ip" = "$ip" ] && [ $((now - ${last_at:-0})) -lt 86400 ]; then continue; fi
+		if ddns_send "$rec" "$ip"; then
+			sed -i "/^$rec=/d" "$DDNS_SENT"; echo "$rec=$ip $now" >> "$DDNS_SENT"
+			[ "$last_ip" = "$ip" ] || { DD_CHANGED=1; event info "DDNS：$DD_DOMAIN → $ip"; }
+		else
+			errs="${errs:+$errs；}$DD_ERR"
+		fi
+	done
+	msg="IP 沒有變化"; [ "$DD_CHANGED" = 1 ] && msg="已更新"
+	[ -n "$errs" ] && { msg=""; event warn "DDNS 更新失敗：$errs"; }
+	ddns_write "$ip4" "$ip6" "$msg" "$errs"
+	echo "$DD_DOMAIN ${ip4:+$ip4 }${ip6:+$ip6 }${msg:-$errs}"
+	[ -z "$errs" ]
+}
+
+cmd_ddns_status() { # [--json]
+	ddns_load
+	st() { sed -n "s/^$1=//p" "$DDNS_STATE" 2>/dev/null; }
+	if [ "$1" = --json ]; then
+		printf '{"enabled":%s,"provider":%s,"domain":%s,"ipv4":%s,"ipv6":%s,"checked_at":%s,"updated_at":%s,"message":%s,"error":%s}\n' \
+			"$(bool "$DD_ON" 1 true false)" "$(jstr "$DD_PROV")" "$(jstr "$DD_DOMAIN")" "$(jstr "$(st ipv4)")" "$(jstr "$(st ipv6)")" \
+			"$(st checked | grep . || echo 0)" "$(st updated | grep . || echo 0)" "$(jstr "$(st message)")" "$(jstr "$(st error)")"
+		return
+	fi
+	[ "$DD_ON" = 1 ] || { echo "DDNS off (uci set vpnhub_client.ddns.enabled=1)"; return; }
+	echo "domain:  $DD_DOMAIN ($DD_PROV)"
+	for k in ipv4 ipv6 message error; do v=$(st $k); [ -n "$v" ] && printf '%-8s %s\n' "$k:" "$v"; done
+	for k in checked updated; do v=$(st $k); [ -n "$v" ] && printf '%-8s %s\n' "$k:" "$(date -d "@$v" '+%Y-%m-%d %H:%M' 2>/dev/null || echo "$v")"; done
+	return 0
+}
+
+cmd_ddns() {
+	case "${1:-status}" in
+		update|now) cmd_ddns_update "$2" ;;
+		status) cmd_ddns_status "$2" ;;
+		*) echo "usage: vpnhub-client ddns [status [--json]|update [force]]"; return 1 ;;
+	esac
+}
+
 cmd_log() {
 	[ -f "$EVENTS" ] || return 0
 	while IFS="$TAB" read -r ts lv tx; do
@@ -658,5 +945,6 @@ case "$1" in
 	domain) cmd_domain "$2" "$3" "$4" ;;
 	rules) rules_json ;;
 	unpair) cmd_unpair "$2" ;;
-	*) sed -n '2,22p' "$0"; exit 1 ;;
+	ddns) cmd_ddns "$2" "$3" ;;
+	*) sed -n '2,25p' "$0"; exit 1 ;;
 esac

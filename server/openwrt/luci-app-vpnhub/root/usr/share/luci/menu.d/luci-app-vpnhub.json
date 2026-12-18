@@ -14,5 +14,10 @@
 		"title": "用戶",
 		"order": 2,
 		"action": { "type": "view", "path": "vpnhub/users" }
+	},
+	"admin/services/vpnhub/ddns": {
+		"title": "DDNS",
+		"order": 3,
+		"action": { "type": "view", "path": "vpnhub/ddns" }
 	}
 }

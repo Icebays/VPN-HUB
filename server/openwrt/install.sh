@@ -212,7 +212,8 @@ if [ "$PKG_MODE" = 0 ] && [ -d /www/luci-static/resources ]; then
   echo "==> luci-app-vpnhub"
   RAW="https://raw.githubusercontent.com/$REPO/main/server/openwrt"
   for f in usr/share/luci/menu.d/luci-app-vpnhub.json usr/share/rpcd/acl.d/luci-app-vpnhub.json \
-           www/luci-static/resources/view/vpnhub/overview.js www/luci-static/resources/view/vpnhub/users.js; do
+           www/luci-static/resources/view/vpnhub/overview.js www/luci-static/resources/view/vpnhub/users.js \
+           www/luci-static/resources/view/vpnhub/ddns.js; do
     mkdir -p "/$(dirname "$f")"
     if [ -f "$SELF_DIR/luci-app-vpnhub/root/$f" ]; then cp "$SELF_DIR/luci-app-vpnhub/root/$f" "/$f"
     else curl -fsSL -o "/$f" "$RAW/luci-app-vpnhub/root/$f" || echo "  (could not fetch $f)"; fi

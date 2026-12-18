@@ -33,6 +33,7 @@ const usage = `vpnhub - VPN-HUB server control plane
 
 Usage:
   vpnhub update [check|now|tonight|cancel]   GitHub releases (hotfix now, larger updates at night)
+  vpnhub ddns [status|update|off]   dynamic DNS; vpnhub ddns set --provider P --domain D --token T
   vpnhub init   --host <public ip/domain> [--dir DIR] [--panel-port 8443] [--admin-pass PW]
                 [--firewall auto|nft|iptables|none] [--protocols vless-reality,hysteria2,...]
   vpnhub serve  [--dir DIR]
@@ -86,6 +87,8 @@ func main() {
 		err = cmdAPI(args)
 	case "update", "upgrade":
 		err = cmdUpdate(args)
+	case "ddns":
+		err = cmdDDNS(args)
 	case "version", "--version", "-v":
 		fmt.Println("vpnhub", version)
 	case "help", "-h", "--help":

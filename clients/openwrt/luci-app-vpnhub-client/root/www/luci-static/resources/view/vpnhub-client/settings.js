@@ -1,12 +1,39 @@
 'use strict';
 'require view';
 'require form';
+'require fs';
+'require ui';
 
 // VPN-HUB router client settings (UCI vpnhub_client.main). Applying them
 // reloads the service, which refreshes the profile and re-probes nodes.
 
+function ddnsStatus() {
+	return fs.exec_direct('/usr/bin/vpnhub-client', [ 'ddns', 'status', '--json' ], 'json').catch(function() { return null; });
+}
+function ago(ts) {
+	var m = Math.round((Date.now() / 1000 - ts) / 60);
+	if (m < 1) return '剛剛';
+	if (m < 60) return m + ' 分鐘前';
+	if (m < 2880) return Math.floor(m / 60) + ' 小時前';
+	return Math.floor(m / 1440) + ' 天前';
+}
+function ddnsText(st) {
+	if (!st) return '無法讀取 DDNS 狀態';
+	if (!st.enabled) return '未啟用';
+	var head = st.error ? st.domain + ' 更新失敗：' + st.error
+		: st.checked_at ? st.domain + ' → ' + ([ st.ipv4, st.ipv6 ].filter(Boolean).join('、') || '—')
+		: st.domain + ' 等待第一次更新';
+	var bits = [];
+	if (st.checked_at) bits.push('上次檢查：' + ago(st.checked_at));
+	if (st.updated_at) bits.push('上次更改記錄：' + ago(st.updated_at));
+	if (st.message && !st.error) bits.push(st.message);
+	return head + (bits.length ? '（' + bits.join('，') + '）' : '');
+}
+
 return view.extend({
-	render: function() {
+	load: function() { return ddnsStatus(); },
+
+	render: function(ddns) {
 		var m = new form.Map('vpnhub_client', 'VPN-HUB 客戶端設定',
 			'訂閱在「狀態」頁匯入。修改「國內網站直連」會重新下載設定並重啟連接。');
 		var s = m.section(form.NamedSection, 'main', 'vpnhub');
@@ -43,6 +70,61 @@ return view.extend({
 			var v = this.map.data.get('vpnhub_client', sid, 'sub_url') || '';
 			return v ? v.replace(/\/s\/.*/, '/s/••••••') : '尚未匯入';
 		};
+
+		// DDNS: keep a domain on this router's WAN address (vpnhub-client ddns).
+		s = m.section(form.NamedSection, 'ddns', 'ddns', 'DDNS 動態域名',
+			'寬頻換 IP 後自動更新域名（每 5 分鐘和 WAN 重新連線時檢查）。地址取自 WAN 介面，不會用到 VPN 伺服器的 IP。');
+		s.addremove = false;
+
+		o = s.option(form.DummyValue, '_status', '狀態');
+		o.cfgvalue = function() { return ddnsText(ddns); };
+		o = s.option(form.Button, '_update', '立即更新');
+		o.inputtitle = '立即更新';
+		o.inputstyle = 'action';
+		o.onclick = function() {
+			return fs.exec('/usr/bin/vpnhub-client', [ 'ddns', 'update', 'force' ]).then(function(r) {
+				ui.addNotification(null, E('p', (r.stdout || r.stderr || '').trim() || '已更新'), r.code ? 'danger' : 'info');
+				return ddnsStatus();
+			}).then(function(st) {
+				var el = document.querySelector('[data-name="_status"] .cbi-value-field');
+				if (el) el.textContent = ddnsText(st);
+			});
+		};
+
+		o = s.option(form.Flag, 'enabled', '啟用');
+		o.default = '0';
+		o.rmempty = false;
+
+		o = s.option(form.ListValue, 'provider', '服務商');
+		[ [ 'cloudflare', 'Cloudflare' ], [ 'duckdns', 'DuckDNS（免費）' ], [ 'dynv6', 'dynv6（免費）' ], [ 'noip', 'No-IP' ],
+		  [ 'dynu', 'Dynu（免費）' ], [ 'dnspod', 'DNSPod（騰訊雲）' ], [ 'dyndns2', '其他 DynDNS2 服務' ], [ 'custom', '自訂網址' ]
+		].forEach(function(p) { o.value(p[0], p[1]); });
+		o.default = 'cloudflare';
+
+		o = s.option(form.Value, 'domain', '域名', '例如 home.example.com 或 myname.duckdns.org');
+		o.datatype = 'hostname';
+
+		var dep = function(opt, provs) { provs.forEach(function(p) { opt.depends('provider', p); }); };
+		o = s.option(form.Value, 'zone', '主域名', '可留空，會自動判斷');
+		dep(o, [ 'cloudflare', 'dnspod' ]);
+		o = s.option(form.Value, 'token', 'API Token', 'Cloudflare：有 DNS 編輯權限的 API Token；DNSPod：ID,Token');
+		o.password = true;
+		dep(o, [ 'cloudflare', 'duckdns', 'dynv6', 'dnspod' ]);
+		o = s.option(form.Value, 'server', '更新伺服器', '例如 members.dyndns.org');
+		dep(o, [ 'dyndns2' ]);
+		o = s.option(form.Value, 'username', '用戶名');
+		dep(o, [ 'noip', 'dynu', 'dyndns2', 'custom' ]);
+		o = s.option(form.Value, 'password', '密碼');
+		o.password = true;
+		dep(o, [ 'noip', 'dynu', 'dyndns2', 'custom' ]);
+		o = s.option(form.Value, 'url', '更新網址', '{ip}、{type}、{domain} 會被替換，例如 https://example.com/update?ip={ip}');
+		dep(o, [ 'custom' ]);
+
+		o = s.option(form.Flag, 'ipv6', '同時更新 IPv6（AAAA）');
+		o.default = '0';
+		o = s.option(form.Value, 'wan', 'WAN 介面', '預設 wan');
+		o.placeholder = 'wan';
+		o.optional = true;
 
 		return m.render();
 	}

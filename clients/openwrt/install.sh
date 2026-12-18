@@ -23,7 +23,7 @@ while [ $# -gt 0 ]; do
     --uninstall)
       /etc/init.d/vpnhub-client stop 2>/dev/null || true
       /etc/init.d/vpnhub-client disable 2>/dev/null || true
-      rm -f /etc/init.d/vpnhub-client /usr/bin/vpnhub-client /www/cgi-bin/vpnhub /usr/share/vpnhub-client/compose.uc
+      rm -f /etc/init.d/vpnhub-client /usr/bin/vpnhub-client /www/cgi-bin/vpnhub /usr/share/vpnhub-client/compose.uc /etc/hotplug.d/iface/95-vpnhub-ddns
       for a in $(uci -q get dhcp.@dnsmasq[0].address); do
         case "$a" in /vpnhub-router.internal/*) uci -q del_list "dhcp.@dnsmasq[0].address=$a" ;; esac
       done
@@ -137,6 +137,11 @@ else curl -fsSL -o /etc/init.d/vpnhub-client "$RAW/files/vpnhub-client.init"; fi
 chmod +x /etc/init.d/vpnhub-client
 /etc/init.d/vpnhub-client enable
 
+# DDNS: update the domain when the WAN comes up (and from cron below).
+mkdir -p /etc/hotplug.d/iface
+if [ -f "$SELF_DIR/files/vpnhub-ddns.hotplug" ]; then cp "$SELF_DIR/files/vpnhub-ddns.hotplug" /etc/hotplug.d/iface/95-vpnhub-ddns
+else curl -fsSL -o /etc/hotplug.d/iface/95-vpnhub-ddns "$RAW/files/vpnhub-ddns.hotplug" || true; fi
+
 # LuCI app: 服務 → VPN-HUB 客戶端
 if [ -d /www/luci-static/resources ]; then
   echo "==> luci-app-vpnhub-client"
@@ -175,11 +180,12 @@ etc/uci-defaults/30_luci-theme-vhos"
   /etc/init.d/rpcd reload 2>/dev/null || true
 fi
 
-# Refresh the profile every 30 min; probe the nodes every 3 min.
+# Refresh the profile every 30 min; probe the nodes every 3 min; DDNS every 5 min.
 touch /etc/crontabs/root
 sed -i '/vpnhub-client/d' /etc/crontabs/root
 echo "*/30 * * * * /usr/bin/vpnhub-client update >/dev/null 2>&1" >> /etc/crontabs/root
 echo "*/3 * * * * /usr/bin/vpnhub-client check >/dev/null 2>&1" >> /etc/crontabs/root
+echo "*/5 * * * * /usr/bin/vpnhub-client ddns update >/dev/null 2>&1" >> /etc/crontabs/root
 /etc/init.d/cron enable 2>/dev/null || true
 /etc/init.d/cron restart 2>/dev/null || true
 

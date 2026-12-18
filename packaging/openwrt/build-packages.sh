@@ -66,6 +66,7 @@ touch /etc/crontabs/root
 sed -i "/vpnhub-client/d" /etc/crontabs/root
 echo "*/30 * * * * /usr/bin/vpnhub-client update >/dev/null 2>&1" >> /etc/crontabs/root
 echo "*/3 * * * * /usr/bin/vpnhub-client check >/dev/null 2>&1" >> /etc/crontabs/root
+echo "*/5 * * * * /usr/bin/vpnhub-client ddns update >/dev/null 2>&1" >> /etc/crontabs/root
 /etc/init.d/cron enable 2>/dev/null || true
 /etc/init.d/cron restart 2>/dev/null || true
 /etc/init.d/vpnhub-client enable
@@ -174,6 +175,7 @@ install -Dm755 "$ROOT/clients/openwrt/vpnhub-client" "$r/usr/bin/vpnhub-client"
 install -Dm755 "$ROOT/clients/openwrt/files/vpnhub-client.init" "$r/etc/init.d/vpnhub-client"
 install -Dm755 "$ROOT/clients/openwrt/vpnhub-router-api" "$r/www/cgi-bin/vpnhub"
 install -Dm644 "$ROOT/clients/openwrt/files/compose.uc" "$r/usr/share/vpnhub-client/compose.uc"
+install -Dm644 "$ROOT/clients/openwrt/files/vpnhub-ddns.hotplug" "$r/etc/hotplug.d/iface/95-vpnhub-ddns"
 pkg vpnhub-client "$VER" all "sing-box-vpnhub, curl, ca-bundle, kmod-tun, ucode, ucode-mod-fs, ucode-mod-uci" \
   "VPN-HUB router client: whole-LAN proxy with automatic node selection and blocked-port reports" \
   "$r" "" "$CLIENT_POSTINST" "$CLIENT_PRERM"
