@@ -9,7 +9,8 @@
 # Without APK (an apk-tools 3 binary) only .ipk files are built.
 #
 # Packages:
-#   vpnhub-client, luci-app-vpnhub-client, luci-app-vpnhub   any CPU
+#   vpnhub-client, luci-app-vpnhub-client, luci-app-vpnhub,
+#   luci-theme-vhos                                           any CPU
 #   vpnhub, sing-box-vpnhub                                   one file per CPU family
 #
 # The per-CPU packages are marked "all"/"noarch" so that one file covers every
@@ -183,6 +184,24 @@ r="$WORK/root-luci-server"
 mkdir -p "$r"; cp -a "$ROOT/server/openwrt/luci-app-vpnhub/root/." "$r/"
 pkg luci-app-vpnhub "$VER" all "vpnhub, luci-base" \
   "LuCI app for the VPN-HUB server (Services -> VPN-HUB)" "$r" "" "$LUCI_POSTINST"
+
+THEME_POSTINST='[ -n "$IPKG_INSTROOT" ] && exit 0
+f=/etc/uci-defaults/30_luci-theme-vhos
+[ -f "$f" ] && sh "$f" && rm -f "$f"
+rm -f /tmp/luci-indexcache* /tmp/luci-modulecache/* 2>/dev/null
+exit 0'
+
+THEME_PRERM='[ -n "$IPKG_INSTROOT" ] && exit 0
+[ "$1" = upgrade ] && exit 0
+uci -q delete luci.themes.vhOS
+[ "$(uci -q get luci.main.mediaurlbase)" = /luci-static/vhos ] && uci -q set luci.main.mediaurlbase=/luci-static/bootstrap
+uci -q commit luci
+exit 0'
+
+r="$WORK/root-luci-theme"
+mkdir -p "$r"; cp -a "$ROOT/clients/openwrt/luci-theme-vhos/root/." "$r/"
+pkg luci-theme-vhos "$VER" all "luci-base" \
+  "vhOS: the VPN-HUB theme for LuCI (sidebar layout, follows the system light/dark mode)" "$r" "" "$THEME_POSTINST" "$THEME_PRERM"
 
 # ---- per-CPU packages ------------------------------------------------------
 

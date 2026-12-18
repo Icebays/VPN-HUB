@@ -1,0 +1,10 @@
+#!/bin/sh
+# Register the vhOS theme. The first time, also make it the theme LuCI uses;
+# later upgrades leave the user's choice of theme alone.
+if [ -z "$(uci -q get luci.themes.vhOS)" ]; then
+	uci -q set luci.main.mediaurlbase=/luci-static/vhos
+fi
+uci -q set luci.themes.vhOS=/luci-static/vhos
+uci -q commit luci
+rm -rf /tmp/luci-indexcache* /tmp/luci-modulecache 2>/dev/null
+exit 0

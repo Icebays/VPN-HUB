@@ -1,0 +1,53 @@
+{#
+ vhOS sign-in: the same opening beam as the VPN-HUB panel and app, and a plain form
+ that works without JavaScript.
+ Licensed to the public under the Apache License 2.0.
+-#}
+
+{% include('header', { blank_page: true }) %}
+
+{% const boardinfo = ubus.call('system', 'board'); %}
+
+<main class="vh-login">
+	<svg class="vh-beam" viewBox="0 0 1000 1000" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+		<defs>
+			<radialGradient id="vh-beam-g" cx="0" cy="0.5" r="1">
+				<stop offset="0" stop-opacity=".5"/>
+				<stop offset="1" stop-opacity="0"/>
+			</radialGradient>
+		</defs>
+		<g class="vh-beam-arm"><path d="M500 500 L1400 330 L1400 670 Z" fill="url(#vh-beam-g)"/></g>
+		<circle class="vh-beam-dot" cx="500" cy="500" r="9"/>
+	</svg>
+
+	<form method="post" class="vh-login-card">
+		<div class="vh-brand">
+			<img src="{{ media }}/logo.svg" alt="" width="36" height="36">
+			<span><b>{{ striptags(boardinfo?.hostname ?? 'OpenWrt') }}</b><small>vhOS</small></span>
+		</div>
+		<h1>{{ _('Authorization Required') }}</h1>
+
+		<label class="vh-field" for="luci_username">{{ _('Username') }}
+			<input name="luci_username" id="luci_username" type="text" autocomplete="username" autocapitalize="off" spellcheck="false" value="{{ entityencode(duser, true) }}">
+		</label>
+		<label class="vh-field" for="luci_password">{{ _('Password') }}
+			<input name="luci_password" id="luci_password" type="password" autocomplete="current-password" autofocus>
+		</label>
+
+		{% if (fuser): %}
+		<p class="vh-login-error" role="alert">{{ _('Invalid username and/or password! Please try again.') }}</p>
+		{% endif %}
+
+		<button class="btn cbi-button-positive important" type="submit">{{ _('Log in') }}</button>
+	</form>
+</main>
+
+<script>
+	document.querySelector('.vh-login-card').addEventListener('submit', function(ev) {
+		var b = ev.target.querySelector('button');
+		b.classList.add('spinning');
+		b.disabled = true;
+	});
+</script>
+
+{% include('footer', { blank_page: true }) %}

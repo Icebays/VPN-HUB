@@ -4,10 +4,12 @@
 #
 #   sh -c "$(wget -qO- https://raw.githubusercontent.com/icebays/vpn-hub/main/clients/openwrt/install.sh)" -- '<vpnhub://import?... or subscription URL>'
 #
-# Options: --sing-box VER   --no-bypass (send mainland traffic through the proxy too)   --uninstall
+# Options: --sing-box VER   --no-bypass (send mainland traffic through the proxy too)
+#          --no-theme (keep the current LuCI theme instead of vhOS)   --uninstall
 set -e
 SING_BOX_VERSION="1.14.9"
 BYPASS=1
+THEME=1
 LINK=""
 RAW="https://raw.githubusercontent.com/icebays/vpn-hub/main/clients/openwrt"
 
@@ -15,6 +17,7 @@ while [ $# -gt 0 ]; do
   case "$1" in
     --sing-box) SING_BOX_VERSION=${2#v}; shift 2 ;;
     --no-bypass) BYPASS=0; shift ;;
+    --no-theme) THEME=0; shift ;;
     --uninstall)
       /etc/init.d/vpnhub-client stop 2>/dev/null || true
       /etc/init.d/vpnhub-client disable 2>/dev/null || true
@@ -24,6 +27,10 @@ while [ $# -gt 0 ]; do
       done
       uci -q commit dhcp; /etc/init.d/dnsmasq reload 2>/dev/null || true
       rm -rf /www/luci-static/resources/view/vpnhub-client /usr/share/luci/menu.d/luci-app-vpnhub-client.json /usr/share/rpcd/acl.d/luci-app-vpnhub-client.json /tmp/luci-indexcache*
+      rm -rf /www/luci-static/vhos /usr/share/ucode/luci/template/themes/vhos /www/luci-static/resources/menu-vhos.js
+      uci -q delete luci.themes.vhOS
+      [ "$(uci -q get luci.main.mediaurlbase)" = /luci-static/vhos ] && uci -q set luci.main.mediaurlbase=/luci-static/bootstrap
+      uci -q commit luci
       /etc/init.d/rpcd reload 2>/dev/null || true
       sed -i '/vpnhub-client/d' /etc/crontabs/root 2>/dev/null || true
       /etc/init.d/cron restart 2>/dev/null || true
@@ -100,6 +107,27 @@ www/luci-static/resources/vpnhub-client/qrcode.js"
     if [ -f "$SELF_DIR/luci-app-vpnhub-client/root/$f" ]; then cp "$SELF_DIR/luci-app-vpnhub-client/root/$f" "/$f"
     else curl -fsSL -o "/$f" "$RAW/luci-app-vpnhub-client/root/$f"; fi
   done
+  # vhOS: the VPN-HUB look for LuCI (LuCI 23.05 or newer, which renders ucode templates).
+  if [ "$THEME" = 1 ] && [ -d /usr/share/ucode/luci/template ]; then
+    echo "==> luci-theme-vhos"
+    THEME_FILES="usr/share/ucode/luci/template/themes/vhos/header.ut
+usr/share/ucode/luci/template/themes/vhos/footer.ut
+usr/share/ucode/luci/template/themes/vhos/sysauth.ut
+www/luci-static/vhos/cascade.css
+www/luci-static/vhos/logo.svg
+www/luci-static/vhos/fonts/barlow-sc-400.woff2
+www/luci-static/vhos/fonts/barlow-sc-500.woff2
+www/luci-static/vhos/fonts/barlow-sc-600.woff2
+www/luci-static/vhos/fonts/OFL.txt
+www/luci-static/resources/menu-vhos.js
+etc/uci-defaults/30_luci-theme-vhos"
+    for f in $THEME_FILES; do
+      mkdir -p "/$(dirname "$f")"
+      if [ -f "$SELF_DIR/luci-theme-vhos/root/$f" ]; then cp "$SELF_DIR/luci-theme-vhos/root/$f" "/$f"
+      else curl -fsSL -o "/$f" "$RAW/luci-theme-vhos/root/$f"; fi
+    done
+    sh /etc/uci-defaults/30_luci-theme-vhos && rm -f /etc/uci-defaults/30_luci-theme-vhos
+  fi
   rm -f /tmp/luci-indexcache* /tmp/luci-modulecache/* 2>/dev/null || true
   /etc/init.d/rpcd reload 2>/dev/null || true
 fi

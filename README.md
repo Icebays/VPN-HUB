@@ -33,6 +33,7 @@
 | 管理面板 | 繁體中文網頁面板：總覽（輪換時鐘、健康狀況）、用戶管理（QR 碼、鏈接；每位用戶的在線狀態、使用中的協議、用量和現時上下載速度，每 3 秒更新）、封鎖紀錄、設定、手動輪換；跟隨系統深淺色；可放在 Cloudflare / nginx 等 CDN 或反向代理後面 |
 | 軟件更新 | 面板一鍵從 GitHub 更新：修正版即時自動安裝，功能更新在凌晨維護時段安裝，核對 SHA256 |
 | OpenWrt LuCI | 伺服器和客戶端都有 LuCI 介面（服務 → VPN-HUB），亦提供 `.ipk`（opkg）和 `.apk`（OpenWrt 25.12+）套件 |
+| LuCI 主題 vhOS | 和管理面板同一套配色（海軍藍，跟隨系統深色 / 淺色），左側可摺疊選單、同款開場光束登入頁，手機可用；OpenWrt 所有原有功能照用 |
 | 暫停 VPN | App 可暫停 15 分鐘 / 30 分鐘 / 2 小時，時間到自動恢復 |
 | 路由器聯動 | App 自動發現區域網絡內的 VPN-HUB 路由器（包括子路由 / 旁路由之下），密碼或二維碼配對一次後可在 App 內查看線路、切換節點、改設定，逐部裝置揀全局 / 分流 / 直連，自訂網域規則；連上這部路由器的網絡時 App 自動暫停本機 VPN，避免重複翻牆（手動開啟則不會暫停） |
 | 訂閱 | 同一鏈接按 User-Agent 自動輸出 sing-box JSON / Clash (mihomo) YAML / V2Ray base64；另有 WireGuard `.conf` 與 OpenVPN `.ovpn` |
@@ -119,6 +120,19 @@
 <tr>
 <td align="center"><img src="docs/screenshots/luci/client-settings.png" width="420"><br>設定</td>
 <td></td>
+</tr>
+</table>
+
+### OpenWrt 主題 vhOS
+
+<table>
+<tr>
+<td align="center"><img src="docs/screenshots/luci/vhos-login.png" width="420"><br>登入（開場光束）</td>
+<td align="center"><img src="docs/screenshots/luci/vhos-overview.png" width="420"><br>狀態總覽</td>
+</tr>
+<tr>
+<td align="center"><img src="docs/screenshots/luci/vhos-interface.png" width="420"><br>淺色模式：編輯網絡介面</td>
+<td align="center"><img src="docs/screenshots/luci/vhos-phone.png" width="200"> <img src="docs/screenshots/luci/vhos-phone-menu.png" width="200"><br>手機</td>
 </tr>
 </table>
 
@@ -258,12 +272,13 @@ CI 產出的 `VPN-HUB-ios-unsigned.ipa` 也可用 Sideloadly 等工具配合你�
 sh -c "$(wget -qO- https://raw.githubusercontent.com/icebays/vpn-hub/main/clients/openwrt/install.sh)" -- 'vpnhub://import?...'
 ```
 
-或從 Releases 下載套件：`sing-box-vpnhub_<CPU>`、`vpnhub-client`、`luci-app-vpnhub-client`（`.ipk` 給 OpenWrt 24.10 或更舊，`.apk` 給 25.12 或更新）。
+或從 Releases 下載套件：`sing-box-vpnhub_<CPU>`、`vpnhub-client`、`luci-app-vpnhub-client`、`luci-theme-vhos`（`.ipk` 給 OpenWrt 24.10 或更舊，`.apk` 給 25.12 或更新）。
 
 安裝 sing-box（TUN + auto_redirect），每 30 分鐘更新訂閱、每 3 分鐘測試所有節點：按成功率、延遲和穩定度智能選擇線路，
 連續失敗的端口 / 協議自動回報伺服器換新。
 
 - **LuCI**：「服務 → VPN-HUB 客戶端」查看線路和最近動態、切換節點、匯入訂閱；「設定」頁可改選擇方式、偏好（平衡 / 速度 / 穩定）、國內直連、自動回報。
+- **vhOS 主題**：安裝時一併裝上並設為 LuCI 主題（需要 OpenWrt 23.05 或更新）；不想用可加 `--no-theme`，或在「系統 → 系統 → 語言與樣式」換回 Bootstrap。
 - **App 配對**：LuCI 按「顯示配對二維碼」，用手機 App 掃描；或在 App 輸入路由器管理密碼。只需配對一次。
 - **逐部裝置設定**：在 App 的路由器頁面點選區域網絡內任何一部裝置，揀「全局」（全部經 VPN）、「分流」（跟路由器規則，例如國內直連）或「直連」（不用 VPN，走普通網絡）。按 MAC 地址識別，裝置換 IP 都有效。
 - **網域規則**：自訂哪些網域（或 IP / IP 段）一定經 VPN、哪些一定不經 VPN，包括所有子網域；對所有分流和全局裝置生效。
@@ -321,7 +336,7 @@ flutter build apk --split-per-abi --target-platform android-arm64,android-x64
 |---|---|
 | 伺服器控制面、端口輪換、防火牆（nft / iptables） | 單元測試 + 端到端測試：6 個協議在輪換前後皆可連通、寬限期舊端口可用、回報觸發換端口、內部端口隱藏、官方 OpenVPN 客戶端可連 |
 | 管理面板 | 瀏覽器自動化測試（登入、新增用戶、QR 碼、修改設定、手動輪換）；經反向代理 / 子路徑登入；從假 GitHub 發佈一鍵更新（同一 PID 重新執行） |
-| OpenWrt 套件與 LuCI | `.ipk` 在 OpenWrt 24.10、`.apk` 在 OpenWrt 25.12 容器實際安裝、初始化、連接、移除；LuCI 兩個 App 以瀏覽器測試；路由器偵測到被封端口並回報，伺服器即時換端口 |
+| OpenWrt 套件與 LuCI | `.ipk` 在 OpenWrt 24.10、`.apk` 在 OpenWrt 25.12 容器實際安裝、初始化、連接、移除；LuCI 兩個 App 及 vhOS 主題（深色 / 淺色、電腦 / 手機）以瀏覽器測試；路由器偵測到被封端口並回報，伺服器即時換端口 |
 | App ↔ 路由器 | 整合測試：密碼配對、一次性二維碼配對、讀取狀態、修改設定、自動暫停、取消配對 |
 | 逐部裝置規則 | OpenWrt 容器 + 區域網絡內另一部裝置實測：封鎖直連路徑後，全局 / 分流經 VPN 成功、直連和「一定不經 VPN」規則走普通網絡 |
 | Docker 映像 | 實際建置並啟動，自動初始化、規則生效、面板可訪問 |
@@ -342,7 +357,7 @@ server/
 clients/
   flutter/             跨平台 App（Android / iOS / macOS / Windows / Linux）
   mobile-core/         iOS 用的 sing-box gomobile 封裝
-  openwrt/             OpenWrt 路由器客戶端、App 用的區域網絡 API、LuCI App（luci-app-vpnhub-client）
+  openwrt/             OpenWrt 路由器客戶端、App 用的區域網絡 API、LuCI App（luci-app-vpnhub-client）、LuCI 主題（luci-theme-vhos）
 packaging/openwrt/     .ipk / .apk 套件建置
 docs/                  反向代理設定、截圖
 ```

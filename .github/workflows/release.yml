@@ -349,7 +349,7 @@ jobs:
         run: VERSION="${RELEASE_TAG}" APK=/tmp/apk-tools/sbin/apk.static packaging/openwrt/build-packages.sh dist out
       - name: Script bundles
         run: |
-          tar -C clients/openwrt -czf out/vpnhub-openwrt-client.tar.gz install.sh vpnhub-client vpnhub-router-api files luci-app-vpnhub-client
+          tar -C clients/openwrt -czf out/vpnhub-openwrt-client.tar.gz install.sh vpnhub-client vpnhub-router-api files luci-app-vpnhub-client luci-theme-vhos
           tar -C server/openwrt -czf out/vpnhub-openwrt-server.tar.gz install.sh files luci-app-vpnhub
       - uses: actions/upload-artifact@v4
         with:
