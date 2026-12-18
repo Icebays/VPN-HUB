@@ -1,3 +1,13 @@
+## v2.0.0 重點
+
+- App、管理面板、App 圖示全新海軍藍介面，跟隨系統深色 / 淺色；連接時波波撞冧磚牆的動畫，iPhone / Android 有震動回饋
+- 管理面板顯示每個用戶的在線狀態、協議、用量和現時速度
+- App 可逐部路由器下的裝置揀全局 / 分流 / 直連，並自訂網域規則
+- OpenWrt 新主題 vhOS（`luci-theme-vhos`），狀態總覽有雷達式區域網絡裝置掃描
+- OpenWrt 套件大幅縮細：sing-box 約 10 MB（原本約 90 MB）、vpnhub 約 2.5 MB（原本約 9 MB）
+
+詳細說明和各平台截圖見 README。
+
 ## 下載哪個檔案？
 
 | 裝置 | 檔案 |
@@ -23,18 +33,18 @@
 
 OpenWrt 24.10 或更舊用 `.ipk`（opkg），OpenWrt 25.12 或更新用 `.apk`（apk）。
 
-**全屋翻牆（客戶端）**：`sing-box-vpnhub_<CPU>`、`vpnhub-client`、`luci-app-vpnhub-client`
+**全屋翻牆（客戶端）**：`sing-box-vpnhub_<CPU>`、`vpnhub-client`、`luci-app-vpnhub-client`，以及主題 `luci-theme-vhos`（可選）
 
 ```sh
-opkg update && opkg install ./sing-box-vpnhub_*.ipk ./vpnhub-client_*.ipk ./luci-app-vpnhub-client_*.ipk
-# OpenWrt 25.12+：apk update && apk add --allow-untrusted ./sing-box-vpnhub-*.apk ./vpnhub-client-*.apk ./luci-app-vpnhub-client-*.apk
+opkg update && opkg install ./sing-box-vpnhub_*.ipk ./vpnhub-client_*.ipk ./luci-app-vpnhub-client_*.ipk ./luci-theme-vhos_*.ipk
+# OpenWrt 25.12+：apk update && apk add --allow-untrusted ./sing-box-vpnhub-*.apk ./vpnhub-client-*.apk ./luci-app-vpnhub-client-*.apk ./luci-theme-vhos-*.apk
 ```
 
 然後在 LuCI「服務 → VPN-HUB 客戶端」貼上管理員給你的 `vpnhub://` 鏈接。
 
 **路由器當伺服器**：`sing-box-vpnhub_<CPU>`、`vpnhub_<CPU>`、`luci-app-vpnhub`，安裝後執行 `vpnhub-setup --host <公網 IP 或 DDNS>`。
 
-其他 CPU 請用一鍵安裝腳本（見 README）。
+`sing-box-slim-<版本>-linux-<CPU>.tar.gz` 是同一個精簡版 sing-box 的壓縮包，一鍵安裝腳本會自動下載。其他 CPU 請用一鍵安裝腳本（見 README）。
 
 ### 伺服器
 
