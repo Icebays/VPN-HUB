@@ -40,6 +40,10 @@
 | 訂閱 | 同一鏈接按 User-Agent 自動輸出 sing-box JSON / Clash (mihomo) YAML / V2Ray base64；另有 WireGuard `.conf` 與 OpenVPN `.ovpn` |
 | 分流 | 客戶端可選「國內網站直連」（geosite-cn / geoip-cn） |
 
+## v2.0.1 更新
+
+- **Docker 版可在面板直接更新**，不用重新拉映像，詳見下方「Docker」一節。由 v2.0.0 Docker 版升級需要最後一次 `docker compose pull && docker compose up -d`。
+
 ## v2.0.0 更新
 
 - **全新介面**：App、管理面板和 App 圖示改用海軍藍配色，跟隨系統深色 / 淺色模式；確認提示框不再用瀏覽器內置的對話框。
