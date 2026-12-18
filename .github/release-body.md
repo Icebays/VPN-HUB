@@ -47,7 +47,7 @@ sh VPN-HUB-Client-OpenWrt-arm64/install.sh 'vpnhub://import?...'
 
 </details>
 
-## v3.0.2 有甚麼新東西
+## @TAG@ 有甚麼新東西
 
 **修正：連線一段時間後自動斷線**
 
