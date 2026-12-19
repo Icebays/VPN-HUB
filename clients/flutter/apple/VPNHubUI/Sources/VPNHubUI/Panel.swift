@@ -516,7 +516,7 @@ struct HostPicker: View {
             .navigationTitle("選擇主機")
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("完成") { dismiss() }
+                    BarButton("完成", symbol: "checkmark") { dismiss() }
                 }
             }
         }
@@ -559,7 +559,7 @@ struct LinePicker: View {
             .navigationTitle("選擇線路")
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("完成") { dismiss() }
+                    BarButton("完成", symbol: "checkmark") { dismiss() }
                 }
             }
         }

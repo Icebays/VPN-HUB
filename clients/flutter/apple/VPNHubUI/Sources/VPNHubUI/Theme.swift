@@ -116,3 +116,43 @@ func tapFeedback() {
     UISelectionFeedbackGenerator().selectionChanged()
     #endif
 }
+
+/// A toolbar button with both a title and a symbol, as Apple asks for
+/// iPhone Duo: its vertical bar shows the symbol, the overflow menu the
+/// title. [busy] disables it (the button stays put; the page shows the
+/// progress), so it does not jump between the side and a top bar.
+struct BarButton: View {
+    let title: LocalizedStringKey
+    let symbol: String
+    var busy = false
+    let action: () -> Void
+
+    init(_ title: LocalizedStringKey, symbol: String, busy: Bool = false, action: @escaping () -> Void) {
+        self.title = title
+        self.symbol = symbol
+        self.busy = busy
+        self.action = action
+    }
+
+    var body: some View {
+        #if os(iOS)
+        Button(title, systemImage: symbol, action: action).disabled(busy)
+        #else
+        Button(title, action: action).disabled(busy)
+        #endif
+    }
+}
+
+extension View {
+    /// A spinner over the page while it waits for the server.
+    func busyOverlay(_ busy: Bool) -> some View {
+        overlay {
+            if busy {
+                ProgressView()
+                    .controlSize(.large)
+                    .padding(22)
+                    .glassBackground(RoundedRectangle(cornerRadius: 22, style: .continuous))
+            }
+        }
+    }
+}

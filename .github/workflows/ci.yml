@@ -112,7 +112,7 @@ jobs:
 
   apple:
     name: iPhone / Mac SwiftUI (build + screenshots)
-    runs-on: macos-26
+    runs-on: xcode-27  # iOS 27.1+ SDK and the iPhone Duo simulator
     timeout-minutes: 45
     steps:
       # This repository uses SHA-256 object IDs, which actions/checkout

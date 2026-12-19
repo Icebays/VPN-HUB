@@ -174,7 +174,7 @@ jobs:
 
   ios:
     name: iOS IPA (unsigned)
-    runs-on: macos-26  # Xcode 26 SDK: Liquid Glass tab bar and window chrome
+    runs-on: xcode-27  # iOS 27.1+ SDK: iPhone Duo full screen and side bars; Liquid Glass
     defaults:
       run:
         working-directory: clients/flutter
@@ -249,7 +249,7 @@ jobs:
 
   macos:
     name: macOS app
-    runs-on: macos-26  # Xcode 26 SDK: Liquid Glass tab bar and window chrome
+    runs-on: xcode-27  # iOS 27.1+ SDK: iPhone Duo full screen and side bars; Liquid Glass
     defaults:
       run:
         working-directory: clients/flutter

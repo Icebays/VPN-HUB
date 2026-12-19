@@ -460,21 +460,18 @@ struct SignInView: View {
                 }
             }
             .formStyle(.grouped)
+            .busyOverlay(busy)
             .navigationTitle(server == nil ? "新增伺服器" : "重新登入")
             #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
             #endif
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("取消") { dismiss() }
+                    BarButton("取消", symbol: "xmark") { dismiss() }
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    if busy {
-                        ProgressView()
-                    } else {
-                        Button("登入") { Task { await submit() } }
-                            .disabled(url.trimmingCharacters(in: .whitespaces).isEmpty || username.isEmpty || password.isEmpty)
-                    }
+                    BarButton("登入", symbol: "arrow.right", busy: busy) { Task { await submit() } }
+                        .disabled(url.trimmingCharacters(in: .whitespaces).isEmpty || username.isEmpty || password.isEmpty)
                 }
             }
             .alert("信任這部伺服器的憑證？", isPresented: Binding(get: { fingerprint != nil }, set: { if !$0 { fingerprint = nil } })) {
@@ -1061,21 +1058,18 @@ struct AddUserView: View {
                 }
             }
             .formStyle(.grouped)
+            .busyOverlay(busy)
             .navigationTitle("新增用戶")
             #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
             #endif
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("取消") { dismiss() }
+                    BarButton("取消", symbol: "xmark") { dismiss() }
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    if busy {
-                        ProgressView()
-                    } else {
-                        Button("新增") { Task { await add() } }
-                            .disabled(name.trimmingCharacters(in: .whitespaces).isEmpty)
-                    }
+                    BarButton("新增", symbol: "plus", busy: busy) { Task { await add() } }
+                        .disabled(name.trimmingCharacters(in: .whitespaces).isEmpty)
                 }
             }
         }

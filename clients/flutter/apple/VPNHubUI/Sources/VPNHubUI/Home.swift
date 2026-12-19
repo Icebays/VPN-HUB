@@ -255,7 +255,7 @@ struct PhoneHome: View {
                         NetworkChip { withAnimation(.spring(response: 0.4, dampingFraction: 0.86)) { detent = .large } }
                     }
                     .padding(.horizontal, 16)
-                    .padding(.top, 6)
+                    .padding(.top, geo.clear(of: CGRect(x: 0, y: 0, width: geo.size.width, height: 56), below: 6))
                     Spacer()
                 }
 
@@ -359,6 +359,73 @@ struct PhoneHome: View {
     }
 }
 
+/// iPhone Duo's reserved regions, which Apple asks custom layouts to keep
+/// controls out of.
+enum Reserved {
+    /// The fold, while the device is partly open (none when flat or shut).
+    case fold
+    /// A camera covering the screen (the outer one always; the inner one
+    /// while it is in use).
+    case camera
+}
+
+extension GeometryProxy {
+    /// The [kind] regions over this view, in its coordinates. They exist
+    /// from the iOS 27.1 SDK on; elsewhere there are none.
+    func reserved(_ kind: Reserved) -> [CGRect] {
+        #if compiler(>=6.4)
+        if #available(iOS 27.1, *) {
+            return reservedRegions(kind: kind == .fold ? .division : .occlusion).map(\.frame)
+        }
+        #endif
+        return []
+    }
+
+    /// How far down to put something meant for [row] (at least [min]), so
+    /// that it sits under any camera over that row, like Apple's example.
+    func clear(of row: CGRect, below min: CGFloat) -> CGFloat {
+        let camera = reserved(.camera).filter { $0.intersects(row) }.map(\.maxY).max() ?? 0
+        return Swift.max(min, camera + 4)
+    }
+}
+
+/// Where SideHome puts the panel, the map and the chips. Flat (iPad,
+/// iPhone Duo fully open): the panel on the leading side. iPhone Duo
+/// folded like a book (the fold down the middle): the panel shrinks to
+/// the leading half and the map and chips take the other. Folded like a
+/// laptop (the fold across): the panel moves under the fold, within
+/// reach, and the map shows above it. Small moves, as Apple asks.
+struct SideLayout {
+    var width: CGFloat
+    var panelTop: CGFloat
+    var chipsLeading: CGFloat
+    var chipsTop: CGFloat
+    var map: EdgeInsets
+
+    init(_ geo: GeometryProxy, gap: CGFloat) {
+        let size = geo.size, safe = geo.safeAreaInsets
+        let fold = geo.reserved(.fold).first
+        let across = fold.map { $0.width >= $0.height } ?? false
+        if let f = fold, !across {
+            width = min(400, max(240, f.minX - gap * 2))
+            chipsLeading = f.maxX + gap
+        } else {
+            width = min(400, max(320, size.width * 0.4))
+            chipsLeading = across ? 16 : width + gap * 2
+        }
+        let top = (across ? fold?.maxY ?? 0 : 0) + gap
+        panelTop = geo.clear(of: CGRect(x: gap, y: top, width: width, height: 48), below: top)
+        chipsTop = geo.clear(of: CGRect(x: chipsLeading, y: 0, width: max(size.width - chipsLeading, 0), height: gap + 52), below: gap)
+        let underFold = across ? size.height - (fold?.minY ?? size.height) : 0
+        map = EdgeInsets(
+            top: safe.top + chipsTop + 44,
+            leading: safe.leading + (across ? 0 : chipsLeading),
+            bottom: safe.bottom + gap + underFold,
+            trailing: safe.trailing
+        )
+    }
+}
+
 /// Regular width (iPhone Duo open, iPad) and landscape: the map fills the
 /// screen and the VPN box is a full-height glass panel on the leading side,
 /// inside the safe area (which on iPhone Duo differs side to side).
@@ -371,14 +438,10 @@ struct SideHome: View {
 
     var body: some View {
         GeometryReader { geo in
-            let safe = geo.safeAreaInsets
-            let width = min(400, max(320, geo.size.width * 0.4))
+            let side = SideLayout(geo, gap: gap)
             ZStack(alignment: .topLeading) {
-                MapLayer(
-                    insets: EdgeInsets(top: safe.top + 56, leading: safe.leading + width + gap * 2, bottom: safe.bottom + gap, trailing: safe.trailing),
-                    sheet: $sheet
-                )
-                .ignoresSafeArea()
+                MapLayer(insets: side.map, sheet: $sheet)
+                    .ignoresSafeArea()
 
                 VStack(spacing: 0) {
                     ScrollView {
@@ -393,22 +456,25 @@ struct SideHome: View {
                         .padding(.horizontal, 20)
                         .padding(.vertical, 16)
                 }
-                .frame(width: width)
+                .frame(width: side.width)
                 .frame(maxHeight: .infinity)
                 .clipShape(RoundedRectangle(cornerRadius: 30, style: .continuous))
                 .glassBackground(RoundedRectangle(cornerRadius: 30, style: .continuous))
                 .shadow(color: .black.opacity(0.12), radius: 18, y: 4)
                 .padding(.leading, gap)
-                .padding(.vertical, gap)
+                .padding(.top, side.panelTop)
+                .padding(.bottom, gap)
+                .animation(.spring(response: 0.4, dampingFraction: 0.86), value: side.width)
+                .animation(.spring(response: 0.4, dampingFraction: 0.86), value: side.panelTop)
 
                 HStack(alignment: .top) {
                     PlaceChip()
                     Spacer()
                     NetworkChip {}
                 }
-                .padding(.leading, width + gap * 2)
+                .padding(.leading, side.chipsLeading)
                 .padding(.trailing, 16)
-                .padding(.top, gap)
+                .padding(.top, side.chipsTop)
             }
         }
         .onChange(of: model.state.phase) { p in

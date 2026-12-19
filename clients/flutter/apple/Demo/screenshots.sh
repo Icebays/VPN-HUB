@@ -41,9 +41,36 @@ shoot server-light light stopped manage medium -server s1
 # The location arrives after the map is up: the map must move to it.
 shoot late-location light stopped home medium -lateMe YES
 
-# Regular width: iPhone Duo open (if this Xcode has it) and iPad, where the
-# VPN box is a side panel and the tabs can become a sidebar.
-for kind in "iPhone Duo" "iPad Pro 13-inch" "iPad Air 13-inch" "iPad"; do
+# iPhone Duo (Xcode 27.1 or later): closed, the outer display (compact
+# width, bars on the side); open, the inner display (regular width).
+duo=$(xcrun simctl list devices available | grep -F "    iPhone Duo (" | tail -1 | sed -E 's/.*\(([0-9A-F-]{36})\).*/\1/' || true)
+if [ -n "$duo" ]; then
+  echo "iPhone Duo simulator $duo"
+  xcrun simctl boot "$duo" 2>/dev/null || true
+  xcrun simctl bootstatus "$duo" -b
+  xcrun simctl status_bar "$duo" override --time 9:41 --batteryState charged --batteryLevel 100 --cellularBars 4 --wifiBars 3 || true
+  xcrun simctl install "$duo" "$app"
+  # What this simctl offers for the displays and the hinge.
+  xcrun simctl io "$duo" enumerate 2>&1 | head -60 || true
+  xcrun simctl help 2>&1 | grep -iE 'fold|hinge|posture|display|open|close' || true
+  xcrun simctl help io 2>&1 | grep -iE 'fold|hinge|posture|display' || true
+  udid=$duo
+  shoot duo-home-light light stopped home medium
+  shoot duo-connected-dark dark connected home small
+  shoot duo-manage-light light stopped manage medium
+  shoot duo-server-light light stopped manage medium -server s1
+  # Each display the simulator reports, if it can capture them apart.
+  for d in internal external outer inner; do
+    if xcrun simctl io "$duo" screenshot --type=png --display="$d" "$out/ios-duo-display-$d.png" >/dev/null 2>&1; then
+      echo "ios-duo-display-$d.png"
+    fi
+  done
+  xcrun simctl shutdown "$duo" || true
+fi
+
+# Regular width: iPad, where the VPN box is a side panel and the tabs can
+# become a sidebar.
+for kind in "iPad Pro 13-inch" "iPad Air 13-inch" "iPad"; do
   wide=$(xcrun simctl list devices available | grep -F "    $kind" | head -1 | sed -E 's/.*\(([0-9A-F-]{36})\).*/\1/' || true)
   [ -n "$wide" ] && break
 done

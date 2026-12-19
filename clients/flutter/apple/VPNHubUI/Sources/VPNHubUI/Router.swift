@@ -133,20 +133,17 @@ struct PairRouterView: View {
                 }
             }
             .formStyle(.grouped)
+            .busyOverlay(busy)
             .navigationTitle("配對「\(name)」")
             #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
             #endif
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("取消") { dismiss() }.disabled(busy)
+                    BarButton("取消", symbol: "xmark", busy: busy) { dismiss() }
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    if busy {
-                        ProgressView()
-                    } else {
-                        Button("配對", action: pair).disabled(password.isEmpty)
-                    }
+                    BarButton("配對", symbol: "link", busy: busy, action: pair).disabled(password.isEmpty)
                 }
             }
             #if os(iOS)
@@ -240,7 +237,7 @@ struct RouterView: View {
         .toolbar {
             if asSheet {
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("完成") { dismiss() }
+                    BarButton("完成", symbol: "checkmark") { dismiss() }
                 }
             }
         }
@@ -597,9 +594,9 @@ struct DeviceSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             #endif
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("取消") { dismiss() } }
+                ToolbarItem(placement: .cancellationAction) { BarButton("取消", symbol: "xmark") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("儲存") { onSave(mode, name.trimmingCharacters(in: .whitespaces)) }
+                    BarButton("儲存", symbol: "checkmark") { onSave(mode, name.trimmingCharacters(in: .whitespaces)) }
                 }
             }
         }
@@ -648,8 +645,8 @@ struct AddDomainSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             #endif
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("取消") { dismiss() } }
-                ToolbarItem(placement: .confirmationAction) { Button("新增", action: submit) }
+                ToolbarItem(placement: .cancellationAction) { BarButton("取消", symbol: "xmark") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) { BarButton("新增", symbol: "plus", action: submit) }
             }
         }
         .presentationDetents([.medium])
