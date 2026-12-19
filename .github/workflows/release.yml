@@ -174,7 +174,7 @@ jobs:
 
   ios:
     name: iOS IPA (unsigned)
-    runs-on: macos-26  # Xcode 26 SDK: Liquid Glass tab bar and window chrome
+    runs-on: xcode-27  # iOS 27.1+ SDK: iPhone Duo full screen and side bars; Liquid Glass
     defaults:
       run:
         working-directory: clients/flutter
@@ -210,7 +210,7 @@ jobs:
             sed -i.bak "s/^version: .*/version: ${RELEASE_TAG#v}+$n/" pubspec.yaml && rm pubspec.yaml.bak
           fi
           grep '^version:' pubspec.yaml
-      - run: xcodebuild -version
+      - run: apple/select-xcode.sh
       - name: Build Vpnhubcore + HevSocks5Tunnel frameworks
         run: ios/scripts/build-frameworks.sh
       - run: flutter build ios --release --no-codesign
@@ -223,6 +223,7 @@ jobs:
       # the real app shows it (simulator, debug build; no VPN there).
       - name: Smoke test in the simulator
         continue-on-error: true
+        timeout-minutes: 25
         run: |
           flutter build ios --simulator --debug
           udid=$(xcrun simctl list devices available | grep -E '^ +iPhone [0-9]+ Pro \(' | head -1 | sed -E 's/.*\(([0-9A-F-]{36})\).*/\1/')
@@ -234,7 +235,10 @@ jobs:
           mkdir -p smoke
           xcrun simctl launch --stdout="$PWD/smoke/ios-out.txt" --stderr="$PWD/smoke/ios-err.txt" "$udid" "$bid"
           sleep 25
-          xcrun simctl io "$udid" screenshot smoke/ios.png
+          # Since Xcode 27 the call can stay running after the file is written.
+          xcrun simctl io "$udid" screenshot smoke/ios.png & pid=$!
+          for _ in $(seq 60); do [ -s smoke/ios.png ] && break; sleep 0.5; done
+          sleep 1; kill -9 "$pid" 2>/dev/null || true
           tail -40 smoke/ios-out.txt smoke/ios-err.txt || true
       - uses: actions/upload-artifact@v4
         continue-on-error: true
@@ -249,7 +253,7 @@ jobs:
 
   macos:
     name: macOS app
-    runs-on: macos-26  # Xcode 26 SDK: Liquid Glass tab bar and window chrome
+    runs-on: xcode-27  # iOS 27.1+ SDK: iPhone Duo full screen and side bars; Liquid Glass
     defaults:
       run:
         working-directory: clients/flutter
@@ -281,6 +285,7 @@ jobs:
             sed -i.bak "s/^version: .*/version: ${RELEASE_TAG#v}+$n/" pubspec.yaml && rm pubspec.yaml.bak
           fi
           grep '^version:' pubspec.yaml
+      - run: apple/select-xcode.sh
       - run: scripts/fetch-cores.sh macos
       - run: flutter build macos --release
       - name: Package DMG
@@ -296,9 +301,12 @@ jobs:
           app=build/macos/Build/Products/Release/VPN-HUB.app
           "$app/Contents/MacOS/VPN-HUB" > smoke/macos-out.txt 2>&1 &
           sleep 20
-          osascript -e 'tell application "VPN-HUB" to activate' || true
-          sleep 3
+          # It lives in the menu bar: open its window by clicking the icon.
+          osascript -e 'tell application "System Events" to tell process "VPN-HUB" to click menu bar item 1 of menu bar 2' || echo "could not click the menu bar icon"
+          sleep 4
           screencapture -x smoke/macos.png
+          sleep 8
+          screencapture -x smoke/macos-later.png
           kill %1 || true
           tail -40 smoke/macos-out.txt || true
       - uses: actions/upload-artifact@v4

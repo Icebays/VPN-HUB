@@ -233,12 +233,15 @@ struct FlatMapView: View {
         }
     }
 
-    /// Keeps the view between the top and bottom of the map; east and west
-    /// it repeats.
+    /// Keeps the uncovered part of the view between the top and bottom of
+    /// the map (east and west it repeats). Only that part: under the card
+    /// the map may end, so places in the far south or north can still sit
+    /// above it.
     private func keepInside(_ c: MapCamera, _ size: CGSize) -> MapCamera {
-        let half = size.height / 2 / c.s
-        let lo = half, hi = Mercator.aspect - half
-        return MapCamera(c: CGPoint(x: c.c.x, y: lo > hi ? Mercator.aspect / 2 : min(max(c.c.y, lo), hi)), s: c.s)
+        let v = visible(size)
+        let lo = (size.height / 2 - v.minY) / c.s, hi = Mercator.aspect - (v.maxY - size.height / 2) / c.s
+        let y = lo > hi ? Mercator.aspect / 2 - (v.midY - size.height / 2) / c.s : min(max(c.c.y, lo), hi)
+        return MapCamera(c: CGPoint(x: c.c.x, y: y), s: c.s)
     }
 
     private func aim(now: Bool = false) {
@@ -347,7 +350,10 @@ struct FlatMapView: View {
     private func draw(_ ctx: GraphicsContext, _ size: CGSize, at date: Date) {
         let col = palette
         ctx.fill(Path(CGRect(origin: .zero, size: size)), with: .color(col.water))
-        guard let world, let cam = camera(at: date) else { return }
+        guard let world else { return }
+        // No camera yet (e.g. the size was unknown when the view appeared,
+        // as in a menu bar window built before it opens): aim from here.
+        let cam = camera(at: date) ?? keepInside(goal(size), size)
         let on = phase == .on
         // Tint the server's country, unless it is also yours (or the map
         // has it inside a bigger one, e.g. Hong Kong in China).

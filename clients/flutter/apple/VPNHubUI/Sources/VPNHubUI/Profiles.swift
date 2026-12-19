@@ -38,20 +38,31 @@ struct ProfilesView: View {
         .listStyle(.inset)
         #endif
         .navigationTitle("訂閱")
+        #if os(iOS)
         .toolbar {
-            #if os(iOS)
             ToolbarItem(placement: .primaryAction) {
                 Button { scanning = true } label: {
                     Label("掃描二維碼", systemImage: "qrcode.viewfinder")
                 }
             }
-            #endif
             ToolbarItem(placement: .primaryAction) {
                 Button(action: paste) {
                     Label("貼上鏈接", systemImage: "doc.on.clipboard")
                 }
             }
         }
+        #else
+        .safeAreaInset(edge: .bottom) {
+            // The menu bar window has no toolbar.
+            Button(action: paste) {
+                Label("貼上 vpnhub:// 鏈接", systemImage: "doc.on.clipboard").frame(maxWidth: .infinity)
+            }
+            .glassButton(prominent: true)
+            .controlSize(.large)
+            .capsuleButtons()
+            .padding(14)
+        }
+        #endif
         .alert("導入訂閱", isPresented: $pasting) {
             TextField("vpnhub://import?… 或 https://…/s/…", text: $link)
                 .autocorrectionDisabled()

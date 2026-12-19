@@ -5,10 +5,11 @@ import AppKit
 #endif
 
 /// The SwiftUI app over sample data, for screenshots in CI:
-///   -status stopped|connecting|connected  -tab home|profiles|settings
+///   -status stopped|connecting|connected  -tab home|profiles|manage|settings
 ///   -VPNHubDetent small|medium|large  (iPhone sheet)
 ///   -windowFile /path  (macOS: writes the window number, for screencapture)
 ///   -dark YES  (macOS: dark appearance)
+///   -server s1  (opens that server's page in 管理)
 ///   -lateMe YES  (the device's location arrives after 4 s, far away)
 @main
 struct DemoApp: App {
@@ -20,18 +21,24 @@ struct DemoApp: App {
         let backend = DemoBackend(status: d.string(forKey: "status") ?? "stopped", map: map, lateMe: d.bool(forKey: "lateMe"))
         let model = AppModel(backend: backend, demo: true)
         model.show(tab: d.string(forKey: "tab") ?? "home")
+        if let server = d.string(forKey: "server") { model.show(server: server) }
         _model = StateObject(wrappedValue: model)
     }
 
     var body: some Scene {
+        #if os(iOS)
         WindowGroup {
             VPNHubRoot(model: model)
-                #if os(macOS)
-                .background(WindowNumber())
-                #endif
         }
-        #if os(macOS)
-        .defaultSize(width: 1240, height: 820)
+        #else
+        // The real app shows this in a menu bar window; a plain window
+        // of the same size is easier to capture.
+        WindowGroup {
+            VPNHubRoot(model: model)
+                .background(WindowNumber())
+        }
+        .windowStyle(.hiddenTitleBar)
+        .windowResizability(.contentSize)
         #endif
     }
 }
@@ -43,9 +50,12 @@ private struct WindowNumber: NSViewRepresentable {
         DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
             guard let w = v.window, let path = UserDefaults.standard.string(forKey: "windowFile") else { return }
             if UserDefaults.standard.bool(forKey: "dark") { NSApp.appearance = NSAppearance(named: .darkAqua) }
+            // Like the menu bar window: no close, minimise or zoom buttons.
+            for kind in [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton] {
+                w.standardWindowButton(kind)?.isHidden = true
+            }
             NSApp.activate(ignoringOtherApps: true)
             w.makeKeyAndOrderFront(nil)
-            w.setContentSize(NSSize(width: 1240, height: 820))
             w.center()
             try? "\(w.windowNumber)".write(toFile: path, atomically: true, encoding: .utf8)
         }

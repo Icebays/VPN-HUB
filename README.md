@@ -62,7 +62,11 @@
 
 ## v3.2.0 更新
 
-- **iPhone 和 Mac 改為原生 App**：所有畫面改用 Apple 的 SwiftUI 重寫，用系統本身的分頁列、導航列、按鈕、清單、表單、開關和彈出視窗；iOS 26 / macOS 26 起自動變成 Liquid Glass。連接框是可以往上拉的玻璃面板（小：狀態和按鈕；中：主機和線路；大：網絡狀況、所有線路、最近動態），Mac 是左邊側欄加地圖。連接、防封、智能選擇等邏輯跟 Android 版共用同一套程式。需要 iOS 16 / macOS 13 或以上。
+- **iPhone 和 Mac 改為原生 App**：所有畫面改用 Apple 的 SwiftUI 重寫，用系統本身的分頁列、導航列、按鈕、清單、表單、開關和彈出視窗；iOS 26 / macOS 26 起自動變成 Liquid Glass。連接框是可以往上拉的玻璃面板，好像「尋找」App 一樣一直伸到畫面底，分頁列浮在面板上（小：狀態和按鈕；中：主機和線路；大：網絡狀況、所有線路、最近動態）；主機和線路在上，連接、暫停、斷開按鈕固定在最底。連接按鈕是有顏色的 Liquid Glass，顏色跟隨狀態：未連接深藍、已受保護綠色、暫停中橙色。連接、防封、智能選擇等邏輯跟 Android 版共用同一套程式。需要 iOS 16 / macOS 13 或以上。
+- **Mac 改為選單列 App**：用 AppKit 寫，好像 Surfshark 一樣住在畫面頂的選單列（盾牌圖示跟隨連線狀態），按一下彈出細小視窗：上面是小地圖，中間是狀態、主機和線路，最底是連接按鈕和浮動的 Liquid Glass 分頁列；按鈕、開關和分段選擇在 macOS 26 都是 Liquid Glass。不佔 Dock，要結束就按右下角「⋯」或右鍵按選單列圖示。
+- **新增「管理」分頁（所有 App）**：用管理面板的用戶名和密碼登入任何 VPN-HUB 伺服器（Linux、Docker、OpenWrt），在 App 內查看伺服器狀態和警告、管理用戶（二維碼、分享鏈接、啟用、有效期、重設、刪除、新增）、開關協議、立即換端口、設定自動換端口、查看封鎖回報、更新伺服器和更改管理員密碼。App 不保存密碼，只保存 90 日有效的登入憑證（需要新版伺服器；舊版為 12 小時）；自簽憑證會先顯示指紋讓你確認。已配對的 VPN-HUB 路由器也在這裏；未配對時顯示「未有配對路由器」並提醒先配對，首頁「找到路由器 → 配對」的提示照舊保留。
+- **iPhone Duo、iPad 和橫向**：完全按 Apple 的 iPhone Duo 指引排版，用 size class，不按機型。iPhone Duo 合上（外屏）時，狀態列和分頁由系統移到右邊直向側欄，連接框在底部。打開（內屏）、iPad 和橫向時，改為左邊玻璃面板、右邊地圖；內屏橫放時，分頁同樣變成側欄。半開時用 `reservedRegions` 避開摺痕：摺痕橫過畫面時面板移到摺痕下面，直落時地圖和狀態膠囊移到摺痕另一邊；鏡頭位置也會避開。工具列按鈕都有文字和圖示，所以可以直放；忙碌時按鈕只會變灰，不會換成別的控件。正式版用 Xcode 27（iOS 27.1 SDK 或以上）編譯，iPhone Duo 內屏可以原生全螢幕顯示。
+- **Android 摺疊手機**：打開後用寬版排版，側欄避開狀態列；半開而摺痕直落時，側欄放在摺痕左邊，內容放在右邊。
 - **地圖佔滿整個畫面**：地圖不再放在方框裏，而是鋪滿整個首頁，連接框浮在底部（Android / Windows / Linux 同樣）；iPhone 和 Mac 用離線的 Apple 風格平面地圖，跟隨深淺色，縮放有上限，不會放大到街道。大屏手機、摺疊手機打開後和平板會保持連接框大小，地圖顯示更多範圍。
 - **App 首頁世界地圖**：中間的花紋換成一張平面世界地圖（純色陸地、細線國界，跟隨深淺色）。未連接時地圖顯示所有主機和你目前的大約位置（按 IP 判斷，只到國家或城市），可以直接按地圖上的主機選擇，按正在用的主機就開啟線路選擇；原有的「主機」按鈕照用。按連接後，一條弧線從你的位置飛到主機，地圖自動放大到主機所在地區，連接成功後主機和所在國家變成綠色。可以用兩隻手指縮放、拖動地圖，雙擊回到自動視角。
 - **伺服器位置**：伺服器自動偵測自己所在的國家和城市，經訂閱告訴 App；如偵測不準（例如經 CDN），可在面板「設定 → 伺服器 → 伺服器位置」填國家代碼（如 `HK`）或機場代碼（如 `HKG`）。舊版伺服器沒有這項資料，App 在第一次連接後會自己記住出口位置。
@@ -115,7 +119,7 @@
 ## 截圖
 
 > 以下截圖全部取自實際運行的程式。伺服器：Linux 一鍵安裝在 Debian 12（systemd）容器實際執行，Docker 為實際啟動的容器，管理面板連著運行中的伺服器；OpenWrt 為 24.10 容器。
-> iPhone 和 Mac：原生 SwiftUI App，截圖由 CI 在 iOS 26 模擬器和 macOS 26 實際執行（示範資料）。Android、Windows、Linux：同一套 Flutter 程式在 Linux 上按各平台的設定渲染，再加上該平台的狀態列或視窗外框。
+> iPhone、iPad 和 Mac：原生 SwiftUI App，截圖由 CI 在 iOS 26 模擬器和 macOS 26 實際執行（示範資料）；iPhone Duo 在 Xcode 27 的 iPhone Duo 模擬器執行，合上、打開和半開都是真的開合模擬器。Android、Windows、Linux：同一套 Flutter 程式在 Linux 上按各平台的設定渲染，再加上該平台的狀態列或視窗外框。
 
 ### iPhone（iOS，原生 SwiftUI）
 
@@ -130,6 +134,40 @@
 <td align="center"><img src="docs/screenshots/app/ios-profiles.png" width="230"><br>訂閱：掃描二維碼或貼上鏈接，左掃更新或刪除</td>
 <td align="center"><img src="docs/screenshots/app/ios-settings.png" width="230"><br>設定</td>
 </tr>
+<tr>
+<td align="center"><img src="docs/screenshots/app/ios-manage.png" width="230"><br>管理：伺服器和路由器</td>
+<td align="center"><img src="docs/screenshots/app/ios-server.png" width="230"><br>伺服器：狀態、用戶、端口和協議、更新</td>
+<td></td>
+</tr>
+</table>
+
+### iPhone Duo（按 Apple 的 iPhone Duo 指引）
+
+<table>
+<tr>
+<td align="center"><img src="docs/screenshots/app/duo-closed-home-light.png" width="200"><br>合上（外屏）：狀態列和分頁在右邊直向側欄</td>
+<td align="center"><img src="docs/screenshots/app/duo-closed-connected-dark.png" width="200"><br>合上，已受保護（深色）</td>
+<td align="center"><img src="docs/screenshots/app/duo-closed-manage-light.png" width="200"><br>合上，管理</td>
+</tr>
+<tr>
+<td align="center"><img src="docs/screenshots/app/duo-open-home-light.png" width="230"><br>打開（內屏）：左邊面板、右邊地圖</td>
+<td align="center"><img src="docs/screenshots/app/duo-open-connected-dark.png" width="230"><br>打開，已受保護（深色）</td>
+<td align="center"><img src="docs/screenshots/app/duo-open-server-light.png" width="230"><br>打開，伺服器管理</td>
+</tr>
+<tr>
+<td align="center"><img src="docs/screenshots/app/duo-open-landscape-light.png" width="300"><br>內屏橫放：分頁變成側欄</td>
+<td align="center"><img src="docs/screenshots/app/duo-half-home-light.png" width="230"><br>半開：面板移到摺痕下面</td>
+<td align="center"><img src="docs/screenshots/app/duo-half-landscape-dark.png" width="300"><br>半開橫放：地圖和狀態膠囊避開摺痕</td>
+</tr>
+</table>
+
+### iPad
+
+<table>
+<tr>
+<td align="center"><img src="docs/screenshots/app/ipad-connected.png" width="360"><br>已受保護</td>
+<td align="center"><img src="docs/screenshots/app/ipad-home-dark.png" width="360"><br>深色模式</td>
+</tr>
 </table>
 
 ### Android
@@ -138,6 +176,21 @@
 <tr>
 <td align="center"><img src="docs/screenshots/app/android-home.png" width="260"><br>已受保護（深色模式）</td>
 <td align="center"><img src="docs/screenshots/app/android-settings.png" width="260"><br>設定</td>
+</tr>
+</table>
+
+### Android 摺疊手機
+
+<table>
+<tr>
+<td align="center"><img src="docs/screenshots/app/fold-outer-home.png" width="180"><br>外屏</td>
+<td align="center"><img src="docs/screenshots/app/fold-inner-home.png" width="300"><br>打開：側欄和地圖</td>
+<td align="center"><img src="docs/screenshots/app/fold-inner-landscape.png" width="300"><br>打開，橫放</td>
+</tr>
+<tr>
+<td align="center"><img src="docs/screenshots/app/fold-half-open.png" width="300"><br>半開：側欄在摺痕左邊，內容在右邊</td>
+<td align="center"><img src="docs/screenshots/app/fold-half-open-manage.png" width="300"><br>半開，管理</td>
+<td></td>
 </tr>
 </table>
 
@@ -166,13 +219,18 @@
 </tr>
 </table>
 
-### Mac（macOS，原生 SwiftUI）
+### Mac（macOS，原生 SwiftUI，選單列）
 
-<img src="docs/screenshots/app/macos-home.png" width="860">
+<table>
+<tr>
+<td align="center"><img src="docs/screenshots/app/macos-home.png" width="200"><br>已受保護</td>
+<td align="center"><img src="docs/screenshots/app/macos-home-dark.png" width="200"><br>深色模式</td>
+<td align="center"><img src="docs/screenshots/app/macos-settings.png" width="200"><br>設定</td>
+<td align="center"><img src="docs/screenshots/app/macos-manage.png" width="200"><br>管理（深色）</td>
+</tr>
+</table>
 
-<img src="docs/screenshots/app/macos-home-dark.png" width="860">
-
-<img src="docs/screenshots/app/macos-settings.png" width="860">
+按選單列的盾牌圖示彈出；不佔 Dock，按右下角「⋯」結束。
 
 ### Windows
 
@@ -500,7 +558,7 @@ cd clients/flutter
 scripts/fetch-cores.sh android    # 需 ANDROID_NDK_HOME；macos / windows / linux 同理
 flutter build apk --split-per-abi --target-platform android-arm64,android-x64
 
-# iPhone / Mac 的 SwiftUI 畫面（需 Xcode 26），用示範資料執行並截圖，不需要 Flutter
+# iPhone / Mac 的 SwiftUI 畫面（需 Xcode 26；ONLY=duo 只影 iPhone Duo，需 Xcode 27.1 和 hinge），用示範資料執行並截圖，不需要 Flutter
 brew install xcodegen
 clients/flutter/apple/Demo/screenshots.sh out
 ```
@@ -527,7 +585,7 @@ clients/flutter/apple/Demo/screenshots.sh out
 | Docker 映像 | 實際建置並啟動，自動初始化、規則生效、面板可訪問；容器內從假 GitHub 發佈一鍵更新（PID 1 原地重新執行），重啟、重建容器後保持新版本，拉取更新映像後改用映像版本 |
 | App 核心邏輯（Linux 桌面版） | 整合測試 `integration_test/connect_test.dart`：匯入 → 連接 → 6 個協議逐一切換並實際傳輸 → 斷開 |
 | Android | 編譯通過（debug / release APK），原生 VPN 部分未在真機測試 |
-| iPhone / Mac 原生畫面 | CI 在 Xcode 26 編譯，示範資料在 iOS 26 模擬器和 macOS 26 執行並截圖；正式 App 在模擬器 / macOS 啟動並截圖（`smoke-ios`、`smoke-macos`）；VPN 部分未在真機測試 |
+| iPhone / Mac 原生畫面 | CI 在 macOS 26 用示範資料在 iPhone、iPad 模擬器和 Mac 執行並截圖。另一個 job 在 Xcode 27.2 的 iPhone Duo 模擬器截圖：合上、打開、橫放和半開，其中開合用 `hinge` 模擬 Device Hub 的鉸鏈角度。正式版的 IPA 和 DMG 用 Xcode 27 編譯；正式 App 在模擬器啟動、在 macOS 從選單列打開並截圖（`smoke-ios`、`smoke-macos`）；iPhone Duo 和 VPN 部分未在真機測試 |
 | Windows | 由 CI 編譯，未在實機測試 |
 
 ## 目錄結構

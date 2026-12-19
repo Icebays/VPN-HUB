@@ -1,52 +1,195 @@
 #!/usr/bin/env bash
 # Builds the SwiftUI demo for the iOS simulator and macOS and takes
 # screenshots of every screen into $1 (default: out). Needs Xcode 26 and
-# xcodegen (brew install xcodegen).
+# xcodegen (brew install xcodegen). ONLY=duo: just the iPhone Duo shots
+# (needs Xcode 27.1 or later, and hinge or duoctl to open it).
 set -euo pipefail
 cd "$(dirname "$0")"
 out=$(mkdir -p "${1:-out}" && cd "${1:-out}" && pwd)
+# Keep a log next to the screenshots: CI uploads it even if the job stops.
+exec > >(tee -a "$out/log.txt") 2>&1
+# Runs a command for at most $1 seconds, so one stuck simulator call does
+# not use up the job.
+w() { local s=$1; shift; perl -e 'alarm shift @ARGV; exec @ARGV or die "exec: $!"' "$s" "$@"; }
+step() { echo "[$(date +%H:%M:%S)] $*"; }
+# Saves a screenshot of simulator $1 to $2 (more args: simctl options).
+# Since Xcode 27 the call can stay running after the file is written, so
+# wait for the file rather than for the call.
+snap() {
+  local u=$1 f=$2
+  shift 2
+  rm -f "$f"
+  xcrun simctl io "$u" screenshot --type=png "$@" "$f" >/dev/null 2>"$f.err" &
+  local pid=$!
+  for _ in $(seq 60); do
+    if ! kill -0 "$pid" 2>/dev/null; then break; fi
+    if [ -s "$f" ]; then sleep 1; break; fi
+    sleep 0.5
+  done
+  # It may ignore a polite stop; never wait for it.
+  kill -9 "$pid" 2>/dev/null || true
+  cat "$f.err" 2>/dev/null || true
+  rm -f "$f.err"
+  [ -s "$f" ]
+}
+# Extra simctl screenshot options for the device in use (a display).
+snap_args=()
+step start
+# Trace every command with the time, to see what is slow on CI.
+PS4='+[$(date +%H:%M:%S)] '
+set -x
+xcrun simctl list runtimes || true
 xcodegen generate --quiet
 
-echo "== iOS"
-xcodebuild -project VPNHubDemo.xcodeproj -scheme DemoiOS -sdk iphonesimulator \
+step "== iOS"
+w 1800 xcodebuild -project VPNHubDemo.xcodeproj -scheme DemoiOS -sdk iphonesimulator \
   -destination 'generic/platform=iOS Simulator' -derivedDataPath build -quiet build
 app=build/Build/Products/Debug-iphonesimulator/DemoiOS.app
 id=com.vpnhub.demo.ios
 
-udid=$(xcrun simctl list devices available | grep -E '^ +iPhone [0-9]+ Pro \(' | head -1 | sed -E 's/.*\(([0-9A-F-]{36})\).*/\1/')
-[ -n "$udid" ] || udid=$(xcrun simctl list devices available | grep -E '^ +iPhone' | head -1 | sed -E 's/.*\(([0-9A-F-]{36})\).*/\1/')
-echo "simulator $udid"
-xcrun simctl boot "$udid" 2>/dev/null || true
-xcrun simctl bootstatus "$udid" -b
-xcrun simctl status_bar "$udid" override --time 9:41 --batteryState charged --batteryLevel 100 --cellularBars 4 --wifiBars 3 || true
-xcrun simctl install "$udid" "$app"
+# One simulator at a time: the CI machine is small, and two booted
+# simulators (or a first boot of a new iOS) can slow it to a crawl.
+w 300 xcrun simctl shutdown all || true
 
-shoot() { # name appearance status tab detent [extra args]
-  xcrun simctl ui "$udid" appearance "$2"
-  xcrun simctl terminate "$udid" "$id" 2>/dev/null || true
-  xcrun simctl launch "$udid" "$id" -status "$3" -tab "$4" -VPNHubDetent "$5" "${@:6}" >/dev/null
-  sleep 7
-  xcrun simctl io "$udid" screenshot --type=png "$out/ios-$1.png" >/dev/null
-  echo "ios-$1.png"
+find_sim() { # name pattern (grep -E), first or last match
+  xcrun simctl list devices available | grep -E "$1" | "$2" -1 | sed -E 's/.*\(([0-9A-F-]{36})\).*/\1/' || true
 }
-shoot home-light light stopped home medium
-shoot home-dark dark stopped home medium
-shoot connected-light light connected home small
-shoot connected-dark dark connected home small
-shoot panel-light light connected home large
-shoot profiles-light light connected profiles medium
-shoot settings-dark dark connected settings medium
-# The location arrives after the map is up: the map must move to it.
-shoot late-location light stopped home medium -lateMe YES
 
-echo "== macOS"
-xcodebuild -project VPNHubDemo.xcodeproj -scheme DemoMac -destination 'platform=macOS' \
+use() { # udid: boot it, set the status bar, install the app
+  udid=$1
+  step "simulator $udid"
+  w 600 xcrun simctl boot "$udid" 2>/dev/null || true
+  w 1200 xcrun simctl bootstatus "$udid" -b || { step "did not finish booting"; return 1; }
+  w 300 xcrun simctl status_bar "$udid" override --time 9:41 --batteryState charged --batteryLevel 100 --cellularBars 4 --wifiBars 3 || true
+  w 600 xcrun simctl install "$udid" "$app" || { step "install failed"; return 1; }
+}
+
+fold() { # posture (open, close or an angle) orientation: fold the iPhone Duo
+  if command -v hinge >/dev/null; then
+    w 180 hinge "$1" || { step "hinge $1 failed"; return 1; }
+    w 120 hinge orient "$2" || step "hinge orient $2 failed"
+    sleep 10
+    w 60 hinge posture || true
+  elif command -v duoctl >/dev/null && [ "$1" != "${1#[oc]}" ]; then
+    w 180 duoctl "$1" || { step "duoctl $1 failed"; return 1; }
+    w 120 duoctl rotate "$2" || step "duoctl rotate $2 failed"
+    sleep 10
+    w 60 duoctl state || true
+  else
+    step "no fold tool for $1"
+    return 1
+  fi
+  w 120 xcrun simctl io "$udid" enumerate 2>&1 | grep -E "Port:|Power state|Display class|Default width|Default height" || true
+}
+
+done_with() {
+  w 300 xcrun simctl shutdown "$udid" || true
+}
+
+shoot() { # name appearance status tab detent [extra args]; a failure skips the shot only
+  w 300 xcrun simctl ui "$udid" appearance "$2" || true
+  w 300 xcrun simctl terminate "$udid" "$id" 2>/dev/null || true
+  if ! w 600 xcrun simctl launch "$udid" "$id" -status "$3" -tab "$4" -VPNHubDetent "$5" "${@:6}" >/dev/null; then
+    step "launch failed: ios-$1"
+    return 0
+  fi
+  sleep 8
+  if snap "$udid" "$out/ios-$1.png" ${snap_args[@]+"${snap_args[@]}"}; then step "ios-$1.png"; else step "no screenshot: ios-$1"; fi
+}
+
+# iPhone Duo first (Xcode 27.1 or later): closed, the outer display
+# (compact width, bars on the side); open, the inner display (regular
+# width). The simulator starts in one of them; the log shows its displays.
+duo=$(find_sim '^ +iPhone Duo \(' tail)
+if [ -n "$duo" ] && use "$duo"; then
+  # Its screens: simctl needs one named. The device's own panels are
+  # display class 0 (the others are for capture and TV out): the larger
+  # is the inner display, the other the outer one. It starts closed: the
+  # outer display on, the inner one off.
+  w 120 xcrun simctl io "$udid" enumerate > "$out/duo-displays.txt" 2>&1 || true
+  panels=$(awk '/^Port:/ {u=""; c=""} /UUID:/ && u=="" {u=$2} /Display class:/ {c=$3} /Default width:/ && c=="0" {print $3, u}' "$out/duo-displays.txt" | sort -n)
+  step "panels (width uuid): $(echo "$panels" | tr '\n' ' ')"
+  outer=$(echo "$panels" | head -1 | cut -d' ' -f2)
+  inner=$(echo "$panels" | tail -1 | cut -d' ' -f2)
+
+  # Closed: the outer display.
+  snap_args=(--display="$outer")
+  shoot duo-closed-home-light light stopped home medium
+  shoot duo-closed-connected-dark dark connected home small
+  shoot duo-closed-manage-light light stopped manage medium
+
+  # Open: simctl has no fold command, so hinge (or duoctl) sends Device
+  # Hub's hinge-angle event: 180 open, 110 partly open (a book), 0 closed.
+  # The inner display is a quarter turn from the outer one: landscape-left
+  # shows it upright (portrait), portrait shows it on its side (landscape).
+  if [ -n "$inner" ] && [ "$inner" != "$outer" ]; then
+    snap_args=(--display="$inner")
+    if fold open landscape-left; then
+      shoot duo-open-home-light light stopped home medium
+      shoot duo-open-connected-dark dark connected home small
+      shoot duo-open-manage-light light stopped manage medium
+      shoot duo-open-server-light light stopped manage medium -server s1
+    fi
+    if fold open portrait; then
+      shoot duo-open-landscape-light light connected home medium
+    fi
+    if fold 110 landscape-left; then
+      shoot duo-half-home-light light connected home medium
+    fi
+    if fold 110 portrait; then
+      shoot duo-half-landscape-dark dark stopped home medium
+    fi
+    fold close portrait || true
+  fi
+  snap_args=()
+  done_with
+fi
+# ONLY=duo: just the iPhone Duo (its own CI job).
+if [ "${ONLY:-}" = duo ]; then
+  step "finished"
+  exit 0
+fi
+
+# iPhone.
+iphone=$(find_sim '^ +iPhone [0-9]+ Pro \(' head)
+[ -n "$iphone" ] || iphone=$(find_sim '^ +iPhone [0-9]' head)
+if use "$iphone"; then
+  shoot home-light light stopped home medium
+  shoot home-dark dark stopped home medium
+  shoot connected-light light connected home small
+  shoot connected-dark dark connected home small
+  shoot panel-light light connected home large
+  shoot profiles-light light connected profiles medium
+  shoot settings-dark dark connected settings medium
+  shoot manage-light light stopped manage medium
+  shoot server-light light stopped manage medium -server s1
+  # The location arrives after the map is up: the map must move to it.
+  shoot late-location light stopped home medium -lateMe YES
+  done_with
+fi
+
+# Regular width: iPad, where the VPN box is a side panel and the tabs can
+# become a sidebar.
+for kind in "iPad Pro 13-inch" "iPad Air 13-inch" "iPad"; do
+  wide=$(find_sim "^ +$kind" head)
+  [ -n "$wide" ] && break
+done
+if [ -n "${wide:-}" ] && use "$wide"; then
+  tag=$(echo "$kind" | tr 'A-Z ' 'a-z-' | sed 's/-13-inch//')
+  shoot "$tag-connected-light" light connected home medium
+  shoot "$tag-home-dark" dark stopped home medium
+  done_with
+fi
+
+step "== macOS"
+w 1800 xcodebuild -project VPNHubDemo.xcodeproj -scheme DemoMac -destination 'platform=macOS' \
   -derivedDataPath build -quiet build
 mac=build/Build/Products/Debug/DemoMac.app/Contents/MacOS/DemoMac
-macshot() { # name style status tab
+macshot() { # name style status tab [extra args]
   rm -f /tmp/vpnhub-window
   args=(-status "$3" -tab "$4" -windowFile /tmp/vpnhub-window)
   [ "$2" = dark ] && args+=(-dark YES)
+  if [ $# -gt 4 ]; then args+=("${@:5}"); fi
   "$mac" "${args[@]}" &
   pid=$!
   for _ in $(seq 30); do [ -s /tmp/vpnhub-window ] && break; sleep 0.5; done
@@ -63,4 +206,5 @@ macshot() { # name style status tab
 macshot home-light light connected home
 macshot home-dark dark stopped home
 macshot settings-light light connected settings
-macshot profiles-dark dark connected profiles
+macshot manage-dark dark stopped manage
+macshot server-light light stopped manage -server s1

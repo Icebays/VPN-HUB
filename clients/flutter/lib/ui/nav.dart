@@ -158,21 +158,27 @@ class NativeBarHider extends NavigatorObserver {
 
 /// Sidebar for wide windows (macOS, Windows, tablets).
 class SideBar extends StatelessWidget {
-  const SideBar({super.key, required this.dests, required this.index, required this.onSelect});
+  const SideBar({super.key, required this.dests, required this.index, required this.onSelect, this.width = 212});
   final List<Dest> dests;
+
+  /// Wider on a half-open foldable: up to the fold.
+  final double width;
   final int index;
   final ValueChanged<int> onSelect;
 
   @override
   Widget build(BuildContext context) {
     final t = Theme.of(context).textTheme;
+    // The bar runs under the status bar (a foldable's inner display, a
+    // tablet); its contents stay below it.
+    final safe = MediaQuery.paddingOf(context);
     return Container(
-      width: 212,
+      width: width + safe.left,
       decoration: BoxDecoration(
         color: Hue.card,
         border: Border(right: BorderSide(color: Hue.line)),
       ),
-      padding: const EdgeInsets.fromLTRB(14, 22, 14, 18),
+      padding: EdgeInsets.fromLTRB(14 + safe.left, 22 + safe.top, 14, 18 + safe.bottom),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [

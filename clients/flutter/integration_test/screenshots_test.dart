@@ -244,7 +244,10 @@ Widget chrome(Os os, Size size, Widget app) {
           borderRadius: BorderRadius.circular(radius),
           child: Column(
             children: [
-              SizedBox(height: bar, child: ColoredBox(color: barColor, child: titleBar)),
+              SizedBox(
+                height: bar,
+                child: ColoredBox(color: barColor, child: titleBar),
+              ),
               Expanded(
                 child: MediaQuery(
                   data: MediaQueryData(size: inner, devicePixelRatio: 2, platformBrightness: _mode),
@@ -356,7 +359,7 @@ void main() {
     await frames(2000);
     for (final (size, prefix, mode) in [(phone, 'phone', Brightness.dark), (phone, 'phone', Brightness.light), (desk, 'desktop', Brightness.dark)]) {
       _mode = mode;
-      for (final (tab, name) in [(0, 'home'), (1, 'profiles'), (2, 'settings')]) {
+      for (final (tab, name) in [(0, 'home'), (1, 'profiles'), (2, 'manage'), (3, 'settings')]) {
         await tester.pumpWidget(frame(c, size, tab: tab));
         await tester.pump(const Duration(seconds: 1));
         await shot(tester, '$prefix-$name${mode == Brightness.light ? '-light' : ''}');
@@ -368,7 +371,7 @@ void main() {
     for (final (os, mode) in [(Os.ios, Brightness.light), (Os.android, Brightness.dark)]) {
       Plat.override = os;
       _mode = mode;
-      for (final (tab, name) in [(0, 'home'), (2, 'settings')]) {
+      for (final (tab, name) in [(0, 'home'), (3, 'settings')]) {
         await tester.pumpWidget(frame(c, phone, tab: tab, os: os));
         await tester.pump(const Duration(seconds: 1));
         await shot(tester, '${os.name}-$name');
@@ -377,7 +380,7 @@ void main() {
     for (final (os, mode) in [(Os.macos, Brightness.light), (Os.windows, Brightness.dark), (Os.linux, Brightness.dark)]) {
       Plat.override = os;
       _mode = mode;
-      for (final (tab, name) in [(0, 'home'), (2, 'settings')]) {
+      for (final (tab, name) in [(0, 'home'), (3, 'settings')]) {
         await tester.pumpWidget(frame(c, const Size(1240, 840), tab: tab, os: os));
         await tester.pump(const Duration(seconds: 1));
         await shot(tester, '${os.name}-$name');

@@ -15,7 +15,15 @@ public protocol Backend: AnyObject {
 
 public struct BackendError: LocalizedError {
     public let message: String
-    public init(_ message: String) { self.message = message }
+    /// e.g. "expired" (sign in again), "untrusted" (a certificate to confirm).
+    public let code: String?
+    /// With "untrusted": the certificate's SHA-256.
+    public let details: String?
+    public init(_ message: String, code: String? = nil, details: String? = nil) {
+        self.message = message
+        self.code = code
+        self.details = details
+    }
     public var errorDescription: String? { message }
 }
 
@@ -84,6 +92,17 @@ struct RouterRef: Decodable, Identifiable, Equatable {
     var host: String
 }
 
+/// A VPN-HUB server the admin signed in to from the app.
+struct ServerRef: Decodable, Identifiable, Equatable {
+    var id: String
+    var name: String
+    var url: String
+    var username: String
+    var signedIn: Bool
+
+    var host: String { URL(string: url)?.host ?? url }
+}
+
 struct LanRouterItem: Decodable, Equatable {
     var id: String
     var name: String
@@ -119,6 +138,7 @@ struct AppState: Decodable, Equatable {
     var evaluating = false
     var networkType = "other"
     var routers: [RouterRef] = []
+    var servers: [ServerRef] = []
     var lanRouter: LanRouterItem?
     var events: [EventItem] = []
     var platform = "ios"
@@ -174,6 +194,7 @@ struct AppState: Decodable, Equatable {
         evaluating = v(.evaluating, false)
         networkType = v(.networkType, "other")
         routers = v(.routers, [])
+        servers = v(.servers, [])
         lanRouter = v(.lanRouter, nil)
         events = v(.events, [])
         platform = v(.platform, "ios")
@@ -181,7 +202,7 @@ struct AppState: Decodable, Equatable {
 
     enum Key: String, CodingKey {
         case status, paused, autoPaused, pausedUntil, connectedSince, busy, message, activeId, profiles, me, mePlace, settings
-        case selectedNode, autoNode, delays, diagnosis, lastEvaluated, evaluating, networkType, routers, lanRouter, events, platform
+        case selectedNode, autoNode, delays, diagnosis, lastEvaluated, evaluating, networkType, routers, servers, lanRouter, events, platform
     }
 }
 
@@ -248,9 +269,17 @@ public final class AppModel: ObservableObject {
     /// The tab (iPhone) or sidebar item (Mac) on show.
     @Published var tab: AppTab = .home
 
-    /// Shows home, profiles or settings (for screenshots).
+    /// Shows home, profiles, manage or settings (for screenshots).
     public func show(tab name: String) {
         if let t = AppTab(rawValue: name) { tab = t }
+    }
+
+    /// A server's page to open in the 管理 tab (for screenshots).
+    @Published var startServer: String?
+
+    public func show(server id: String) {
+        tab = .manage
+        startServer = id
     }
 
     /// The first state has arrived.
@@ -279,9 +308,14 @@ public final class AppModel: ObservableObject {
         }
     }
 
-    private func loadMap() {
-        guard world == nil else { return }
+    private var loadingMap = false
+
+    /// Loads the world outline once; again if it failed.
+    func loadMap() {
+        guard world == nil, !loadingMap else { return }
+        loadingMap = true
         Task {
+            defer { loadingMap = false }
             if let data = try? await backend.call("mapData", nil) as? Data {
                 world = WorldOutline(data)
             }

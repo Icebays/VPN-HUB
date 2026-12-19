@@ -1,19 +1,22 @@
 import Cocoa
+import Combine
 import FlutterMacOS
 import SwiftUI
 import VPNHubUI
 
-/// The app: SwiftUI screens (apple/VPNHubUI) over the Dart logic, which runs
-/// in a Flutter engine without a view (lib/native_bridge.dart).
+/// The app, in AppKit like other VPN apps on the Mac: an icon in the menu
+/// bar (NSStatusItem) that opens a small window (NSPopover) with the
+/// screens of apple/VPNHubUI; no Dock icon. The Dart logic runs in a
+/// Flutter engine without a view (lib/native_bridge.dart).
 @main
-struct VPNHubApp: App {
-  @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
-
-  var body: some Scene {
-    WindowGroup {
-      VPNHubRoot(model: delegate.model)
-    }
-    .defaultSize(width: 1180, height: 780)
+enum VPNHubMain {
+  @MainActor
+  static func main() {
+    let app = NSApplication.shared
+    let delegate = AppDelegate()
+    app.delegate = delegate
+    app.setActivationPolicy(.accessory)
+    withExtendedLifetime(delegate) { app.run() }
   }
 }
 
@@ -28,16 +31,100 @@ class AppDelegate: FlutterAppDelegate {
 
   lazy var model = AppModel(backend: FlutterBackend(messenger: engine.binaryMessenger))
 
+  private var statusItem: NSStatusItem?
+  private let popover = NSPopover()
+  private var clickMonitor: Any?
+  private var resignObserver: NSObjectProtocol?
+  private var changes: AnyCancellable?
+
   override func applicationDidFinishLaunching(_ notification: Notification) {
+    // Start the Dart side now, not when the window is first opened.
     _ = model
+
+    let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+    item.button?.target = self
+    item.button?.action = #selector(clicked(_:))
+    item.button?.sendAction(on: [.leftMouseUp, .rightMouseUp])
+    statusItem = item
+    refreshIcon()
+    // The icon follows the connection.
+    changes = model.objectWillChange.sink { [weak self] _ in
+      // objectWillChange: the new state is there on the next turn.
+      Task { @MainActor in self?.refreshIcon() }
+    }
+
+    let host = NSHostingController(rootView: VPNHubRoot(model: model))
+    host.view.frame = NSRect(x: 0, y: 0, width: 380, height: 640)
+    popover.contentViewController = host
+    popover.contentSize = NSSize(width: 380, height: 640)
+    // Closed by us (below), not by any click outside it: its sheets
+    // (sign in, add user) are windows of their own.
+    popover.behavior = .applicationDefined
+    popover.animates = true
   }
+
+  private func refreshIcon() {
+    guard let button = statusItem?.button else { return }
+    let image = NSImage(systemSymbolName: model.statusSymbol, accessibilityDescription: model.statusText)
+    image?.isTemplate = true
+    button.image = image
+    button.toolTip = model.statusText
+  }
+
+  @objc private func clicked(_ sender: NSStatusBarButton) {
+    if NSApp.currentEvent?.type == .rightMouseUp {
+      showMenu()
+    } else if popover.isShown {
+      close()
+    } else {
+      open()
+    }
+  }
+
+  private func open() {
+    guard let button = statusItem?.button else { return }
+    NSApp.activate(ignoringOtherApps: true)
+    popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
+    popover.contentViewController?.view.window?.makeKey()
+    // Close on a click in another app, or when the app is left.
+    clickMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] _ in
+      Task { @MainActor in self?.close() }
+    }
+    resignObserver = NotificationCenter.default.addObserver(
+      forName: NSApplication.didResignActiveNotification, object: nil, queue: .main
+    ) { [weak self] _ in
+      Task { @MainActor in self?.close() }
+    }
+  }
+
+  private func close() {
+    popover.performClose(nil)
+    if let m = clickMonitor { NSEvent.removeMonitor(m) }
+    if let o = resignObserver { NotificationCenter.default.removeObserver(o) }
+    clickMonitor = nil
+    resignObserver = nil
+  }
+
+  private func showMenu() {
+    let menu = NSMenu()
+    menu.addItem(withTitle: "打開 VPN-HUB", action: #selector(openFromMenu), keyEquivalent: "").target = self
+    menu.addItem(.separator())
+    menu.addItem(withTitle: "結束 VPN-HUB", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+    statusItem?.menu = menu
+    statusItem?.button?.performClick(nil)
+    statusItem?.menu = nil
+  }
+
+  @objc private func openFromMenu() { open() }
 
   override func application(_ application: NSApplication, open urls: [URL]) {
     urls.forEach { model.open($0) }
+    if !popover.isShown { open() }
   }
 
+  // It lives in the menu bar: closing a window does not quit it.
   override func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
-    return true
+    return false
   }
 
   override func applicationSupportsSecureRestorableState(_ app: NSApplication) -> Bool {
@@ -64,7 +151,7 @@ final class FlutterBackend: Backend {
     let reply: Any? = await withCheckedContinuation { done in
       channel.invokeMethod(method, arguments: args) { done.resume(returning: $0) }
     }
-    if let e = reply as? FlutterError { throw BackendError(e.message ?? e.code) }
+    if let e = reply as? FlutterError { throw BackendError(e.message ?? e.code, code: e.code, details: e.details as? String) }
     if (reply as? NSObject) === FlutterMethodNotImplemented { throw BackendError("不支援：\(method)") }
     if let d = reply as? FlutterStandardTypedData { return d.data }
     return reply

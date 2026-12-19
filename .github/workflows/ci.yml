@@ -128,14 +128,68 @@ jobs:
           auth="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$TOKEN" | base64 | tr -d '\n')"
           git -c http.extraheader="$auth" fetch -q --depth 1 origin "${GITHUB_SHA}"
           git checkout -q --detach FETCH_HEAD
-      - run: xcodebuild -version
+      - run: clients/flutter/apple/select-xcode.sh
       - run: brew install xcodegen
       - run: clients/flutter/apple/Demo/screenshots.sh "$PWD/apple-shots"
+        # Stop this step, not the job, so the shots and log still upload.
+        timeout-minutes: 40
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: apple-screenshots
-          path: apple-shots/*.png
+          path: |
+            apple-shots/*.png
+            apple-shots/log.txt
+          if-no-files-found: ignore
+
+  duo:
+    name: iPhone Duo (iOS 27.1+ SDK, simulator screenshots)
+    runs-on: xcode-27
+    timeout-minutes: 60
+    steps:
+      # This repository uses SHA-256 object IDs, which actions/checkout
+      # does not support yet, so check out with plain git.
+      - name: Checkout
+        shell: bash
+        working-directory: .
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          git init -q --object-format=sha256 .
+          git remote add origin "https://github.com/${GITHUB_REPOSITORY}.git"
+          auth="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$TOKEN" | base64 | tr -d '\n')"
+          git -c http.extraheader="$auth" fetch -q --depth 1 origin "${GITHUB_SHA}"
+          git checkout -q --detach FETCH_HEAD
+      - run: clients/flutter/apple/select-xcode.sh
+        timeout-minutes: 5
+      - run: brew install xcodegen
+        timeout-minutes: 10
+      # simctl cannot fold the iPhone Duo; hinge sends the same hinge-angle
+      # event as Device Hub's Closed / Partially Open / Open buttons.
+      - name: Install hinge (folds the iPhone Duo simulator)
+        timeout-minutes: 10
+        run: brew install artemnovichkov/tap/hinge || brew install skarol/tap/duoctl || true
+      - run: clients/flutter/apple/Demo/screenshots.sh "$PWD/duo-shots"
+        env:
+          ONLY: duo
+        # Stop this step, not the job, so the shots and log still upload.
+        timeout-minutes: 30
+      # The simulator keeps the small machine busy even after the step
+      # stops, which stalls the upload.
+      - name: Stop the simulators
+        if: always()
+        timeout-minutes: 3
+        run: |
+          xcrun simctl shutdown all || true
+          pkill -9 -f 'Simulator|CoreSimulator|launchd_sim' || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        timeout-minutes: 10
+        with:
+          name: duo-screenshots
+          path: |
+            duo-shots/*.png
+            duo-shots/log.txt
           if-no-files-found: ignore
 
   shell:
@@ -161,4 +215,4 @@ jobs:
             clients/openwrt/install.sh clients/openwrt/vpnhub-client server/scripts/build-release.sh packaging/openwrt/build-packages.sh packaging/openwrt/build-sing-box.sh \
             packaging/openwrt/make-bundles.sh \
             clients/flutter/scripts/fetch-cores.sh clients/flutter/ios/scripts/build-frameworks.sh \
-            clients/flutter/apple/Demo/screenshots.sh
+            clients/flutter/apple/Demo/screenshots.sh clients/flutter/apple/select-xcode.sh

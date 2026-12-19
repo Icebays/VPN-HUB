@@ -29,6 +29,7 @@ struct MapLayer: View {
                 model.select(profile: id)
             }
         }
+        .onAppear { if model.ready { model.loadMap() } }
     }
 
     /// Hosts at the same place share one pin, named after the one in use.
@@ -101,32 +102,26 @@ struct NetworkChip: View {
     }
 }
 
-/// Wraps a router id for `.sheet(item:)`.
-struct RouterID: Identifiable {
-    let id: String
+/// The top of the VPN box: messages, the router on this network, the state.
+struct PanelTop: View {
+    @Binding var sheet: PanelSheet?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            MessageRow()
+            RouterBanner(picker: $sheet)
+            StatusHeader()
+        }
+    }
 }
 
-/// Everything the panel holds, top to bottom: the summary (state and the
-/// buttons), the host and line, then network, lines and activity.
-struct PanelContent: View {
+/// What the expanded box adds: network, every line, recent activity.
+struct PanelMore: View {
     @EnvironmentObject var model: AppModel
-    @Binding var sheet: PanelSheet?
-    @Binding var router: RouterID?
-    var onSummaryHeight: (CGFloat) -> Void = { _ in }
-    var onRowsHeight: (CGFloat) -> Void = { _ in }
 
     var body: some View {
         let s = model.state
         VStack(alignment: .leading, spacing: 18) {
-            VStack(alignment: .leading, spacing: 14) {
-                MessageRow()
-                RouterBanner(picker: $sheet, openRouter: Binding(get: { router?.id }, set: { router = $0.map { RouterID(id: $0) } }))
-                StatusHeader()
-                VpnActions()
-            }
-            .background(Measure(onChange: onSummaryHeight))
-            HostAndLine(picker: $sheet)
-                .background(Measure(onChange: onRowsHeight))
             Divider()
             NetworkSection()
             if s.active != nil {
@@ -162,48 +157,57 @@ struct Measure: View {
 struct HomeView: View {
     @EnvironmentObject var model: AppModel
     @State private var sheet: PanelSheet?
-    @State private var router: RouterID?
+    #if os(iOS)
+    @Environment(\.horizontalSizeClass) private var width
+    @Environment(\.verticalSizeClass) private var height
+    #endif
 
     var body: some View {
         content
             .sheet(item: $sheet) { which in
                 Group {
                     switch which {
-                    case .hosts: HostPicker()
+                    case .hosts, .network: HostPicker()
                     case .lines: LinePicker()
-                    case .network: LinePicker()
                     case .pairRouter: PairRouterView(host: model.state.lanRouter?.host ?? "", name: model.state.lanRouter?.name ?? "OpenWrt")
                     }
                 }
                 .environmentObject(model)
                 .presentationDetents([.medium, .large])
-            }
-            .sheet(item: $router) { r in
-                NavigationStack {
-                    RouterView(routerID: r.id)
-                }
-                .environmentObject(model)
+                #if os(macOS)
+                .frame(width: 360, height: 460)
+                #endif
             }
     }
 
     @ViewBuilder
     private var content: some View {
         #if os(iOS)
-        PhoneHome(sheet: $sheet, router: $router)
+        // Apple's advice for iPhone Duo: lay out by size class, not by
+        // device. Compact width (outer display, every other iPhone in
+        // portrait): the pull-up sheet. Regular width (iPhone Duo open,
+        // iPad) or a short landscape screen: a side panel over the map.
+        if width == .regular || height == .compact {
+            SideHome(sheet: $sheet)
+        } else {
+            PhoneHome(sheet: $sheet)
+        }
         #else
-        MacHome(sheet: $sheet, router: $router)
+        MacHome(sheet: $sheet)
         #endif
     }
 }
 
 #if os(iOS)
-/// iPhone: the map under everything, the place and network at the top, the
-/// VPN box in a Liquid Glass sheet you pull up: small (state and buttons),
-/// medium (host and line) or large (network, lines, activity).
+/// Compact width: the map under everything, the place and network at the
+/// top, the VPN box in a Liquid Glass sheet you pull up. Top to bottom:
+/// state, host and line, (more,) then the buttons, which always show.
+/// Small: state and buttons; medium: with host and line; large: with
+/// network, lines and activity. Like Find My, the card runs down to the
+/// bottom of the screen and the tab bar floats on it.
 struct PhoneHome: View {
     @EnvironmentObject var model: AppModel
     @Binding var sheet: PanelSheet?
-    @Binding var router: RouterID?
 
     enum Detent { case small, medium, large }
 
@@ -217,12 +221,16 @@ struct PhoneHome: View {
         default: .medium
         }
     }
+
     @State private var drag: CGFloat = 0
-    @State private var summary: CGFloat = 150
+    @State private var top: CGFloat = 70
     @State private var rows: CGFloat = 130
+    @State private var actions: CGFloat = 80
     @State private var lastPhase: Phase?
 
-    private let grabber: CGFloat = 22, pad: CGFloat = 18
+    private let grabber: CGFloat = 22, pad: CGFloat = 18, rowsPad: CGFloat = 14
+    /// Gap between the card and the screen's sides and bottom.
+    private let edge: CGFloat = 8
 
     var body: some View {
         GeometryReader { geo in
@@ -232,9 +240,9 @@ struct PhoneHome: View {
                 MapLayer(
                     insets: EdgeInsets(
                         top: geo.safeAreaInsets.top + 60,
-                        leading: 0,
+                        leading: geo.safeAreaInsets.leading,
                         bottom: min(height(detent, heights), heights.medium) + geo.safeAreaInsets.bottom + 10,
-                        trailing: 0
+                        trailing: geo.safeAreaInsets.trailing
                     ),
                     sheet: $sheet
                 )
@@ -247,14 +255,17 @@ struct PhoneHome: View {
                         NetworkChip { withAnimation(.spring(response: 0.4, dampingFraction: 0.86)) { detent = .large } }
                     }
                     .padding(.horizontal, 16)
-                    .padding(.top, 6)
+                    .padding(.top, geo.clear(of: CGRect(x: 0, y: 0, width: geo.size.width, height: 56), below: 6))
                     Spacer()
                 }
 
-                panel(h)
+                // Under the tab bar too: its height is the bottom safe area.
+                let under = max(geo.safeAreaInsets.bottom - edge, 0)
+                panel(h, under: under)
                     .frame(maxWidth: 560)
-                    .padding(.horizontal, 10)
-                    .padding(.bottom, 6)
+                    .padding(.horizontal, edge)
+                    .padding(.bottom, edge)
+                    .offset(y: geo.safeAreaInsets.bottom)
                     .simultaneousGesture(dragGesture(heights), including: detent == .large ? .subviews : .all)
             }
         }
@@ -271,8 +282,8 @@ struct PhoneHome: View {
 
     private func sizes(_ room: CGFloat) -> (small: CGFloat, medium: CGFloat, large: CGFloat) {
         let large = max(room - 64, 260)
-        let small = min(grabber + summary + pad, large)
-        let medium = min(small + 18 + rows, large)
+        let small = min(grabber + top + actions + 6, large)
+        let medium = min(small + rows + rowsPad * 2, large)
         return (small, medium, large)
     }
 
@@ -284,7 +295,8 @@ struct PhoneHome: View {
         }
     }
 
-    private func panel(_ h: CGFloat) -> some View {
+    /// [h]: the part above the tab bar; [under]: the part behind it.
+    private func panel(_ h: CGFloat, under: CGFloat) -> some View {
         VStack(spacing: 0) {
             Capsule()
                 .fill(Color.secondary.opacity(0.45))
@@ -297,17 +309,39 @@ struct PhoneHome: View {
                 .accessibilityAction {
                     withAnimation { detent = detent == .large ? .small : detent == .small ? .medium : .large }
                 }
+            PanelTop(sheet: $sheet)
+                .padding(.horizontal, pad)
+                .background(Measure { top = $0 })
             ScrollView {
-                PanelContent(sheet: $sheet, router: $router, onSummaryHeight: { summary = $0 }, onRowsHeight: { rows = $0 })
-                    .padding(.horizontal, pad)
-                    .padding(.bottom, pad + 10)
+                VStack(alignment: .leading, spacing: 18) {
+                    HostAndLine(picker: $sheet)
+                        .background(Measure { rows = $0 })
+                    PanelMore()
+                }
+                .padding(.horizontal, pad)
+                .padding(.vertical, rowsPad)
             }
             .scrollDisabled(detent != .large)
+            .frame(maxHeight: .infinity)
+            VpnActions()
+                .padding(.horizontal, pad)
+                .padding(.top, 4)
+                .padding(.bottom, pad)
+                .background(Measure { actions = $0 })
+            Color.clear.frame(height: under)
         }
-        .frame(height: h, alignment: .top)
-        .clipShape(RoundedRectangle(cornerRadius: 34, style: .continuous))
-        .glassBackground(RoundedRectangle(cornerRadius: 34, style: .continuous))
-        .shadow(color: .black.opacity(0.12), radius: 20, y: 6)
+        .frame(height: h + under, alignment: .top)
+        .clipShape(cardShape)
+        .glassBackground(cardShape)
+        .shadow(color: .black.opacity(0.12), radius: 20, y: -2)
+    }
+
+    /// Rounded on top; at the bottom, following the screen's corners.
+    private var cardShape: UnevenRoundedRectangle {
+        UnevenRoundedRectangle(
+            cornerRadii: RectangleCornerRadii(topLeading: 34, bottomLeading: 46, bottomTrailing: 46, topTrailing: 34),
+            style: .continuous
+        )
     }
 
     private func dragGesture(_ heights: (small: CGFloat, medium: CGFloat, large: CGFloat)) -> some Gesture {
@@ -324,40 +358,167 @@ struct PhoneHome: View {
             }
     }
 }
+
+/// iPhone Duo's reserved regions, which Apple asks custom layouts to keep
+/// controls out of.
+enum Reserved {
+    /// The fold, while the device is partly open (none when flat or shut).
+    case fold
+    /// A camera covering the screen (the outer one always; the inner one
+    /// while it is in use).
+    case camera
+}
+
+extension GeometryProxy {
+    /// The [kind] regions over this view, in its coordinates. They exist
+    /// from the iOS 27.1 SDK on; elsewhere there are none.
+    func reserved(_ kind: Reserved) -> [CGRect] {
+        #if compiler(>=6.4)
+        if #available(iOS 27.1, *) {
+            return reservedRegions(kind: kind == .fold ? .division : .occlusion).map(\.frame)
+        }
+        #endif
+        return []
+    }
+
+    /// How far down to put something meant for [row] (at least [min]), so
+    /// that it sits under any camera over that row, like Apple's example.
+    func clear(of row: CGRect, below min: CGFloat) -> CGFloat {
+        let camera = reserved(.camera).filter { $0.intersects(row) }.map(\.maxY).max() ?? 0
+        return Swift.max(min, camera + 4)
+    }
+}
+
+/// Where SideHome puts the panel, the map and the chips. Flat (iPad,
+/// iPhone Duo fully open): the panel on the leading side. iPhone Duo
+/// folded like a book (the fold down the middle): the panel shrinks to
+/// the leading half and the map and chips take the other. Folded like a
+/// laptop (the fold across): the panel moves under the fold, within
+/// reach, and the map shows above it. Small moves, as Apple asks.
+struct SideLayout {
+    var width: CGFloat
+    var panelTop: CGFloat
+    var chipsLeading: CGFloat
+    var chipsTop: CGFloat
+    var map: EdgeInsets
+
+    init(_ geo: GeometryProxy, gap: CGFloat) {
+        let size = geo.size, safe = geo.safeAreaInsets
+        let fold = geo.reserved(.fold).first
+        let across = fold.map { $0.width >= $0.height } ?? false
+        if let f = fold, !across {
+            width = min(400, max(240, f.minX - gap * 2))
+            chipsLeading = f.maxX + gap
+        } else {
+            width = min(400, max(320, size.width * 0.4))
+            chipsLeading = across ? 16 : width + gap * 2
+        }
+        let top = (across ? fold?.maxY ?? 0 : 0) + gap
+        panelTop = geo.clear(of: CGRect(x: gap, y: top, width: width, height: 48), below: top)
+        chipsTop = geo.clear(of: CGRect(x: chipsLeading, y: 0, width: max(size.width - chipsLeading, 0), height: gap + 52), below: gap)
+        let underFold = across ? size.height - (fold?.minY ?? size.height) : 0
+        map = EdgeInsets(
+            top: safe.top + chipsTop + 44,
+            leading: safe.leading + (across ? 0 : chipsLeading),
+            bottom: safe.bottom + gap + underFold,
+            trailing: safe.trailing
+        )
+    }
+}
+
+/// Regular width (iPhone Duo open, iPad) and landscape: the map fills the
+/// screen and the VPN box is a full-height glass panel on the leading side,
+/// inside the safe area (which on iPhone Duo differs side to side).
+struct SideHome: View {
+    @EnvironmentObject var model: AppModel
+    @Binding var sheet: PanelSheet?
+    @State private var lastPhase: Phase?
+
+    private let gap: CGFloat = 12
+
+    var body: some View {
+        GeometryReader { geo in
+            let side = SideLayout(geo, gap: gap)
+            ZStack(alignment: .topLeading) {
+                MapLayer(insets: side.map, sheet: $sheet)
+                    .ignoresSafeArea()
+
+                VStack(spacing: 0) {
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 18) {
+                            PanelTop(sheet: $sheet)
+                            HostAndLine(picker: $sheet)
+                            PanelMore()
+                        }
+                        .padding(20)
+                    }
+                    VpnActions()
+                        .padding(.horizontal, 20)
+                        .padding(.vertical, 16)
+                }
+                .frame(width: side.width)
+                .frame(maxHeight: .infinity)
+                .clipShape(RoundedRectangle(cornerRadius: 30, style: .continuous))
+                .glassBackground(RoundedRectangle(cornerRadius: 30, style: .continuous))
+                .shadow(color: .black.opacity(0.12), radius: 18, y: 4)
+                .padding(.leading, gap)
+                .padding(.top, side.panelTop)
+                .padding(.bottom, gap)
+                .animation(.spring(response: 0.4, dampingFraction: 0.86), value: side.width)
+                .animation(.spring(response: 0.4, dampingFraction: 0.86), value: side.panelTop)
+
+                HStack(alignment: .top) {
+                    PlaceChip()
+                    Spacer()
+                    NetworkChip {}
+                }
+                .padding(.leading, side.chipsLeading)
+                .padding(.trailing, 16)
+                .padding(.top, side.chipsTop)
+            }
+        }
+        .onChange(of: model.state.phase) { p in
+            if let last = lastPhase { feel(last, p) }
+            lastPhase = p
+        }
+        .onAppear { lastPhase = model.state.phase }
+    }
+}
 #endif
 
 #if os(macOS)
-/// Mac: the map fills the window; the VPN box, network, lines and activity
-/// are in a glass panel on the left.
+/// Mac, in the menu bar window: a short map on top, then the state, host
+/// and line (and more as you scroll), and the buttons at the bottom.
 struct MacHome: View {
     @EnvironmentObject var model: AppModel
     @Binding var sheet: PanelSheet?
-    @Binding var router: RouterID?
-    @State private var lastPhase: Phase?
-
-    private let width: CGFloat = 380, gap: CGFloat = 14
 
     var body: some View {
-        ZStack(alignment: .topLeading) {
-            MapLayer(insets: EdgeInsets(top: gap, leading: width + gap * 2, bottom: gap, trailing: 0), sheet: $sheet)
-                .ignoresSafeArea()
+        VStack(spacing: 0) {
+            ZStack(alignment: .top) {
+                MapLayer(insets: EdgeInsets(top: 46, leading: 0, bottom: 6, trailing: 0), sheet: $sheet)
+                HStack(alignment: .top) {
+                    PlaceChip()
+                    Spacer()
+                    NetworkChip {}
+                }
+                .padding(10)
+            }
+            .frame(height: 200)
+            .clipped()
             ScrollView {
-                PanelContent(sheet: $sheet, router: $router)
-                    .padding(20)
+                VStack(alignment: .leading, spacing: 16) {
+                    PanelTop(sheet: $sheet)
+                    HostAndLine(picker: $sheet)
+                    PanelMore()
+                }
+                .padding(16)
             }
-            .frame(width: width)
-            .glassBackground(RoundedRectangle(cornerRadius: 24, style: .continuous))
-            .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
-            .shadow(color: .black.opacity(0.15), radius: 18, y: 4)
-            .padding(gap)
-            HStack {
-                PlaceChip()
-                Spacer()
-            }
-            .padding(.leading, width + gap * 3)
-            .padding(.top, gap + 6)
+            Divider()
+            VpnActions()
+                .padding(.horizontal, 16)
+                .padding(.vertical, 12)
         }
-        .navigationTitle("連接")
     }
 }
 #endif

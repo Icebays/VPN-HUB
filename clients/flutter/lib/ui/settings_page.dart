@@ -2,7 +2,6 @@ import 'package:material_ui/material_ui.dart';
 
 import '../controller.dart';
 import '../models.dart';
-import 'router_page.dart';
 import 'plat.dart';
 import 'glass.dart';
 import 'theme.dart';
@@ -79,24 +78,6 @@ class SettingsPage extends StatelessWidget {
                     title: const Text('在 VPN-HUB 路由器的網絡自動暫停'),
                     subtitle: const Text('連上已翻牆的路由器（包括其下的子路由或旁路由）時暫停本機 VPN，離開後自動恢復。自己按連接則不會暫停'),
                   ),
-                  for (final r in controller.routers)
-                    ListTile(
-                      leading: const Icon(Icons.router),
-                      title: Text(r.name),
-                      subtitle: Text('${r.host} · 已配對'),
-                      trailing: const Icon(Icons.chevron_right),
-                      onTap: () => Navigator.of(context).push(
-                        MaterialPageRoute<void>(
-                          builder: (_) => RouterPage(controller: controller, router: r),
-                        ),
-                      ),
-                    ),
-                  if (controller.routers.isEmpty)
-                    ListTile(
-                      leading: const Icon(Icons.router_outlined),
-                      title: const Text('尚未配對路由器'),
-                      subtitle: Text(controller.lanRouter == null ? '連上 VPN-HUB 路由器的 Wi-Fi 後，連接頁會出現配對入口' : '在連接頁按路由器卡片配對'),
-                    ),
                 ],
               ),
             ),

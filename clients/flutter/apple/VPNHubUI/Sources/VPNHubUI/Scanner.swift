@@ -57,7 +57,7 @@ struct ScannerView: View {
             .toolbarColorScheme(.dark, for: .navigationBar)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("取消") { dismiss() }
+                    BarButton("取消", symbol: "xmark") { dismiss() }
                 }
             }
         }

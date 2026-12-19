@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:ui' show DisplayFeatureState, DisplayFeatureType;
 
 import 'package:app_links/app_links.dart';
 import 'package:cupertino_native_better/cupertino_native_better.dart';
@@ -7,6 +8,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'controller.dart';
 import 'native_bridge.dart';
+import 'ui/manage_page.dart';
 import 'ui/glass.dart';
 import 'ui/home_page.dart';
 import 'ui/intro.dart';
@@ -150,6 +152,13 @@ class _VpnHubAppState extends State<VpnHubApp> with WidgetsBindingObserver {
   static const List<Dest> _dest = [
     (icon: Icons.shield_outlined, selectedIcon: Icons.shield, label: '連接', symbol: 'shield', selectedSymbol: 'shield.fill'),
     (icon: Icons.dns_outlined, selectedIcon: Icons.dns, label: '訂閱', symbol: 'server.rack', selectedSymbol: 'server.rack'),
+    (
+      icon: Icons.admin_panel_settings_outlined,
+      selectedIcon: Icons.admin_panel_settings,
+      label: '管理',
+      symbol: 'slider.horizontal.3',
+      selectedSymbol: 'slider.horizontal.3',
+    ),
     (icon: Icons.tune_outlined, selectedIcon: Icons.tune, label: '設定', symbol: 'gearshape', selectedSymbol: 'gearshape.fill'),
   ];
 
@@ -191,6 +200,7 @@ class _VpnHubAppState extends State<VpnHubApp> with WidgetsBindingObserver {
           final pages = [
             HomePage(controller: widget.controller, sidebar: wide),
             safe(ProfilesPage(controller: widget.controller)),
+            safe(ManagePage(controller: widget.controller)),
             safe(SettingsPage(controller: widget.controller)),
           ];
           // Fade-through between tabs; pages stay alive so lists keep
@@ -222,10 +232,15 @@ class _VpnHubAppState extends State<VpnHubApp> with WidgetsBindingObserver {
           }
 
           if (wide) {
+            // A foldable open like a book, half-folded (or with a hinge):
+            // the sidebar takes the near side and the page the far side,
+            // so nothing sits across the fold.
+            final fold = _fold(context, box.maxWidth);
             return Scaffold(
               body: Row(
                 children: [
-                  SideBar(dests: _dest, index: _tab, onSelect: go),
+                  SideBar(dests: _dest, index: _tab, onSelect: go, width: fold?.left ?? 212),
+                  if (fold != null) SizedBox(width: fold.width),
                   Expanded(child: body),
                 ],
               ),
@@ -245,4 +260,16 @@ class _VpnHubAppState extends State<VpnHubApp> with WidgetsBindingObserver {
       ),
     );
   }
+}
+
+/// A fold or hinge running down the screen that content should keep off:
+/// a hinge always, a fold while half open. Only when both sides have room
+/// (the sidebar on one, a page on the other).
+Rect? _fold(BuildContext context, double width) {
+  for (final f in MediaQuery.displayFeaturesOf(context)) {
+    final b = f.bounds;
+    final across = f.type == DisplayFeatureType.hinge || (f.type == DisplayFeatureType.fold && f.state == DisplayFeatureState.postureHalfOpened);
+    if (across && b.height > b.width && b.left >= 200 && width - b.right >= 360) return b;
+  }
+  return null;
 }
