@@ -5,9 +5,10 @@ import 'package:material_ui/material_ui.dart';
 
 import '../controller.dart';
 import '../core/diagnosis.dart';
+import '../geo.dart';
 import '../models.dart';
 import 'glass.dart';
-import 'pattern.dart';
+import 'world_map.dart';
 import 'router_page.dart';
 import 'theme.dart';
 
@@ -125,9 +126,9 @@ List<Widget> activityList(BuildContext context, AppController controller) {
   ];
 }
 
-/// The header, the rosette filling what is left, and the VPN box at the
+/// The header, the map filling what is left, and the VPN box at the
 /// bottom. On a short screen (landscape, small phones with a big font) it
-/// scrolls instead, with the rosette at a fixed height.
+/// scrolls instead, with the map at a fixed height.
 class _Stage extends StatelessWidget {
   const _Stage({required this.controller, required this.top, required this.padding});
   final AppController controller;
@@ -141,15 +142,12 @@ class _Stage extends StatelessWidget {
     return LayoutBuilder(
       builder: (context, box) {
         final room = box.maxHeight - padding.vertical;
-        // The rosette gives way first: the box stays docked at the bottom as
+        // The map gives way first: the box stays docked at the bottom as
         // long as the header and the box fit.
         final fill = box.maxHeight.isFinite && room >= 430;
         final middle = Padding(
           padding: const EdgeInsets.symmetric(vertical: 14),
-          child: Semantics(
-            label: _title(s),
-            child: Guilloche(tone: _tone(s), on: s == _State.on || s == _State.routerPaused, icon: _icon(s)),
-          ),
+          child: _Map(controller: c, state: s),
         );
         final children = [
           ...top,
@@ -169,6 +167,148 @@ class _Stage extends StatelessWidget {
           ),
         );
       },
+    );
+  }
+}
+
+/// The world map: every host, where this device is, and the line to the
+/// host in use. Tapping a host picks it; tapping the one in use opens the
+/// line picker.
+class _Map extends StatefulWidget {
+  const _Map({required this.controller, required this.state});
+  final AppController controller;
+  final _State state;
+
+  @override
+  State<_Map> createState() => _MapState();
+}
+
+class _MapState extends State<_Map> {
+  World? _world;
+
+  @override
+  void initState() {
+    super.initState();
+    World.load().then((w) {
+      if (mounted) setState(() => _world = w);
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = widget.controller;
+    final w = _world;
+    // Hosts at the same place share one pin.
+    final groups = <String, List<Profile>>{};
+    final at = <String, LatLon>{};
+    if (w != null) {
+      for (final p in c.profiles) {
+        final l = p.location == null ? null : w.locate(p.location!);
+        if (l == null) continue;
+        final key = '${l.lon.toStringAsFixed(1)},${l.lat.toStringAsFixed(1)}';
+        groups.putIfAbsent(key, () => []).add(p);
+        at[key] = l;
+      }
+    }
+    final pins = <MapPin>[];
+    final members = <String, List<Profile>>{};
+    for (final MapEntry(:key, :value) in groups.entries) {
+      final lead = value.firstWhere((p) => p.id == c.activeId, orElse: () => value.first);
+      members[lead.id] = value;
+      pins.add(MapPin(id: lead.id, at: at[key]!, label: value.length == 1 ? lead.name : '${lead.name} +${value.length - 1}'));
+    }
+    final me = w == null || c.me == null ? null : w.locate(c.me!);
+    final phase = switch (widget.state) {
+      _State.on => MapPhase.on,
+      _State.connecting => MapPhase.connecting,
+      _ => MapPhase.idle,
+    };
+    final active = c.active;
+    final where = w == null
+        ? null
+        : phase == MapPhase.on && active?.location != null
+        ? w.countryName(active!.location!)
+        : c.me == null
+        ? null
+        : w.countryName(c.me!);
+    return DecoratedBox(
+      position: DecorationPosition.foreground,
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(24),
+        border: Border.all(color: Hue.line),
+      ),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(24),
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            WorldMap(
+              pins: pins,
+              selected: c.activeId,
+              me: me,
+              phase: phase,
+              semanticLabel: '${_title(widget.state)}${where == null ? '' : '，$where'}',
+              // The caption at the top left.
+              reserved: [if (where != null) const Rect.fromLTWH(0, 0, 240, 58)],
+              onPinTap: (id) {
+                final group = members[id] ?? const [];
+                HapticFeedback.selectionClick();
+                if (group.length > 1) {
+                  showHostPicker(context, c);
+                } else if (id == c.activeId) {
+                  showLinePicker(context, c);
+                } else {
+                  final p = c.profiles.where((p) => p.id == id).firstOrNull;
+                  if (p != null) c.selectProfile(p);
+                }
+              },
+            ),
+            if (where != null)
+              Positioned(
+                left: 12,
+                top: 12,
+                child: IgnorePointer(
+                  child: _MapCaption(state: widget.state, place: where),
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Where traffic is seen from: the device's country while off, the
+/// host's once connected.
+class _MapCaption extends StatelessWidget {
+  const _MapCaption({required this.state, required this.place});
+  final _State state;
+  final String place;
+
+  @override
+  Widget build(BuildContext context) {
+    final on = state == _State.on;
+    final tone = _tone(state);
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: Hue.card.withValues(alpha: .9),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: Hue.line),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(10, 6, 12, 6),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(_icon(state), size: 15, color: tone),
+            const SizedBox(width: 6),
+            Text(
+              on ? '經$place連線' : '你在$place',
+              style: Theme.of(context).textTheme.labelLarge?.copyWith(color: Hue.text, fontWeight: FontWeight.w600),
+            ),
+          ],
+        ),
+      ),
     );
   }
 }

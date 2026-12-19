@@ -4,6 +4,7 @@ import 'dart:io';
 
 import 'package:crypto/crypto.dart';
 
+import 'geo.dart';
 import 'models.dart';
 
 /// Talks to a VPN-HUB subscription endpoint.
@@ -67,13 +68,7 @@ class HubClient {
   }
 
   /// Downloads a full sing-box profile for this device.
-  Future<String> fetchConfig({
-    required String platform,
-    required String mode,
-    required bool bypassCN,
-    required int mixedPort,
-    required String apiSecret,
-  }) {
+  Future<String> fetchConfig({required String platform, required String mode, required bool bypassCN, required int mixedPort, required String apiSecret}) {
     final uri = Uri.parse(profile.subUrl).replace(
       queryParameters: {
         'format': 'singbox',
@@ -98,6 +93,7 @@ class HubClient {
       ..expiresAt = DateTime.tryParse(j['expires_at'] as String? ?? '')
       ..nextRotation = DateTime.tryParse(j['next_rotation'] as String? ?? '')
       ..updateHours = (j['update_interval_hours'] as num?)?.toInt() ?? 1
+      ..location = j['location'] is Map<String, dynamic> ? Spot.fromJson(j['location'] as Map<String, dynamic>) : profile.location
       ..updatedAt = DateTime.now();
   }
 

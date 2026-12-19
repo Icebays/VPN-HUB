@@ -15,6 +15,7 @@ import (
 	"github.com/icebays/vpn-hub/server/hub/internal/core"
 	"github.com/icebays/vpn-hub/server/hub/internal/ddns"
 	"github.com/icebays/vpn-hub/server/hub/internal/gen"
+	"github.com/icebays/vpn-hub/server/hub/internal/geo"
 	"github.com/icebays/vpn-hub/server/hub/internal/hub"
 )
 
@@ -390,6 +391,11 @@ func (s *Server) handleSettingsPut(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	next.DDNS.Domain = strings.TrimSuffix(strings.TrimSpace(next.DDNS.Domain), ".")
+	next.Location = strings.ToUpper(strings.TrimSpace(next.Location))
+	if err := geo.ValidManual(next.Location); err != nil {
+		writeErr(w, http.StatusBadRequest, err)
+		return
+	}
 	if err := ddns.Validate(next.DDNS); err != nil {
 		writeErr(w, http.StatusBadRequest, err)
 		return
