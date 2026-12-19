@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'controller.dart';
 import 'native_bridge.dart';
+import 'ui/manage_page.dart';
 import 'ui/glass.dart';
 import 'ui/home_page.dart';
 import 'ui/intro.dart';
@@ -150,6 +151,13 @@ class _VpnHubAppState extends State<VpnHubApp> with WidgetsBindingObserver {
   static const List<Dest> _dest = [
     (icon: Icons.shield_outlined, selectedIcon: Icons.shield, label: '連接', symbol: 'shield', selectedSymbol: 'shield.fill'),
     (icon: Icons.dns_outlined, selectedIcon: Icons.dns, label: '訂閱', symbol: 'server.rack', selectedSymbol: 'server.rack'),
+    (
+      icon: Icons.admin_panel_settings_outlined,
+      selectedIcon: Icons.admin_panel_settings,
+      label: '管理',
+      symbol: 'slider.horizontal.3',
+      selectedSymbol: 'slider.horizontal.3',
+    ),
     (icon: Icons.tune_outlined, selectedIcon: Icons.tune, label: '設定', symbol: 'gearshape', selectedSymbol: 'gearshape.fill'),
   ];
 
@@ -191,6 +199,7 @@ class _VpnHubAppState extends State<VpnHubApp> with WidgetsBindingObserver {
           final pages = [
             HomePage(controller: widget.controller, sidebar: wide),
             safe(ProfilesPage(controller: widget.controller)),
+            safe(ManagePage(controller: widget.controller)),
             safe(SettingsPage(controller: widget.controller)),
           ];
           // Fade-through between tabs; pages stay alive so lists keep
