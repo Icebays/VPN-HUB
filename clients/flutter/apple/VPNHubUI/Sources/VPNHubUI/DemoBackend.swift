@@ -28,13 +28,7 @@ public final class DemoBackend: Backend {
     public init(status: String = "stopped", map: URL? = nil, lateMe: Bool = false) {
         self.status = status
         late = lateMe
-        if lateMe {
-            meKnown = false
-            DispatchQueue.main.asyncAfter(deadline: .now() + 4) { [weak self] in
-                self?.meKnown = true
-                self?.push()
-            }
-        }
+        meKnown = !lateMe
         mapData = map.flatMap { try? Data(contentsOf: $0) }
         let now = Date().timeIntervalSince1970 * 1000
         if status == "connected" { connectedSince = now - 47 * 60_000 }
@@ -43,6 +37,12 @@ public final class DemoBackend: Backend {
             ["time": now - 19 * 60_000, "text": "Hysteria2 的 UDP 端口逾時，已改用 VLESS-Reality", "warn": true],
             ["time": now - 47 * 60_000, "text": "已連接 香港 HKT", "warn": false],
         ]
+        if lateMe {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 4) { [weak self] in
+                self?.meKnown = true
+                self?.push()
+            }
+        }
     }
 
     private static func node(_ tag: String, _ proto: String, _ label: String, _ port: Int, _ network: String, tunnel: Bool = false) -> [String: Any] {
