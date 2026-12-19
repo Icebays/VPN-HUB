@@ -5,29 +5,37 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 out=$(mkdir -p "${1:-out}" && cd "${1:-out}" && pwd)
+# Keep a log next to the screenshots: CI uploads it even if the job stops.
+exec > >(tee -a "$out/log.txt") 2>&1
+# Runs a command for at most $1 seconds, so one stuck simulator call does
+# not use up the job.
+w() { local s=$1; shift; perl -e 'alarm shift @ARGV; exec @ARGV or die "exec: $!"' "$s" "$@"; }
+step() { echo "[$(date +%H:%M:%S)] $*"; }
+step start
+xcrun simctl list runtimes || true
 xcodegen generate --quiet
 
-echo "== iOS"
-xcodebuild -project VPNHubDemo.xcodeproj -scheme DemoiOS -sdk iphonesimulator \
+step "== iOS"
+w 1800 xcodebuild -project VPNHubDemo.xcodeproj -scheme DemoiOS -sdk iphonesimulator \
   -destination 'generic/platform=iOS Simulator' -derivedDataPath build -quiet build
 app=build/Build/Products/Debug-iphonesimulator/DemoiOS.app
 id=com.vpnhub.demo.ios
 
 udid=$(xcrun simctl list devices available | grep -E '^ +iPhone [0-9]+ Pro \(' | head -1 | sed -E 's/.*\(([0-9A-F-]{36})\).*/\1/')
 [ -n "$udid" ] || udid=$(xcrun simctl list devices available | grep -E '^ +iPhone' | head -1 | sed -E 's/.*\(([0-9A-F-]{36})\).*/\1/')
-echo "simulator $udid"
-xcrun simctl boot "$udid" 2>/dev/null || true
-xcrun simctl bootstatus "$udid" -b
-xcrun simctl status_bar "$udid" override --time 9:41 --batteryState charged --batteryLevel 100 --cellularBars 4 --wifiBars 3 || true
-xcrun simctl install "$udid" "$app"
+step "simulator $udid"
+w 300 xcrun simctl boot "$udid" 2>/dev/null || true
+w 900 xcrun simctl bootstatus "$udid" -b
+w 120 xcrun simctl status_bar "$udid" override --time 9:41 --batteryState charged --batteryLevel 100 --cellularBars 4 --wifiBars 3 || true
+w 300 xcrun simctl install "$udid" "$app"
 
 shoot() { # name appearance status tab detent [extra args]
-  xcrun simctl ui "$udid" appearance "$2"
-  xcrun simctl terminate "$udid" "$id" 2>/dev/null || true
-  xcrun simctl launch "$udid" "$id" -status "$3" -tab "$4" -VPNHubDetent "$5" "${@:6}" >/dev/null
+  w 120 xcrun simctl ui "$udid" appearance "$2"
+  w 120 xcrun simctl terminate "$udid" "$id" 2>/dev/null || true
+  w 120 xcrun simctl launch "$udid" "$id" -status "$3" -tab "$4" -VPNHubDetent "$5" "${@:6}" >/dev/null
   sleep 7
-  xcrun simctl io "$udid" screenshot --type=png "$out/ios-$1.png" >/dev/null
-  echo "ios-$1.png"
+  w 60 xcrun simctl io "$udid" screenshot --type=png "$out/ios-$1.png" >/dev/null
+  step "ios-$1.png"
 }
 shoot home-light light stopped home medium
 shoot home-dark dark stopped home medium
@@ -45,13 +53,13 @@ shoot late-location light stopped home medium -lateMe YES
 # width, bars on the side); open, the inner display (regular width).
 duo=$(xcrun simctl list devices available | grep -F "    iPhone Duo (" | tail -1 | sed -E 's/.*\(([0-9A-F-]{36})\).*/\1/' || true)
 if [ -n "$duo" ]; then
-  echo "iPhone Duo simulator $duo"
-  xcrun simctl boot "$duo" 2>/dev/null || true
-  xcrun simctl bootstatus "$duo" -b
-  xcrun simctl status_bar "$duo" override --time 9:41 --batteryState charged --batteryLevel 100 --cellularBars 4 --wifiBars 3 || true
-  xcrun simctl install "$duo" "$app"
+  step "iPhone Duo simulator $duo"
+  w 300 xcrun simctl boot "$duo" 2>/dev/null || true
+  w 900 xcrun simctl bootstatus "$duo" -b || step "iPhone Duo did not finish booting"
+  w 120 xcrun simctl status_bar "$duo" override --time 9:41 --batteryState charged --batteryLevel 100 --cellularBars 4 --wifiBars 3 || true
+  w 300 xcrun simctl install "$duo" "$app"
   # What this simctl offers for the displays and the hinge.
-  xcrun simctl io "$duo" enumerate 2>&1 | head -60 || true
+  w 60 xcrun simctl io "$duo" enumerate 2>&1 | head -60 || true
   xcrun simctl help 2>&1 | grep -iE 'fold|hinge|posture|display|open|close' || true
   xcrun simctl help io 2>&1 | grep -iE 'fold|hinge|posture|display' || true
   udid=$duo
@@ -61,11 +69,11 @@ if [ -n "$duo" ]; then
   shoot duo-server-light light stopped manage medium -server s1
   # Each display the simulator reports, if it can capture them apart.
   for d in internal external outer inner; do
-    if xcrun simctl io "$duo" screenshot --type=png --display="$d" "$out/ios-duo-display-$d.png" >/dev/null 2>&1; then
+    if w 60 xcrun simctl io "$duo" screenshot --type=png --display="$d" "$out/ios-duo-display-$d.png" >/dev/null 2>&1; then
       echo "ios-duo-display-$d.png"
     fi
   done
-  xcrun simctl shutdown "$duo" || true
+  w 120 xcrun simctl shutdown "$duo" || true
 fi
 
 # Regular width: iPad, where the VPN box is a side panel and the tabs can
@@ -75,19 +83,19 @@ for kind in "iPad Pro 13-inch" "iPad Air 13-inch" "iPad"; do
   [ -n "$wide" ] && break
 done
 if [ -n "${wide:-}" ]; then
-  echo "wide simulator $kind $wide"
-  xcrun simctl boot "$wide" 2>/dev/null || true
-  xcrun simctl bootstatus "$wide" -b
-  xcrun simctl status_bar "$wide" override --time 9:41 --batteryState charged --batteryLevel 100 --wifiBars 3 || true
-  xcrun simctl install "$wide" "$app"
+  step "wide simulator $kind $wide"
+  w 300 xcrun simctl boot "$wide" 2>/dev/null || true
+  w 900 xcrun simctl bootstatus "$wide" -b
+  w 120 xcrun simctl status_bar "$wide" override --time 9:41 --batteryState charged --batteryLevel 100 --wifiBars 3 || true
+  w 300 xcrun simctl install "$wide" "$app"
   udid=$wide
   tag=$(echo "$kind" | tr 'A-Z ' 'a-z-' | sed 's/-13-inch//')
   shoot "$tag-connected-light" light connected home medium
   shoot "$tag-home-dark" dark stopped home medium
 fi
 
-echo "== macOS"
-xcodebuild -project VPNHubDemo.xcodeproj -scheme DemoMac -destination 'platform=macOS' \
+step "== macOS"
+w 1800 xcodebuild -project VPNHubDemo.xcodeproj -scheme DemoMac -destination 'platform=macOS' \
   -derivedDataPath build -quiet build
 mac=build/Build/Products/Debug/DemoMac.app/Contents/MacOS/DemoMac
 macshot() { # name style status tab [extra args]

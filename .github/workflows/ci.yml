@@ -113,7 +113,7 @@ jobs:
   apple:
     name: iPhone / Mac SwiftUI (build + screenshots)
     runs-on: xcode-27  # iOS 27.1+ SDK and the iPhone Duo simulator
-    timeout-minutes: 45
+    timeout-minutes: 75
     steps:
       # This repository uses SHA-256 object IDs, which actions/checkout
       # does not support yet, so check out with plain git.
@@ -135,7 +135,9 @@ jobs:
         if: always()
         with:
           name: apple-screenshots
-          path: apple-shots/*.png
+          path: |
+            apple-shots/*.png
+            apple-shots/log.txt
           if-no-files-found: ignore
 
   shell:
