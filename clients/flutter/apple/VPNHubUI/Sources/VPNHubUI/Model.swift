@@ -279,9 +279,14 @@ public final class AppModel: ObservableObject {
         }
     }
 
-    private func loadMap() {
-        guard world == nil else { return }
+    private var loadingMap = false
+
+    /// Loads the world outline once; again if it failed.
+    func loadMap() {
+        guard world == nil, !loadingMap else { return }
+        loadingMap = true
         Task {
+            defer { loadingMap = false }
             if let data = try? await backend.call("mapData", nil) as? Data {
                 world = WorldOutline(data)
             }

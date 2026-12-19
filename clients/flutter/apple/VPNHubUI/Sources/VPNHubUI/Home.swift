@@ -29,6 +29,7 @@ struct MapLayer: View {
                 model.select(profile: id)
             }
         }
+        .onAppear { if model.ready { model.loadMap() } }
     }
 
     /// Hosts at the same place share one pin, named after the one in use.

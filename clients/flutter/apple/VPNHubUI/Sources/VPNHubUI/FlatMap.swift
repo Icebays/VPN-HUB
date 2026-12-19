@@ -347,7 +347,10 @@ struct FlatMapView: View {
     private func draw(_ ctx: GraphicsContext, _ size: CGSize, at date: Date) {
         let col = palette
         ctx.fill(Path(CGRect(origin: .zero, size: size)), with: .color(col.water))
-        guard let world, let cam = camera(at: date) else { return }
+        guard let world else { return }
+        // No camera yet (e.g. the size was unknown when the view appeared,
+        // as in a menu bar window built before it opens): aim from here.
+        let cam = camera(at: date) ?? keepInside(goal(size), size)
         let on = phase == .on
         // Tint the server's country, unless it is also yours (or the map
         // has it inside a bigger one, e.g. Hong Kong in China).

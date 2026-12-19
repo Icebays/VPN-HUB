@@ -301,6 +301,8 @@ jobs:
           osascript -e 'tell application "System Events" to tell process "VPN-HUB" to click menu bar item 1 of menu bar 2' || echo "could not click the menu bar icon"
           sleep 4
           screencapture -x smoke/macos.png
+          sleep 8
+          screencapture -x smoke/macos-later.png
           kill %1 || true
           tail -40 smoke/macos-out.txt || true
       - uses: actions/upload-artifact@v4

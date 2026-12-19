@@ -48,6 +48,10 @@ private struct WindowNumber: NSViewRepresentable {
         DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
             guard let w = v.window, let path = UserDefaults.standard.string(forKey: "windowFile") else { return }
             if UserDefaults.standard.bool(forKey: "dark") { NSApp.appearance = NSAppearance(named: .darkAqua) }
+            // Like the menu bar window: no close, minimise or zoom buttons.
+            for kind in [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton] {
+                w.standardWindowButton(kind)?.isHidden = true
+            }
             NSApp.activate(ignoringOtherApps: true)
             w.makeKeyAndOrderFront(nil)
             w.center()
