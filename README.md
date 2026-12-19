@@ -62,7 +62,10 @@
 
 ## v3.2.0 更新
 
-- **iPhone 和 Mac 改為原生 App**：所有畫面改用 Apple 的 SwiftUI 重寫，用系統本身的分頁列、導航列、按鈕、清單、表單、開關和彈出視窗；iOS 26 / macOS 26 起自動變成 Liquid Glass。連接框是可以往上拉的玻璃面板（小：狀態和按鈕；中：主機和線路；大：網絡狀況、所有線路、最近動態），Mac 是左邊側欄加地圖。連接、防封、智能選擇等邏輯跟 Android 版共用同一套程式。需要 iOS 16 / macOS 13 或以上。
+- **iPhone 和 Mac 改為原生 App**：所有畫面改用 Apple 的 SwiftUI 重寫，用系統本身的分頁列、導航列、按鈕、清單、表單、開關和彈出視窗；iOS 26 / macOS 26 起自動變成 Liquid Glass。連接框是可以往上拉的玻璃面板，好像「尋找」App 一樣一直伸到畫面底，分頁列浮在面板上（小：狀態和按鈕；中：主機和線路；大：網絡狀況、所有線路、最近動態）；主機和線路在上，連接、暫停、斷開按鈕固定在最底。連接按鈕是有顏色的 Liquid Glass，顏色跟隨狀態：未連接深藍、已受保護綠色、暫停中橙色。連接、防封、智能選擇等邏輯跟 Android 版共用同一套程式。需要 iOS 16 / macOS 13 或以上。
+- **Mac 改為選單列 App**：用 AppKit 寫，好像 Surfshark 一樣住在畫面頂的選單列（盾牌圖示跟隨連線狀態），按一下彈出細小視窗：上面是小地圖，中間是狀態、主機和線路，最底是連接按鈕和浮動的 Liquid Glass 分頁列；按鈕、開關和分段選擇在 macOS 26 都是 Liquid Glass。不佔 Dock，要結束就按右下角「⋯」或右鍵按選單列圖示。
+- **新增「管理」分頁（所有 App）**：用管理面板的用戶名和密碼登入任何 VPN-HUB 伺服器（Linux、Docker、OpenWrt），在 App 內查看伺服器狀態和警告、管理用戶（二維碼、分享鏈接、啟用、有效期、重設、刪除、新增）、開關協議、立即換端口、設定自動換端口、查看封鎖回報、更新伺服器和更改管理員密碼。App 不保存密碼，只保存 90 日有效的登入憑證（需要新版伺服器；舊版為 12 小時）；自簽憑證會先顯示指紋讓你確認。已配對的 VPN-HUB 路由器也在這裏；未配對時顯示「未有配對路由器」並提醒先配對，首頁「找到路由器 → 配對」的提示照舊保留。
+- **iPhone Duo、iPad 和橫向**：按 Apple 的指引用 size class 排版，不按機型：iPhone Duo 合上（外屏）時跟一般 iPhone 一樣；打開（內屏）、iPad 和橫向時變成左邊玻璃面板、右邊地圖，分頁可以收成側欄。CI 用最新的 Xcode 編譯；要在 iPhone Duo 內屏原生全螢幕顯示，需要用 Xcode 27.1（iOS 27.1 SDK）或以上編譯。
 - **地圖佔滿整個畫面**：地圖不再放在方框裏，而是鋪滿整個首頁，連接框浮在底部（Android / Windows / Linux 同樣）；iPhone 和 Mac 用離線的 Apple 風格平面地圖，跟隨深淺色，縮放有上限，不會放大到街道。大屏手機、摺疊手機打開後和平板會保持連接框大小，地圖顯示更多範圍。
 - **App 首頁世界地圖**：中間的花紋換成一張平面世界地圖（純色陸地、細線國界，跟隨深淺色）。未連接時地圖顯示所有主機和你目前的大約位置（按 IP 判斷，只到國家或城市），可以直接按地圖上的主機選擇，按正在用的主機就開啟線路選擇；原有的「主機」按鈕照用。按連接後，一條弧線從你的位置飛到主機，地圖自動放大到主機所在地區，連接成功後主機和所在國家變成綠色。可以用兩隻手指縮放、拖動地圖，雙擊回到自動視角。
 - **伺服器位置**：伺服器自動偵測自己所在的國家和城市，經訂閱告訴 App；如偵測不準（例如經 CDN），可在面板「設定 → 伺服器 → 伺服器位置」填國家代碼（如 `HK`）或機場代碼（如 `HKG`）。舊版伺服器沒有這項資料，App 在第一次連接後會自己記住出口位置。
@@ -166,13 +169,17 @@
 </tr>
 </table>
 
-### Mac（macOS，原生 SwiftUI）
+### Mac（macOS，原生 SwiftUI，選單列）
 
-<img src="docs/screenshots/app/macos-home.png" width="860">
+<table>
+<tr>
+<td align="center"><img src="docs/screenshots/app/macos-home.png" width="200"><br>已受保護</td>
+<td align="center"><img src="docs/screenshots/app/macos-home-dark.png" width="200"><br>深色模式</td>
+<td align="center"><img src="docs/screenshots/app/macos-settings.png" width="200"><br>設定</td>
+</tr>
+</table>
 
-<img src="docs/screenshots/app/macos-home-dark.png" width="860">
-
-<img src="docs/screenshots/app/macos-settings.png" width="860">
+按選單列的盾牌圖示彈出；不佔 Dock，按右下角「⋯」結束。
 
 ### Windows
 
@@ -527,7 +534,7 @@ clients/flutter/apple/Demo/screenshots.sh out
 | Docker 映像 | 實際建置並啟動，自動初始化、規則生效、面板可訪問；容器內從假 GitHub 發佈一鍵更新（PID 1 原地重新執行），重啟、重建容器後保持新版本，拉取更新映像後改用映像版本 |
 | App 核心邏輯（Linux 桌面版） | 整合測試 `integration_test/connect_test.dart`：匯入 → 連接 → 6 個協議逐一切換並實際傳輸 → 斷開 |
 | Android | 編譯通過（debug / release APK），原生 VPN 部分未在真機測試 |
-| iPhone / Mac 原生畫面 | CI 在 Xcode 26 編譯，示範資料在 iOS 26 模擬器和 macOS 26 執行並截圖；正式 App 在模擬器 / macOS 啟動並截圖（`smoke-ios`、`smoke-macos`）；VPN 部分未在真機測試 |
+| iPhone / Mac 原生畫面 | CI 用 runner 上最新的 Xcode（目前 26.6，未有 iPhone Duo 模擬器）編譯，示範資料在 iPhone、iPad 模擬器和 macOS 26 執行並截圖；正式 App 在模擬器啟動、在 macOS 從選單列打開並截圖（`smoke-ios`、`smoke-macos`）；iPhone Duo 和 VPN 部分未在真機測試 |
 | Windows | 由 CI 編譯，未在實機測試 |
 
 ## 目錄結構
