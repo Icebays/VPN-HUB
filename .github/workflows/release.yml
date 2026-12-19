@@ -210,7 +210,7 @@ jobs:
             sed -i.bak "s/^version: .*/version: ${RELEASE_TAG#v}+$n/" pubspec.yaml && rm pubspec.yaml.bak
           fi
           grep '^version:' pubspec.yaml
-      - run: xcodebuild -version
+      - run: apple/select-xcode.sh
       - name: Build Vpnhubcore + HevSocks5Tunnel frameworks
         run: ios/scripts/build-frameworks.sh
       - run: flutter build ios --release --no-codesign
@@ -281,6 +281,7 @@ jobs:
             sed -i.bak "s/^version: .*/version: ${RELEASE_TAG#v}+$n/" pubspec.yaml && rm pubspec.yaml.bak
           fi
           grep '^version:' pubspec.yaml
+      - run: apple/select-xcode.sh
       - run: scripts/fetch-cores.sh macos
       - run: flutter build macos --release
       - name: Package DMG
@@ -296,8 +297,9 @@ jobs:
           app=build/macos/Build/Products/Release/VPN-HUB.app
           "$app/Contents/MacOS/VPN-HUB" > smoke/macos-out.txt 2>&1 &
           sleep 20
-          osascript -e 'tell application "VPN-HUB" to activate' || true
-          sleep 3
+          # It lives in the menu bar: open its window by clicking the icon.
+          osascript -e 'tell application "System Events" to tell process "VPN-HUB" to click menu bar item 1 of menu bar 2' || echo "could not click the menu bar icon"
+          sleep 4
           screencapture -x smoke/macos.png
           kill %1 || true
           tail -40 smoke/macos-out.txt || true

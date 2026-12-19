@@ -101,32 +101,26 @@ struct NetworkChip: View {
     }
 }
 
-/// Wraps a router id for `.sheet(item:)`.
-struct RouterID: Identifiable {
-    let id: String
+/// The top of the VPN box: messages, the router on this network, the state.
+struct PanelTop: View {
+    @Binding var sheet: PanelSheet?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            MessageRow()
+            RouterBanner(picker: $sheet)
+            StatusHeader()
+        }
+    }
 }
 
-/// Everything the panel holds, top to bottom: the summary (state and the
-/// buttons), the host and line, then network, lines and activity.
-struct PanelContent: View {
+/// What the expanded box adds: network, every line, recent activity.
+struct PanelMore: View {
     @EnvironmentObject var model: AppModel
-    @Binding var sheet: PanelSheet?
-    @Binding var router: RouterID?
-    var onSummaryHeight: (CGFloat) -> Void = { _ in }
-    var onRowsHeight: (CGFloat) -> Void = { _ in }
 
     var body: some View {
         let s = model.state
         VStack(alignment: .leading, spacing: 18) {
-            VStack(alignment: .leading, spacing: 14) {
-                MessageRow()
-                RouterBanner(picker: $sheet, openRouter: Binding(get: { router?.id }, set: { router = $0.map { RouterID(id: $0) } }))
-                StatusHeader()
-                VpnActions()
-            }
-            .background(Measure(onChange: onSummaryHeight))
-            HostAndLine(picker: $sheet)
-                .background(Measure(onChange: onRowsHeight))
             Divider()
             NetworkSection()
             if s.active != nil {
@@ -162,48 +156,56 @@ struct Measure: View {
 struct HomeView: View {
     @EnvironmentObject var model: AppModel
     @State private var sheet: PanelSheet?
-    @State private var router: RouterID?
+    #if os(iOS)
+    @Environment(\.horizontalSizeClass) private var width
+    @Environment(\.verticalSizeClass) private var height
+    #endif
 
     var body: some View {
         content
             .sheet(item: $sheet) { which in
                 Group {
                     switch which {
-                    case .hosts: HostPicker()
+                    case .hosts, .network: HostPicker()
                     case .lines: LinePicker()
-                    case .network: LinePicker()
                     case .pairRouter: PairRouterView(host: model.state.lanRouter?.host ?? "", name: model.state.lanRouter?.name ?? "OpenWrt")
                     }
                 }
                 .environmentObject(model)
                 .presentationDetents([.medium, .large])
-            }
-            .sheet(item: $router) { r in
-                NavigationStack {
-                    RouterView(routerID: r.id)
-                }
-                .environmentObject(model)
+                #if os(macOS)
+                .frame(width: 360, height: 460)
+                #endif
             }
     }
 
     @ViewBuilder
     private var content: some View {
         #if os(iOS)
-        PhoneHome(sheet: $sheet, router: $router)
+        // Apple's advice for iPhone Duo: lay out by size class, not by
+        // device. Compact width (outer display, every other iPhone in
+        // portrait): the pull-up sheet. Regular width (iPhone Duo open,
+        // iPad) or a short landscape screen: a side panel over the map.
+        if width == .regular || height == .compact {
+            SideHome(sheet: $sheet)
+        } else {
+            PhoneHome(sheet: $sheet)
+        }
         #else
-        MacHome(sheet: $sheet, router: $router)
+        MacHome(sheet: $sheet)
         #endif
     }
 }
 
 #if os(iOS)
-/// iPhone: the map under everything, the place and network at the top, the
-/// VPN box in a Liquid Glass sheet you pull up: small (state and buttons),
-/// medium (host and line) or large (network, lines, activity).
+/// Compact width: the map under everything, the place and network at the
+/// top, the VPN box in a Liquid Glass sheet you pull up. Top to bottom:
+/// state, host and line, (more,) then the buttons, which always show.
+/// Small: state and buttons; medium: with host and line; large: with
+/// network, lines and activity.
 struct PhoneHome: View {
     @EnvironmentObject var model: AppModel
     @Binding var sheet: PanelSheet?
-    @Binding var router: RouterID?
 
     enum Detent { case small, medium, large }
 
@@ -217,12 +219,14 @@ struct PhoneHome: View {
         default: .medium
         }
     }
+
     @State private var drag: CGFloat = 0
-    @State private var summary: CGFloat = 150
+    @State private var top: CGFloat = 70
     @State private var rows: CGFloat = 130
+    @State private var actions: CGFloat = 80
     @State private var lastPhase: Phase?
 
-    private let grabber: CGFloat = 22, pad: CGFloat = 18
+    private let grabber: CGFloat = 22, pad: CGFloat = 18, rowsPad: CGFloat = 14
 
     var body: some View {
         GeometryReader { geo in
@@ -232,9 +236,9 @@ struct PhoneHome: View {
                 MapLayer(
                     insets: EdgeInsets(
                         top: geo.safeAreaInsets.top + 60,
-                        leading: 0,
+                        leading: geo.safeAreaInsets.leading,
                         bottom: min(height(detent, heights), heights.medium) + geo.safeAreaInsets.bottom + 10,
-                        trailing: 0
+                        trailing: geo.safeAreaInsets.trailing
                     ),
                     sheet: $sheet
                 )
@@ -271,8 +275,8 @@ struct PhoneHome: View {
 
     private func sizes(_ room: CGFloat) -> (small: CGFloat, medium: CGFloat, large: CGFloat) {
         let large = max(room - 64, 260)
-        let small = min(grabber + summary + pad, large)
-        let medium = min(small + 18 + rows, large)
+        let small = min(grabber + top + actions + 6, large)
+        let medium = min(small + rows + rowsPad * 2, large)
         return (small, medium, large)
     }
 
@@ -297,12 +301,25 @@ struct PhoneHome: View {
                 .accessibilityAction {
                     withAnimation { detent = detent == .large ? .small : detent == .small ? .medium : .large }
                 }
+            PanelTop(sheet: $sheet)
+                .padding(.horizontal, pad)
+                .background(Measure { top = $0 })
             ScrollView {
-                PanelContent(sheet: $sheet, router: $router, onSummaryHeight: { summary = $0 }, onRowsHeight: { rows = $0 })
-                    .padding(.horizontal, pad)
-                    .padding(.bottom, pad + 10)
+                VStack(alignment: .leading, spacing: 18) {
+                    HostAndLine(picker: $sheet)
+                        .background(Measure { rows = $0 })
+                    PanelMore()
+                }
+                .padding(.horizontal, pad)
+                .padding(.vertical, rowsPad)
             }
             .scrollDisabled(detent != .large)
+            .frame(maxHeight: .infinity)
+            VpnActions()
+                .padding(.horizontal, pad)
+                .padding(.top, 4)
+                .padding(.bottom, pad)
+                .background(Measure { actions = $0 })
         }
         .frame(height: h, alignment: .top)
         .clipShape(RoundedRectangle(cornerRadius: 34, style: .continuous))
@@ -324,40 +341,101 @@ struct PhoneHome: View {
             }
     }
 }
+
+/// Regular width (iPhone Duo open, iPad) and landscape: the map fills the
+/// screen and the VPN box is a full-height glass panel on the leading side,
+/// inside the safe area (which on iPhone Duo differs side to side).
+struct SideHome: View {
+    @EnvironmentObject var model: AppModel
+    @Binding var sheet: PanelSheet?
+    @State private var lastPhase: Phase?
+
+    private let gap: CGFloat = 12
+
+    var body: some View {
+        GeometryReader { geo in
+            let safe = geo.safeAreaInsets
+            let width = min(400, max(320, geo.size.width * 0.4))
+            ZStack(alignment: .topLeading) {
+                MapLayer(
+                    insets: EdgeInsets(top: safe.top + 56, leading: safe.leading + width + gap * 2, bottom: safe.bottom + gap, trailing: safe.trailing),
+                    sheet: $sheet
+                )
+                .ignoresSafeArea()
+
+                VStack(spacing: 0) {
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 18) {
+                            PanelTop(sheet: $sheet)
+                            HostAndLine(picker: $sheet)
+                            PanelMore()
+                        }
+                        .padding(20)
+                    }
+                    VpnActions()
+                        .padding(.horizontal, 20)
+                        .padding(.vertical, 16)
+                }
+                .frame(width: width)
+                .frame(maxHeight: .infinity)
+                .clipShape(RoundedRectangle(cornerRadius: 30, style: .continuous))
+                .glassBackground(RoundedRectangle(cornerRadius: 30, style: .continuous))
+                .shadow(color: .black.opacity(0.12), radius: 18, y: 4)
+                .padding(.leading, gap)
+                .padding(.vertical, gap)
+
+                HStack(alignment: .top) {
+                    PlaceChip()
+                    Spacer()
+                    NetworkChip {}
+                }
+                .padding(.leading, width + gap * 2)
+                .padding(.trailing, 16)
+                .padding(.top, gap)
+            }
+        }
+        .onChange(of: model.state.phase) { p in
+            if let last = lastPhase { feel(last, p) }
+            lastPhase = p
+        }
+        .onAppear { lastPhase = model.state.phase }
+    }
+}
 #endif
 
 #if os(macOS)
-/// Mac: the map fills the window; the VPN box, network, lines and activity
-/// are in a glass panel on the left.
+/// Mac, in the menu bar window: a short map on top, then the state, host
+/// and line (and more as you scroll), and the buttons at the bottom.
 struct MacHome: View {
     @EnvironmentObject var model: AppModel
     @Binding var sheet: PanelSheet?
-    @Binding var router: RouterID?
-    @State private var lastPhase: Phase?
-
-    private let width: CGFloat = 380, gap: CGFloat = 14
 
     var body: some View {
-        ZStack(alignment: .topLeading) {
-            MapLayer(insets: EdgeInsets(top: gap, leading: width + gap * 2, bottom: gap, trailing: 0), sheet: $sheet)
-                .ignoresSafeArea()
+        VStack(spacing: 0) {
+            ZStack(alignment: .top) {
+                MapLayer(insets: EdgeInsets(top: 46, leading: 0, bottom: 6, trailing: 0), sheet: $sheet)
+                HStack(alignment: .top) {
+                    PlaceChip()
+                    Spacer()
+                    NetworkChip {}
+                }
+                .padding(10)
+            }
+            .frame(height: 200)
+            .clipped()
             ScrollView {
-                PanelContent(sheet: $sheet, router: $router)
-                    .padding(20)
+                VStack(alignment: .leading, spacing: 16) {
+                    PanelTop(sheet: $sheet)
+                    HostAndLine(picker: $sheet)
+                    PanelMore()
+                }
+                .padding(16)
             }
-            .frame(width: width)
-            .glassBackground(RoundedRectangle(cornerRadius: 24, style: .continuous))
-            .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
-            .shadow(color: .black.opacity(0.15), radius: 18, y: 4)
-            .padding(gap)
-            HStack {
-                PlaceChip()
-                Spacer()
-            }
-            .padding(.leading, width + gap * 3)
-            .padding(.top, gap + 6)
+            Divider()
+            VpnActions()
+                .padding(.horizontal, 16)
+                .padding(.vertical, 12)
         }
-        .navigationTitle("連接")
     }
 }
 #endif

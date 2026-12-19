@@ -24,14 +24,19 @@ struct DemoApp: App {
     }
 
     var body: some Scene {
+        #if os(iOS)
         WindowGroup {
             VPNHubRoot(model: model)
-                #if os(macOS)
-                .background(WindowNumber())
-                #endif
         }
-        #if os(macOS)
-        .defaultSize(width: 1240, height: 820)
+        #else
+        // The real app shows this in a menu bar window; a plain window
+        // of the same size is easier to capture.
+        WindowGroup {
+            VPNHubRoot(model: model)
+                .background(WindowNumber())
+        }
+        .windowStyle(.hiddenTitleBar)
+        .windowResizability(.contentSize)
         #endif
     }
 }
@@ -45,7 +50,6 @@ private struct WindowNumber: NSViewRepresentable {
             if UserDefaults.standard.bool(forKey: "dark") { NSApp.appearance = NSAppearance(named: .darkAqua) }
             NSApp.activate(ignoringOtherApps: true)
             w.makeKeyAndOrderFront(nil)
-            w.setContentSize(NSSize(width: 1240, height: 820))
             w.center()
             try? "\(w.windowNumber)".write(toFile: path, atomically: true, encoding: .utf8)
         }

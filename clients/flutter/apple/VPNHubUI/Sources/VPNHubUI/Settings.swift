@@ -38,31 +38,6 @@ struct SettingsView: View {
                     Text("在 VPN-HUB 路由器的網絡自動暫停")
                     Text("連上已翻牆的路由器（包括其下的子路由或旁路由）時暫停本機 VPN，離開後自動恢復。自己按連接則不會暫停")
                 }
-                ForEach(model.state.routers) { r in
-                    NavigationLink {
-                        RouterView(routerID: r.id, asSheet: false)
-                    } label: {
-                        Label {
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(r.name)
-                                Text("\(r.host) · 已配對").font(.caption).foregroundStyle(.secondary)
-                            }
-                        } icon: {
-                            Image(systemName: "wifi.router.fill").foregroundStyle(Color.brand)
-                        }
-                    }
-                }
-                if model.state.routers.isEmpty {
-                    Label {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text("尚未配對路由器")
-                            Text(model.state.lanRouter == nil ? "連上 VPN-HUB 路由器的 Wi-Fi 後，連接頁會出現配對入口" : "在連接頁按路由器卡片配對")
-                                .font(.caption).foregroundStyle(.secondary)
-                        }
-                    } icon: {
-                        Image(systemName: "wifi.router").foregroundStyle(.secondary)
-                    }
-                }
             }
 
             #if os(macOS)

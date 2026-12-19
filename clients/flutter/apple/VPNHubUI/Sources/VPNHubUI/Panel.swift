@@ -58,7 +58,9 @@ struct StatusHeader: View {
     }
 }
 
-/// Connect, or disconnect and pause, or resume.
+/// Connect, or disconnect and pause, or resume. The main button is
+/// coloured Liquid Glass that follows the state: navy to connect, green
+/// while connected, orange while paused.
 struct VpnActions: View {
     @EnvironmentObject var model: AppModel
 
@@ -69,10 +71,7 @@ struct VpnActions: View {
             switch phase {
             case .on:
                 HStack(spacing: 12) {
-                    Button { model.toggle() } label: {
-                        Label("斷開", systemImage: "power").frame(maxWidth: .infinity)
-                    }
-                    .glassButton()
+                    VpnButton(title: "斷開", symbol: "power", tint: .green) { model.toggle() }
                     Menu {
                         Button("暫停 15 分鐘") { model.pause(minutes: 15) }
                         Button("暫停 30 分鐘") { model.pause(minutes: 30) }
@@ -85,10 +84,7 @@ struct VpnActions: View {
                 }
             case .paused, .routerPaused:
                 HStack(spacing: 12) {
-                    Button { model.resume() } label: {
-                        Label("立即恢復", systemImage: "play.fill").frame(maxWidth: .infinity)
-                    }
-                    .glassButton(prominent: true)
+                    VpnButton(title: "立即恢復", symbol: "play.fill", tint: .orange) { model.resume() }
                     Button { model.disconnect() } label: {
                         Text("斷開").frame(maxWidth: .infinity)
                     }
@@ -96,26 +92,59 @@ struct VpnActions: View {
                 }
             case .off where s.profiles.isEmpty:
                 // Nothing to connect to yet.
-                Button { model.tab = .profiles } label: {
-                    Label("導入訂閱", systemImage: "qrcode.viewfinder").frame(maxWidth: .infinity)
-                }
-                .glassButton(prominent: true)
+                VpnButton(title: "導入訂閱", symbol: "qrcode.viewfinder", tint: .brand) { model.tab = .profiles }
             default:
                 let working = s.busy || phase == .connecting || phase == .stopping
-                Button { model.toggle() } label: {
-                    Label(
-                        phase == .connecting ? "連接中…" : phase == .stopping ? "斷開中…" : phase == .error ? "重試" : "連接",
-                        systemImage: "power"
-                    )
-                    .frame(maxWidth: .infinity)
-                }
-                .glassButton(prominent: true)
+                VpnButton(
+                    title: phase == .connecting ? "連接中…" : phase == .stopping ? "斷開中…" : phase == .error ? "重試" : "連接",
+                    symbol: "power",
+                    tint: .brand
+                ) { model.toggle() }
                 .disabled(working)
             }
         }
         .controlSize(.large)
         .capsuleButtons()
         .disabled(s.busy && phase != .connecting)
+    }
+}
+
+/// A full-width capsule in tinted Liquid Glass (iOS 26 / macOS 26); a
+/// filled button in that colour before.
+struct VpnButton: View {
+    let title: String
+    let symbol: String
+    let tint: Color
+    let action: () -> Void
+
+    @Environment(\.isEnabled) private var enabled
+
+    #if os(iOS)
+    private let height: CGFloat = 52
+    #else
+    private let height: CGFloat = 38
+    #endif
+
+    var body: some View {
+        if #available(iOS 26.0, macOS 26.0, *) {
+            Button(action: action) {
+                Label(title, systemImage: symbol)
+                    .font(.headline)
+                    .foregroundStyle(.white)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: height)
+                    .contentShape(Capsule())
+            }
+            .buttonStyle(.plain)
+            .glassEffect(.regular.tint(tint.opacity(enabled ? 0.85 : 0.45)).interactive(), in: Capsule())
+            .animation(.easeInOut(duration: 0.3), value: title)
+        } else {
+            Button(action: action) {
+                Label(title, systemImage: symbol).frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.borderedProminent)
+            .tint(tint)
+        }
     }
 }
 
@@ -393,13 +422,12 @@ struct ActivityList: View {
 struct RouterBanner: View {
     @EnvironmentObject var model: AppModel
     @Binding var picker: PanelSheet?
-    @Binding var openRouter: String?
 
     var body: some View {
         if let r = model.state.lanRouter {
             Button {
                 if r.paired {
-                    openRouter = r.id
+                    model.tab = .router
                 } else {
                     picker = .pairRouter
                 }

@@ -9,11 +9,15 @@ import VPNHubUI
 struct VPNHubApp: App {
   @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
 
+  // Like other VPN apps on the Mac: an icon in the menu bar that opens a
+  // small window; no Dock icon (LSUIElement).
   var body: some Scene {
-    WindowGroup {
+    MenuBarExtra {
       VPNHubRoot(model: delegate.model)
+    } label: {
+      VPNHubMenuIcon(model: delegate.model)
     }
-    .defaultSize(width: 1180, height: 780)
+    .menuBarExtraStyle(.window)
   }
 }
 
@@ -29,6 +33,7 @@ class AppDelegate: FlutterAppDelegate {
   lazy var model = AppModel(backend: FlutterBackend(messenger: engine.binaryMessenger))
 
   override func applicationDidFinishLaunching(_ notification: Notification) {
+    // Start the Dart side now, not when the menu is first opened.
     _ = model
   }
 
@@ -36,8 +41,9 @@ class AppDelegate: FlutterAppDelegate {
     urls.forEach { model.open($0) }
   }
 
+  // It lives in the menu bar: closing its window does not quit it.
   override func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
-    return true
+    return false
   }
 
   override func applicationSupportsSecureRestorableState(_ app: NSApplication) -> Bool {

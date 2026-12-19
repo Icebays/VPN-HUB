@@ -1,4 +1,7 @@
 import SwiftUI
+#if os(macOS)
+import AppKit
+#endif
 
 /// The whole app: give it an [AppModel] over the Dart backend (or the demo).
 public struct VPNHubRoot: View {
@@ -20,43 +23,129 @@ public struct VPNHubRoot: View {
     @ViewBuilder
     private var content: some View {
         #if os(iOS)
-        TabView(selection: $model.tab) {
-            HomeView()
-                .tabItem { Label("連接", systemImage: "shield.lefthalf.filled") }
-                .tag(AppTab.home)
-            NavigationStack { ProfilesView() }
-                .tabItem { Label("訂閱", systemImage: "server.rack") }
-                .tag(AppTab.profiles)
-            NavigationStack { SettingsView() }
-                .tabItem { Label("設定", systemImage: "gearshape") }
-                .tag(AppTab.settings)
+        // A tab bar on compact width; on regular width (iPhone Duo open,
+        // iPad) the system can show the tabs as a sidebar.
+        if #available(iOS 18.0, *) {
+            tabs.tabViewStyle(.sidebarAdaptable)
+        } else {
+            tabs
         }
         #else
-        NavigationSplitView {
-            List(AppTab.allCases, selection: Binding(get: { model.tab }, set: { if let t = $0 { model.tab = t } })) { t in
-                Label(t.title, systemImage: t.symbol).tag(t)
-            }
-            .navigationSplitViewColumnWidth(min: 170, ideal: 190, max: 240)
-        } detail: {
-            switch model.tab {
-            case .home: HomeView()
-            case .profiles: NavigationStack { ProfilesView() }
-            case .settings: NavigationStack { SettingsView() }
-            }
-        }
-        .frame(minWidth: 880, minHeight: 600)
+        MacMenu()
         #endif
+    }
+
+    #if os(iOS)
+    private var tabs: some View {
+        TabView(selection: $model.tab) {
+            HomeView()
+                .tabItem { Label(AppTab.home.title, systemImage: AppTab.home.symbol) }
+                .tag(AppTab.home)
+            NavigationStack { ProfilesView() }
+                .tabItem { Label(AppTab.profiles.title, systemImage: AppTab.profiles.symbol) }
+                .tag(AppTab.profiles)
+            NavigationStack { RouterTab() }
+                .tabItem { Label(AppTab.router.title, systemImage: AppTab.router.symbol) }
+                .tag(AppTab.router)
+            NavigationStack { SettingsView() }
+                .tabItem { Label(AppTab.settings.title, systemImage: AppTab.settings.symbol) }
+                .tag(AppTab.settings)
+        }
+    }
+    #endif
+}
+
+/// The menu bar icon (Mac): the shield follows the state.
+public struct VPNHubMenuIcon: View {
+    @ObservedObject var model: AppModel
+
+    public init(model: AppModel) {
+        self.model = model
+    }
+
+    public var body: some View {
+        let p = model.state.phase
+        Image(systemName: p == .on || p == .routerPaused ? "checkmark.shield.fill" : p == .paused ? "pause.circle" : p == .connecting || p == .stopping ? "shield.lefthalf.filled" : "shield")
+            .accessibilityLabel("VPN-HUB：\(p.title)")
     }
 }
 
+#if os(macOS)
+/// Mac: a small window under the menu bar icon, like other VPN apps. The
+/// page on top, the four sections and a menu (quit) at the bottom.
+struct MacMenu: View {
+    @EnvironmentObject var model: AppModel
+
+    var body: some View {
+        VStack(spacing: 0) {
+            Group {
+                switch model.tab {
+                case .home: HomeView()
+                case .profiles: page(.profiles) { ProfilesView() }
+                case .router: page(.router) { RouterTab() }
+                case .settings: page(.settings) { SettingsView() }
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            Divider()
+            HStack(spacing: 2) {
+                ForEach(AppTab.allCases) { t in
+                    Button {
+                        model.tab = t
+                    } label: {
+                        VStack(spacing: 3) {
+                            Image(systemName: t.symbol).font(.system(size: 15, weight: .medium))
+                            Text(t.title).font(.caption2)
+                        }
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 6)
+                        .foregroundStyle(model.tab == t ? Color.brand : Color.secondary)
+                        .background(model.tab == t ? Color.brand.opacity(0.12) : .clear, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                }
+                Menu {
+                    Button("結束 VPN-HUB") { NSApp.terminate(nil) }
+                } label: {
+                    Image(systemName: "ellipsis.circle").font(.system(size: 15))
+                }
+                .menuStyle(.borderlessButton)
+                .menuIndicator(.hidden)
+                .fixedSize()
+                .padding(.horizontal, 6)
+                .help("更多")
+            }
+            .padding(.horizontal, 8)
+            .padding(.vertical, 6)
+        }
+        .frame(width: 380, height: 640)
+    }
+
+    private func page<V: View>(_ t: AppTab, @ViewBuilder _ content: () -> V) -> some View {
+        VStack(spacing: 0) {
+            HStack {
+                Text(t.title).font(.title3.weight(.bold))
+                Spacer()
+            }
+            .padding(.horizontal, 18)
+            .padding(.top, 14)
+            .padding(.bottom, 4)
+            content()
+        }
+    }
+}
+#endif
+
 enum AppTab: String, CaseIterable, Identifiable {
-    case home, profiles, settings
+    case home, profiles, router, settings
     var id: String { rawValue }
 
     var title: String {
         switch self {
         case .home: "連接"
         case .profiles: "訂閱"
+        case .router: "路由器"
         case .settings: "設定"
         }
     }
@@ -65,6 +154,7 @@ enum AppTab: String, CaseIterable, Identifiable {
         switch self {
         case .home: "shield.lefthalf.filled"
         case .profiles: "server.rack"
+        case .router: "wifi.router"
         case .settings: "gearshape"
         }
     }

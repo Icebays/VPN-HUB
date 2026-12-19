@@ -128,7 +128,7 @@ jobs:
           auth="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$TOKEN" | base64 | tr -d '\n')"
           git -c http.extraheader="$auth" fetch -q --depth 1 origin "${GITHUB_SHA}"
           git checkout -q --detach FETCH_HEAD
-      - run: xcodebuild -version
+      - run: clients/flutter/apple/select-xcode.sh
       - run: brew install xcodegen
       - run: clients/flutter/apple/Demo/screenshots.sh "$PWD/apple-shots"
       - uses: actions/upload-artifact@v4
@@ -161,4 +161,4 @@ jobs:
             clients/openwrt/install.sh clients/openwrt/vpnhub-client server/scripts/build-release.sh packaging/openwrt/build-packages.sh packaging/openwrt/build-sing-box.sh \
             packaging/openwrt/make-bundles.sh \
             clients/flutter/scripts/fetch-cores.sh clients/flutter/ios/scripts/build-frameworks.sh \
-            clients/flutter/apple/Demo/screenshots.sh
+            clients/flutter/apple/Demo/screenshots.sh clients/flutter/apple/select-xcode.sh

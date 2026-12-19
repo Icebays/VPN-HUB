@@ -160,7 +160,7 @@ struct PairRouterView: View {
             .onAppear { focused = true }
         }
         #if os(macOS)
-        .frame(minWidth: 420, minHeight: 300)
+        .frame(width: 360, height: 340)
         #endif
     }
 
@@ -604,7 +604,7 @@ struct DeviceSheet: View {
         }
         .presentationDetents([.medium, .large])
         #if os(macOS)
-        .frame(minWidth: 400, minHeight: 360)
+        .frame(width: 360, height: 420)
         #endif
     }
 }
@@ -653,7 +653,7 @@ struct AddDomainSheet: View {
         }
         .presentationDetents([.medium])
         #if os(macOS)
-        .frame(minWidth: 400, minHeight: 260)
+        .frame(width: 360, height: 280)
         #endif
     }
 

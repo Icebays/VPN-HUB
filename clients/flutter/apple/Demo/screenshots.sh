@@ -36,8 +36,27 @@ shoot connected-dark dark connected home small
 shoot panel-light light connected home large
 shoot profiles-light light connected profiles medium
 shoot settings-dark dark connected settings medium
+shoot router-light light stopped router medium
 # The location arrives after the map is up: the map must move to it.
 shoot late-location light stopped home medium -lateMe YES
+
+# Regular width: iPhone Duo open (if this Xcode has it) and iPad, where the
+# VPN box is a side panel and the tabs can become a sidebar.
+for kind in "iPhone Duo" "iPad Pro 13-inch" "iPad Air 13-inch" "iPad"; do
+  wide=$(xcrun simctl list devices available | grep -F "    $kind" | head -1 | sed -E 's/.*\(([0-9A-F-]{36})\).*/\1/' || true)
+  [ -n "$wide" ] && break
+done
+if [ -n "${wide:-}" ]; then
+  echo "wide simulator $kind $wide"
+  xcrun simctl boot "$wide" 2>/dev/null || true
+  xcrun simctl bootstatus "$wide" -b
+  xcrun simctl status_bar "$wide" override --time 9:41 --batteryState charged --batteryLevel 100 --wifiBars 3 || true
+  xcrun simctl install "$wide" "$app"
+  udid=$wide
+  tag=$(echo "$kind" | tr 'A-Z ' 'a-z-' | sed 's/-13-inch//')
+  shoot "$tag-connected-light" light connected home medium
+  shoot "$tag-home-dark" dark stopped home medium
+fi
 
 echo "== macOS"
 xcodebuild -project VPNHubDemo.xcodeproj -scheme DemoMac -destination 'platform=macOS' \
@@ -63,4 +82,4 @@ macshot() { # name style status tab
 macshot home-light light connected home
 macshot home-dark dark stopped home
 macshot settings-light light connected settings
-macshot profiles-dark dark connected profiles
+macshot router-dark dark stopped router
