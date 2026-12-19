@@ -27,10 +27,10 @@ struct MapCamera: Equatable {
 /// to go back.
 struct FlatMapView: View {
     let world: WorldOutline?
-    let pins: [MapPin]
-    let selected: String?
-    let me: Coord?
-    let phase: MapPhase
+    var pins: [MapPin]
+    var selected: String?
+    var me: Coord?
+    var phase: MapPhase
     /// Edges covered by the header and the sheet: the map frames what
     /// matters in the rest and keeps labels out from under them.
     var insets = EdgeInsets()
@@ -56,9 +56,30 @@ struct FlatMapView: View {
     @State private var size: CGSize = .zero
     @State private var tick = 0
 
+    /// The inputs of the latest render. An onChange action can run with
+    /// the view as it was before the change, so aiming reads these.
+    private final class Latest {
+        var pins: [MapPin] = []
+        var selected: String?
+        var me: Coord?
+        var phase: MapPhase = .idle
+        var insets = EdgeInsets()
+    }
+
+    @State private var latest = Latest()
+
+    private func keep() {
+        latest.pins = pins
+        latest.selected = selected
+        latest.me = me
+        latest.phase = phase
+        latest.insets = insets
+    }
+
     private static let moveTime = 1.1, arcTime = 1.3
 
     var body: some View {
+        let _ = keep()
         GeometryReader { geo in
             let now = Date()
             let running = animating(now)
@@ -222,6 +243,16 @@ struct FlatMapView: View {
     }
 
     private func aim(now: Bool = false) {
+        var v = self
+        v.pins = latest.pins
+        v.selected = latest.selected
+        v.me = latest.me
+        v.phase = latest.phase
+        v.insets = latest.insets
+        v.aimNow(now)
+    }
+
+    private func aimNow(_ now: Bool) {
         guard size.width > 0, !held else { return }
         var g = keepInside(goal(size), size)
         let current = camera(at: Date())

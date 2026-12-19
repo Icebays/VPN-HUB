@@ -9,6 +9,7 @@ import AppKit
 ///   -VPNHubDetent small|medium|large  (iPhone sheet)
 ///   -windowFile /path  (macOS: writes the window number, for screencapture)
 ///   -dark YES  (macOS: dark appearance)
+///   -lateMe YES  (the device's location arrives after 4 s, far away)
 @main
 struct DemoApp: App {
     @StateObject private var model: AppModel
@@ -16,7 +17,7 @@ struct DemoApp: App {
     init() {
         let d = UserDefaults.standard
         let map = Bundle.main.url(forResource: "world", withExtension: "bin")
-        let backend = DemoBackend(status: d.string(forKey: "status") ?? "stopped", map: map)
+        let backend = DemoBackend(status: d.string(forKey: "status") ?? "stopped", map: map, lateMe: d.bool(forKey: "lateMe"))
         let model = AppModel(backend: backend, demo: true)
         model.show(tab: d.string(forKey: "tab") ?? "home")
         _model = StateObject(wrappedValue: model)

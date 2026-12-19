@@ -21,11 +21,11 @@ xcrun simctl bootstatus "$udid" -b
 xcrun simctl status_bar "$udid" override --time 9:41 --batteryState charged --batteryLevel 100 --cellularBars 4 --wifiBars 3 || true
 xcrun simctl install "$udid" "$app"
 
-shoot() { # name appearance status tab detent
+shoot() { # name appearance status tab detent [extra args]
   xcrun simctl ui "$udid" appearance "$2"
   xcrun simctl terminate "$udid" "$id" 2>/dev/null || true
-  xcrun simctl launch "$udid" "$id" -status "$3" -tab "$4" -VPNHubDetent "$5" >/dev/null
-  sleep 6
+  xcrun simctl launch "$udid" "$id" -status "$3" -tab "$4" -VPNHubDetent "$5" "${@:6}" >/dev/null
+  sleep 7
   xcrun simctl io "$udid" screenshot --type=png "$out/ios-$1.png" >/dev/null
   echo "ios-$1.png"
 }
@@ -36,6 +36,8 @@ shoot connected-dark dark connected home small
 shoot panel-light light connected home large
 shoot profiles-light light connected profiles medium
 shoot settings-dark dark connected settings medium
+# The location arrives after the map is up: the map must move to it.
+shoot late-location light stopped home medium -lateMe YES
 
 echo "== macOS"
 xcodebuild -project VPNHubDemo.xcodeproj -scheme DemoMac -destination 'platform=macOS' \

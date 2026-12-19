@@ -19,10 +19,22 @@ public final class DemoBackend: Backend {
     private var events: [[String: Any]] = []
     private var lanRouter = true
     private var paired = false
+    /// Where the device is; with lateMe it arrives after a few seconds, as
+    /// when the app asks Cloudflare.
+    private var meKnown = true
+    private let late: Bool
 
     /// [status]: stopped, connecting or connected. [map]: world.bin.
-    public init(status: String = "stopped", map: URL? = nil) {
+    public init(status: String = "stopped", map: URL? = nil, lateMe: Bool = false) {
         self.status = status
+        late = lateMe
+        if lateMe {
+            meKnown = false
+            DispatchQueue.main.asyncAfter(deadline: .now() + 4) { [weak self] in
+                self?.meKnown = true
+                self?.push()
+            }
+        }
         mapData = map.flatMap { try? Data(contentsOf: $0) }
         let now = Date().timeIntervalSince1970 * 1000
         if status == "connected" { connectedSince = now - 47 * 60_000 }
@@ -63,7 +75,6 @@ public final class DemoBackend: Backend {
         var s: [String: Any] = [
             "status": status, "paused": false, "autoPaused": false, "busy": status == "connecting",
             "activeId": activeId, "profiles": Self.profiles,
-            "me": ["lon": 114.06, "lat": 22.54], "mePlace": "中國",
             "settings": settings, "selectedNode": selectedNode, "autoNode": "vless",
             "delays": ["vless": 52, "hy2": -1, "ss": 61, "wg": 48],
             "diagnosis": ["condition": "udpRestricted", "best": "vless", "suspect": ["hy2"], "suspectProtos": []],
@@ -72,6 +83,12 @@ public final class DemoBackend: Backend {
             "routers": paired ? [["id": "r1", "name": "客廳 OpenWrt", "host": "192.168.1.1"]] : [],
             "events": events, "platform": "ios",
         ]
+        if meKnown {
+            // Shenzhen; far away (San Francisco) for the late case, so the
+            // map has to move.
+            s["me"] = late ? ["lon": -122.4, "lat": 37.6] : ["lon": 114.06, "lat": 22.54]
+            s["mePlace"] = late ? "美國" : "中國"
+        }
         if let connectedSince { s["connectedSince"] = connectedSince }
         if lanRouter { s["lanRouter"] = ["id": "r1", "name": "客廳 OpenWrt", "host": "192.168.1.1", "paired": paired] }
         return s
