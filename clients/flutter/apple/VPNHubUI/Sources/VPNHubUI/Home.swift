@@ -202,7 +202,8 @@ struct HomeView: View {
 /// top, the VPN box in a Liquid Glass sheet you pull up. Top to bottom:
 /// state, host and line, (more,) then the buttons, which always show.
 /// Small: state and buttons; medium: with host and line; large: with
-/// network, lines and activity.
+/// network, lines and activity. Like Find My, the card runs down to the
+/// bottom of the screen and the tab bar floats on it.
 struct PhoneHome: View {
     @EnvironmentObject var model: AppModel
     @Binding var sheet: PanelSheet?
@@ -227,6 +228,8 @@ struct PhoneHome: View {
     @State private var lastPhase: Phase?
 
     private let grabber: CGFloat = 22, pad: CGFloat = 18, rowsPad: CGFloat = 14
+    /// Gap between the card and the screen's sides and bottom.
+    private let edge: CGFloat = 8
 
     var body: some View {
         GeometryReader { geo in
@@ -255,10 +258,13 @@ struct PhoneHome: View {
                     Spacer()
                 }
 
-                panel(h)
+                // Under the tab bar too: its height is the bottom safe area.
+                let under = max(geo.safeAreaInsets.bottom - edge, 0)
+                panel(h, under: under)
                     .frame(maxWidth: 560)
-                    .padding(.horizontal, 10)
-                    .padding(.bottom, 6)
+                    .padding(.horizontal, edge)
+                    .padding(.bottom, edge)
+                    .offset(y: geo.safeAreaInsets.bottom)
                     .simultaneousGesture(dragGesture(heights), including: detent == .large ? .subviews : .all)
             }
         }
@@ -288,7 +294,8 @@ struct PhoneHome: View {
         }
     }
 
-    private func panel(_ h: CGFloat) -> some View {
+    /// [h]: the part above the tab bar; [under]: the part behind it.
+    private func panel(_ h: CGFloat, under: CGFloat) -> some View {
         VStack(spacing: 0) {
             Capsule()
                 .fill(Color.secondary.opacity(0.45))
@@ -320,11 +327,20 @@ struct PhoneHome: View {
                 .padding(.top, 4)
                 .padding(.bottom, pad)
                 .background(Measure { actions = $0 })
+            Color.clear.frame(height: under)
         }
-        .frame(height: h, alignment: .top)
-        .clipShape(RoundedRectangle(cornerRadius: 34, style: .continuous))
-        .glassBackground(RoundedRectangle(cornerRadius: 34, style: .continuous))
-        .shadow(color: .black.opacity(0.12), radius: 20, y: 6)
+        .frame(height: h + under, alignment: .top)
+        .clipShape(cardShape)
+        .glassBackground(cardShape)
+        .shadow(color: .black.opacity(0.12), radius: 20, y: -2)
+    }
+
+    /// Rounded on top; at the bottom, following the screen's corners.
+    private var cardShape: UnevenRoundedRectangle {
+        UnevenRoundedRectangle(
+            cornerRadii: RectangleCornerRadii(topLeading: 34, bottomLeading: 46, bottomTrailing: 46, topTrailing: 34),
+            style: .continuous
+        )
     }
 
     private func dragGesture(_ heights: (small: CGFloat, medium: CGFloat, large: CGFloat)) -> some Gesture {
