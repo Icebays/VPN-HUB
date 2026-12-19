@@ -85,26 +85,33 @@ shoot() { # name appearance status tab detent [extra args]; a failure skips the 
 duo=$(find_sim '^ +iPhone Duo \(' tail)
 if [ -n "$duo" ] && use "$duo"; then
   # Its screens: simctl needs one named. The device's own panels are
-  # display class 0 (the others are for capture and TV out).
+  # display class 0 (the others are for capture and TV out): the larger
+  # is the inner display, the other the outer one. It starts closed: the
+  # outer display on, the inner one off.
   w 120 xcrun simctl io "$udid" enumerate > "$out/duo-displays.txt" 2>&1 || true
-  cat "$out/duo-displays.txt"
-  panels=$(awk '/UUID:/ {u=$2} /Display class: 0/ {print u}' "$out/duo-displays.txt")
-  step "panels: $panels"
-  # What this simctl offers for the hinge, to open and close it.
-  xcrun simctl help 2>&1 || true
-  xcrun simctl io 2>&1 | head -80 || true
-  xcrun simctl ui 2>&1 | head -80 || true
-  first=$(echo "$panels" | head -1)
-  [ -n "$first" ] && snap_args=(--display="$first")
-  shoot duo-home-light light stopped home medium
-  n=0
-  for p in $panels; do
-    n=$((n + 1))
-    if snap "$udid" "$out/ios-duo-panel-$n.png" --display="$p"; then step "ios-duo-panel-$n.png ($p)"; fi
-  done
-  shoot duo-manage-light light stopped manage medium
-  shoot duo-connected-dark dark connected home small
-  shoot duo-server-light light stopped manage medium -server s1
+  panels=$(awk '/^Port:/ {u=""; c=""} /UUID:/ && u=="" {u=$2} /Display class:/ {c=$3} /Default width:/ && c=="0" {print $3, u}' "$out/duo-displays.txt" | sort -n)
+  step "panels (width uuid): $(echo "$panels" | tr '\n' ' ')"
+  outer=$(echo "$panels" | head -1 | cut -d' ' -f2)
+  inner=$(echo "$panels" | tail -1 | cut -d' ' -f2)
+
+  # Closed: the outer display.
+  snap_args=(--display="$outer")
+  shoot duo-closed-home-light light stopped home medium
+  shoot duo-closed-connected-dark dark connected home small
+  shoot duo-closed-manage-light light stopped manage medium
+
+  # Open: the inner display on, the outer one off.
+  if [ -n "$inner" ] && [ "$inner" != "$outer" ]; then
+    w 120 xcrun simctl io "$udid" screenConfig --display="$inner" power on || step "inner power on failed"
+    w 120 xcrun simctl io "$udid" screenConfig --display="$outer" power off || step "outer power off failed"
+    sleep 10
+    w 120 xcrun simctl io "$udid" enumerate 2>&1 | grep -E "UUID|Power state|Display class" || true
+    snap_args=(--display="$inner")
+    shoot duo-open-home-light light stopped home medium
+    shoot duo-open-connected-dark dark connected home small
+    shoot duo-open-manage-light light stopped manage medium
+    shoot duo-open-server-light light stopped manage medium -server s1
+  fi
   snap_args=()
   done_with
 fi
