@@ -229,8 +229,9 @@ struct PhoneHome: View {
     @State private var lastPhase: Phase?
 
     private let grabber: CGFloat = 22, pad: CGFloat = 18, rowsPad: CGFloat = 14
-    /// Gap between the card and the screen's sides and bottom.
-    private let edge: CGFloat = 8
+    /// The card runs to the screen's sides and bottom, so the tab bar
+    /// floats inside it with the same margin on every side.
+    private let edge: CGFloat = 0
 
     var body: some View {
         GeometryReader { geo in
@@ -336,10 +337,10 @@ struct PhoneHome: View {
         .shadow(color: .black.opacity(0.12), radius: 20, y: -2)
     }
 
-    /// Rounded on top; at the bottom, following the screen's corners.
+    /// Rounded on top; at the bottom, the screen's own corners.
     private var cardShape: UnevenRoundedRectangle {
         UnevenRoundedRectangle(
-            cornerRadii: RectangleCornerRadii(topLeading: 34, bottomLeading: 46, bottomTrailing: 46, topTrailing: 34),
+            cornerRadii: RectangleCornerRadii(topLeading: 38, bottomLeading: 56, bottomTrailing: 56, topTrailing: 38),
             style: .continuous
         )
     }
