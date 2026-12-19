@@ -240,12 +240,14 @@ class _WorldMapState extends State<WorldMap> with TickerProviderStateMixin {
     _move.forward(from: 0);
   }
 
-  /// Keeps the view between the top and bottom of the map; east and west
-  /// it repeats.
+  /// Keeps the uncovered part of the view between the top and bottom of
+  /// the map (east and west it repeats). Only that part: under the card
+  /// the map may end, so places in the far south or north can still sit
+  /// above it.
   _Camera _keepInside(_Camera cam, Size size) {
-    final halfH = size.height / 2 / cam.s;
-    final lo = halfH, hi = Mercator.aspect - halfH;
-    final y = lo > hi ? Mercator.aspect / 2 : cam.c.dy.clamp(lo, hi);
+    final v = _visible(size);
+    final lo = (size.height / 2 - v.top) / cam.s, hi = Mercator.aspect - (v.bottom - size.height / 2) / cam.s;
+    final y = lo > hi ? Mercator.aspect / 2 - (v.center.dy - size.height / 2) / cam.s : cam.c.dy.clamp(lo, hi);
     return (c: Offset(cam.c.dx, y), s: cam.s);
   }
 
