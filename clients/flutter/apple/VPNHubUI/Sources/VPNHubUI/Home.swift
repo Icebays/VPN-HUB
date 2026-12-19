@@ -207,7 +207,16 @@ struct PhoneHome: View {
 
     enum Detent { case small, medium, large }
 
-    @State private var detent: Detent = .medium
+    @State private var detent: Detent = PhoneHome.firstDetent
+
+    /// Medium, unless a screenshot run asks (`-VPNHubDetent large`).
+    static var firstDetent: Detent {
+        switch UserDefaults.standard.string(forKey: "VPNHubDetent") {
+        case "small": .small
+        case "large": .large
+        default: .medium
+        }
+    }
     @State private var drag: CGFloat = 0
     @State private var summary: CGFloat = 150
     @State private var rows: CGFloat = 130

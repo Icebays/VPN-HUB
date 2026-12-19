@@ -1,0 +1,51 @@
+# The SwiftUI screens over sample data (no Flutter, no VPN), for CI
+# screenshots: brew install xcodegen && xcodegen generate
+name: VPNHubDemo
+options:
+  bundleIdPrefix: com.vpnhub.demo
+  deploymentTarget:
+    iOS: "16.0"
+    macOS: "13.0"
+packages:
+  VPNHubUI:
+    path: ../VPNHubUI
+targets:
+  DemoiOS:
+    type: application
+    platform: iOS
+    sources:
+      - Sources
+      - path: ../../assets/map/world.bin
+        buildPhase: resources
+    dependencies:
+      - package: VPNHubUI
+    info:
+      path: Generated/iOS-Info.plist
+      properties:
+        CFBundleDisplayName: VPN-HUB
+        UILaunchScreen: {}
+        UIApplicationSupportsIndirectInputEvents: true
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
+        "UISupportedInterfaceOrientations~ipad":
+          [UIInterfaceOrientationPortrait, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
+        NSCameraUsageDescription: 掃描 VPN-HUB 訂閱二維碼
+    settings:
+      PRODUCT_BUNDLE_IDENTIFIER: com.vpnhub.demo.ios
+      TARGETED_DEVICE_FAMILY: "1,2"
+      CODE_SIGNING_ALLOWED: NO
+  DemoMac:
+    type: application
+    platform: macOS
+    sources:
+      - Sources
+      - path: ../../assets/map/world.bin
+        buildPhase: resources
+    dependencies:
+      - package: VPNHubUI
+    info:
+      path: Generated/Mac-Info.plist
+      properties:
+        CFBundleDisplayName: VPN-HUB
+    settings:
+      PRODUCT_BUNDLE_IDENTIFIER: com.vpnhub.demo.mac
+      CODE_SIGN_IDENTITY: "-"
