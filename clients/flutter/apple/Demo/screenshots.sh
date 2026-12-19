@@ -42,77 +42,83 @@ w 1800 xcodebuild -project VPNHubDemo.xcodeproj -scheme DemoiOS -sdk iphonesimul
 app=build/Build/Products/Debug-iphonesimulator/DemoiOS.app
 id=com.vpnhub.demo.ios
 
-udid=$(xcrun simctl list devices available | grep -E '^ +iPhone [0-9]+ Pro \(' | head -1 | sed -E 's/.*\(([0-9A-F-]{36})\).*/\1/')
-[ -n "$udid" ] || udid=$(xcrun simctl list devices available | grep -E '^ +iPhone' | head -1 | sed -E 's/.*\(([0-9A-F-]{36})\).*/\1/')
-step "simulator $udid"
-w 300 xcrun simctl boot "$udid" 2>/dev/null || true
-w 900 xcrun simctl bootstatus "$udid" -b
-w 120 xcrun simctl status_bar "$udid" override --time 9:41 --batteryState charged --batteryLevel 100 --cellularBars 4 --wifiBars 3 || true
-w 300 xcrun simctl install "$udid" "$app"
+# One simulator at a time: the CI machine is small, and two booted
+# simulators (or a first boot of a new iOS) can slow it to a crawl.
+w 300 xcrun simctl shutdown all || true
 
-shoot() { # name appearance status tab detent [extra args]
-  w 120 xcrun simctl ui "$udid" appearance "$2"
-  w 120 xcrun simctl terminate "$udid" "$id" 2>/dev/null || true
-  w 120 xcrun simctl launch "$udid" "$id" -status "$3" -tab "$4" -VPNHubDetent "$5" "${@:6}" >/dev/null
-  sleep 7
-  snap "$udid" "$out/ios-$1.png" || step "no screenshot for ios-$1"
-  step "ios-$1.png"
+find_sim() { # name pattern (grep -E), first or last match
+  xcrun simctl list devices available | grep -E "$1" | "$2" -1 | sed -E 's/.*\(([0-9A-F-]{36})\).*/\1/' || true
 }
-shoot home-light light stopped home medium
-shoot home-dark dark stopped home medium
-shoot connected-light light connected home small
-shoot connected-dark dark connected home small
-shoot panel-light light connected home large
-shoot profiles-light light connected profiles medium
-shoot settings-dark dark connected settings medium
-shoot manage-light light stopped manage medium
-shoot server-light light stopped manage medium -server s1
-# The location arrives after the map is up: the map must move to it.
-shoot late-location light stopped home medium -lateMe YES
 
-# iPhone Duo (Xcode 27.1 or later): closed, the outer display (compact
-# width, bars on the side); open, the inner display (regular width).
-duo=$(xcrun simctl list devices available | grep -F "    iPhone Duo (" | tail -1 | sed -E 's/.*\(([0-9A-F-]{36})\).*/\1/' || true)
-if [ -n "$duo" ]; then
-  step "iPhone Duo simulator $duo"
-  w 300 xcrun simctl boot "$duo" 2>/dev/null || true
-  w 900 xcrun simctl bootstatus "$duo" -b || step "iPhone Duo did not finish booting"
-  w 120 xcrun simctl status_bar "$duo" override --time 9:41 --batteryState charged --batteryLevel 100 --cellularBars 4 --wifiBars 3 || true
-  w 300 xcrun simctl install "$duo" "$app"
-  # What this simctl offers for the displays and the hinge.
-  w 60 xcrun simctl io "$duo" enumerate 2>&1 | head -60 || true
-  xcrun simctl help 2>&1 | grep -iE 'fold|hinge|posture|display|open|close' || true
-  xcrun simctl help io 2>&1 | grep -iE 'fold|hinge|posture|display' || true
-  udid=$duo
+use() { # udid: boot it, set the status bar, install the app
+  udid=$1
+  step "simulator $udid"
+  w 600 xcrun simctl boot "$udid" 2>/dev/null || true
+  w 1200 xcrun simctl bootstatus "$udid" -b || { step "did not finish booting"; return 1; }
+  w 300 xcrun simctl status_bar "$udid" override --time 9:41 --batteryState charged --batteryLevel 100 --cellularBars 4 --wifiBars 3 || true
+  w 600 xcrun simctl install "$udid" "$app" || { step "install failed"; return 1; }
+}
+
+done_with() {
+  w 300 xcrun simctl shutdown "$udid" || true
+}
+
+shoot() { # name appearance status tab detent [extra args]; a failure skips the shot only
+  w 300 xcrun simctl ui "$udid" appearance "$2" || true
+  w 300 xcrun simctl terminate "$udid" "$id" 2>/dev/null || true
+  if ! w 600 xcrun simctl launch "$udid" "$id" -status "$3" -tab "$4" -VPNHubDetent "$5" "${@:6}" >/dev/null; then
+    step "launch failed: ios-$1"
+    return 0
+  fi
+  sleep 8
+  if snap "$udid" "$out/ios-$1.png"; then step "ios-$1.png"; else step "no screenshot: ios-$1"; fi
+}
+
+# iPhone Duo first (Xcode 27.1 or later): closed, the outer display
+# (compact width, bars on the side); open, the inner display (regular
+# width). The simulator starts in one of them; the log shows its displays.
+duo=$(find_sim '^ +iPhone Duo \(' tail)
+if [ -n "$duo" ] && use "$duo"; then
+  w 120 xcrun simctl io "$udid" enumerate 2>&1 | head -60 || true
   shoot duo-home-light light stopped home medium
   shoot duo-connected-dark dark connected home small
   shoot duo-manage-light light stopped manage medium
   shoot duo-server-light light stopped manage medium -server s1
-  # Each display the simulator reports, if it can capture them apart.
   for d in internal external outer inner; do
-    if snap "$duo" "$out/ios-duo-display-$d.png" --display="$d"; then
-      echo "ios-duo-display-$d.png"
-    fi
+    if snap "$udid" "$out/ios-duo-display-$d.png" --display="$d"; then step "ios-duo-display-$d.png"; fi
   done
-  w 120 xcrun simctl shutdown "$duo" || true
+  done_with
+fi
+
+# iPhone.
+iphone=$(find_sim '^ +iPhone [0-9]+ Pro \(' head)
+[ -n "$iphone" ] || iphone=$(find_sim '^ +iPhone [0-9]' head)
+if use "$iphone"; then
+  shoot home-light light stopped home medium
+  shoot home-dark dark stopped home medium
+  shoot connected-light light connected home small
+  shoot connected-dark dark connected home small
+  shoot panel-light light connected home large
+  shoot profiles-light light connected profiles medium
+  shoot settings-dark dark connected settings medium
+  shoot manage-light light stopped manage medium
+  shoot server-light light stopped manage medium -server s1
+  # The location arrives after the map is up: the map must move to it.
+  shoot late-location light stopped home medium -lateMe YES
+  done_with
 fi
 
 # Regular width: iPad, where the VPN box is a side panel and the tabs can
 # become a sidebar.
 for kind in "iPad Pro 13-inch" "iPad Air 13-inch" "iPad"; do
-  wide=$(xcrun simctl list devices available | grep -F "    $kind" | head -1 | sed -E 's/.*\(([0-9A-F-]{36})\).*/\1/' || true)
+  wide=$(find_sim "^ +$kind" head)
   [ -n "$wide" ] && break
 done
-if [ -n "${wide:-}" ]; then
-  step "wide simulator $kind $wide"
-  w 300 xcrun simctl boot "$wide" 2>/dev/null || true
-  w 900 xcrun simctl bootstatus "$wide" -b
-  w 120 xcrun simctl status_bar "$wide" override --time 9:41 --batteryState charged --batteryLevel 100 --wifiBars 3 || true
-  w 300 xcrun simctl install "$wide" "$app"
-  udid=$wide
+if [ -n "${wide:-}" ] && use "$wide"; then
   tag=$(echo "$kind" | tr 'A-Z ' 'a-z-' | sed 's/-13-inch//')
   shoot "$tag-connected-light" light connected home medium
   shoot "$tag-home-dark" dark stopped home medium
+  done_with
 fi
 
 step "== macOS"
