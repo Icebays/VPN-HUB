@@ -175,6 +175,7 @@ jobs:
   ios:
     name: iOS IPA (unsigned)
     runs-on: xcode-27  # iOS 27.1+ SDK: iPhone Duo full screen and side bars; Liquid Glass
+    timeout-minutes: 90
     defaults:
       run:
         working-directory: clients/flutter
@@ -240,6 +241,14 @@ jobs:
           for _ in $(seq 60); do [ -s smoke/ios.png ] && break; sleep 0.5; done
           sleep 1; kill -9 "$pid" 2>/dev/null || true
           tail -40 smoke/ios-out.txt smoke/ios-err.txt || true
+      # A running simulator keeps the machine so busy that the steps after
+      # it (artifact upload, the Flutter cache) can stall for hours.
+      - name: Stop the simulator
+        if: always()
+        timeout-minutes: 3
+        run: |
+          xcrun simctl shutdown all || true
+          pkill -9 -f 'Simulator|CoreSimulator|launchd_sim' || true
       - uses: actions/upload-artifact@v4
         continue-on-error: true
         with:
