@@ -62,6 +62,8 @@
 
 ## v3.2.0 更新
 
+- **iPhone 和 Mac 改為原生 App**：所有畫面改用 Apple 的 SwiftUI 重寫，用系統本身的分頁列、導航列、按鈕、清單、表單、開關和彈出視窗；iOS 26 / macOS 26 起自動變成 Liquid Glass。連接框是可以往上拉的玻璃面板（小：狀態和按鈕；中：主機和線路；大：網絡狀況、所有線路、最近動態），Mac 是左邊側欄加地圖。連接、防封、智能選擇等邏輯跟 Android 版共用同一套程式。需要 iOS 16 / macOS 13 或以上。
+- **地圖佔滿整個畫面**：地圖不再放在方框裏，而是鋪滿整個首頁，連接框浮在底部（Android / Windows / Linux 同樣）；iPhone 和 Mac 用離線的 Apple 風格平面地圖，跟隨深淺色，縮放有上限，不會放大到街道。大屏手機、摺疊手機打開後和平板會保持連接框大小，地圖顯示更多範圍。
 - **App 首頁世界地圖**：中間的花紋換成一張平面世界地圖（純色陸地、細線國界，跟隨深淺色）。未連接時地圖顯示所有主機和你目前的大約位置（按 IP 判斷，只到國家或城市），可以直接按地圖上的主機選擇，按正在用的主機就開啟線路選擇；原有的「主機」按鈕照用。按連接後，一條弧線從你的位置飛到主機，地圖自動放大到主機所在地區，連接成功後主機和所在國家變成綠色。可以用兩隻手指縮放、拖動地圖，雙擊回到自動視角。
 - **伺服器位置**：伺服器自動偵測自己所在的國家和城市，經訂閱告訴 App；如偵測不準（例如經 CDN），可在面板「設定 → 伺服器 → 伺服器位置」填國家代碼（如 `HK`）或機場代碼（如 `HKG`）。舊版伺服器沒有這項資料，App 在第一次連接後會自己記住出口位置。
 - **私隱**：位置只用 Cloudflare 公開的 `cdn-cgi/trace` 判斷國家和最近的機房，不使用 GPS，也不會上傳給伺服器。
@@ -113,14 +115,20 @@
 ## 截圖
 
 > 以下截圖全部取自實際運行的程式。伺服器：Linux 一鍵安裝在 Debian 12（systemd）容器實際執行，Docker 為實際啟動的容器，管理面板連著運行中的伺服器；OpenWrt 為 24.10 容器。
-> App：同一套 Flutter 程式在 Linux 上按各平台的設定渲染（各平台獨有的設定項會跟著變），再加上該平台的狀態列或視窗外框；iOS 26 起底部分頁列、按鈕、分段選擇和開關會換成系統原生的 Liquid Glass 控制項，這些在 Linux 上畫不出，圖中是較舊 iOS 和 Android 用的海軍藍控制項。
+> iPhone 和 Mac：原生 SwiftUI App，截圖由 CI 在 iOS 26 模擬器和 macOS 26 實際執行（示範資料）。Android、Windows、Linux：同一套 Flutter 程式在 Linux 上按各平台的設定渲染，再加上該平台的狀態列或視窗外框。
 
-### iPhone（iOS）
+### iPhone（iOS，原生 SwiftUI）
 
 <table>
 <tr>
-<td align="center"><img src="docs/screenshots/app/ios-home.png" width="260"><br>已受保護（淺色模式）</td>
-<td align="center"><img src="docs/screenshots/app/ios-settings.png" width="260"><br>設定</td>
+<td align="center"><img src="docs/screenshots/app/ios-home.png" width="230"><br>未連接：地圖顯示所有主機和你的位置</td>
+<td align="center"><img src="docs/screenshots/app/ios-connected.png" width="230"><br>已受保護：面板收細，地圖放大到主機</td>
+<td align="center"><img src="docs/screenshots/app/ios-panel.png" width="230"><br>把面板拉到最高：網絡狀況和所有線路</td>
+</tr>
+<tr>
+<td align="center"><img src="docs/screenshots/app/ios-home-dark.png" width="230"><br>深色模式</td>
+<td align="center"><img src="docs/screenshots/app/ios-profiles.png" width="230"><br>訂閱：掃描二維碼或貼上鏈接，左掃更新或刪除</td>
+<td align="center"><img src="docs/screenshots/app/ios-settings.png" width="230"><br>設定</td>
 </tr>
 </table>
 
@@ -133,7 +141,7 @@
 </tr>
 </table>
 
-### 手機 App 功能（iOS / Android 相同）
+### Android App 功能
 
 <table>
 <tr>
@@ -158,9 +166,11 @@
 </tr>
 </table>
 
-### Mac（macOS）
+### Mac（macOS，原生 SwiftUI）
 
 <img src="docs/screenshots/app/macos-home.png" width="860">
+
+<img src="docs/screenshots/app/macos-home-dark.png" width="860">
 
 <img src="docs/screenshots/app/macos-settings.png" width="860">
 
@@ -385,7 +395,7 @@ vpnhub ddns off                   # 關閉
 
 ### 自研 App（Android / iOS / macOS / Windows / Linux）
 
-位於 `clients/flutter`，Flutter + sing-box 核心，功能：
+位於 `clients/flutter`，Flutter + sing-box 核心；iPhone 和 Mac 的畫面是原生 SwiftUI（`clients/flutter/apple/VPNHubUI`），背後同樣執行 Flutter 的 Dart 邏輯（不顯示 Flutter 畫面，經 `lib/native_bridge.dart` 交換狀態）。功能：
 
 - 掃 QR 碼 / 貼上 / 點擊 `vpnhub://` 鏈接匯入訂閱（自動驗證伺服器證書指紋）
 - 一鍵連接；**智能選擇**（按目前網絡的成功率、延遲、穩定度挑協議）、最低延遲或手動選節點
@@ -397,8 +407,8 @@ vpnhub ddns off                   # 關閉
 | 平台 | 安裝 | 說明 |
 |---|---|---|
 | Android 7+ | Releases 下載 `VPN-HUB-Client-Android.apk`（64 位元手機、平板、x86_64 模擬器通用） | 系統 VPN（VpnService），需允許 VPN 權限 |
-| iOS 15+ | 需自行簽名（見下） | NetworkExtension 封包隧道 |
-| macOS 12+ | `VPN-HUB-Client-macOS.dmg` | 拖入「應用程式」；未簽名：首次打開前執行 `xattr -cr /Applications/VPN-HUB.app` |
+| iOS 16+ | 需自行簽名（見下） | NetworkExtension 封包隧道 |
+| macOS 13+ | `VPN-HUB-Client-macOS.dmg` | 拖入「應用程式」；未簽名：首次打開前執行 `xattr -cr /Applications/VPN-HUB.app` |
 | Windows 10+ | `VPN-HUB-Client-Windows.zip` | 解壓後執行 `vpnhub.exe`；TUN 模式需「以系統管理員身分執行」 |
 | Linux | `VPN-HUB-Client-Linux.tar.gz`（解壓後執行 `VPN-HUB/vpnhub`） | 代理模式：在系統 / 瀏覽器設定 SOCKS5/HTTP `127.0.0.1:2080`；TUN 模式會要求 root 密碼 |
 
@@ -489,11 +499,15 @@ server/scripts/build-release.sh                    # 交叉編譯所有 Linux/Op
 cd clients/flutter
 scripts/fetch-cores.sh android    # 需 ANDROID_NDK_HOME；macos / windows / linux 同理
 flutter build apk --split-per-abi --target-platform android-arm64,android-x64
+
+# iPhone / Mac 的 SwiftUI 畫面（需 Xcode 26），用示範資料執行並截圖，不需要 Flutter
+brew install xcodegen
+clients/flutter/apple/Demo/screenshots.sh out
 ```
 
 ## CI / 發佈
 
-- `.github/workflows/ci.yml`：每次推送執行伺服器單元測試（所有產生的設定都經 `sing-box check` 驗證）、端到端測試（nftables 與 iptables 兩種後端）、Flutter 靜態分析、shellcheck。
+- `.github/workflows/ci.yml`：每次推送執行伺服器單元測試（所有產生的設定都經 `sing-box check` 驗證）、端到端測試（nftables 與 iptables 兩種後端）、Flutter 靜態分析、shellcheck，並在 macOS 26 編譯 iPhone / Mac 的 SwiftUI 畫面、在模擬器截圖（`apple-screenshots`）。
 - `.github/workflows/release.yml`：推送 `v*` tag（例如 `git tag v2.0.0 && git push origin v2.0.0`）後自動編譯並發佈：
   - `v<版本>`（Releases 頁面）：五個客戶端 App——`VPN-HUB-Client-Android.apk`（通用 APK）、`-iOS-unsigned.ipa`、`-macOS.dmg`、`-Windows.zip`、`-Linux.tar.gz`。
   - `files-v<版本>`（預發佈，安裝指令和面板更新用）：`VPN-HUB-Server-Linux-<CPU>.tar.gz`（12 款 CPU）、`VPN-HUB-Client-OpenWrt-<CPU>.tar.gz` 和 `VPN-HUB-Server-OpenWrt-<CPU>.tar.gz`（各 5 款 CPU，`packaging/openwrt/make-bundles.sh`）、`SHA256SUMS`。
@@ -513,7 +527,8 @@ flutter build apk --split-per-abi --target-platform android-arm64,android-x64
 | Docker 映像 | 實際建置並啟動，自動初始化、規則生效、面板可訪問；容器內從假 GitHub 發佈一鍵更新（PID 1 原地重新執行），重啟、重建容器後保持新版本，拉取更新映像後改用映像版本 |
 | App 核心邏輯（Linux 桌面版） | 整合測試 `integration_test/connect_test.dart`：匯入 → 連接 → 6 個協議逐一切換並實際傳輸 → 斷開 |
 | Android | 編譯通過（debug / release APK），原生 VPN 部分未在真機測試 |
-| iOS / macOS / Windows | 程式碼已完成，但未在對應平台編譯 / 實機測試（需 Mac / Windows 環境，由 CI 編譯） |
+| iPhone / Mac 原生畫面 | CI 在 Xcode 26 編譯，示範資料在 iOS 26 模擬器和 macOS 26 執行並截圖；正式 App 在模擬器 / macOS 啟動並截圖（`smoke-ios`、`smoke-macos`）；VPN 部分未在真機測試 |
+| Windows | 由 CI 編譯，未在實機測試 |
 
 ## 目錄結構
 
@@ -527,6 +542,7 @@ server/
   test/e2e.sh          端到端測試（網絡命名空間模擬客戶端 / 伺服器）
 clients/
   flutter/             跨平台 App（Android / iOS / macOS / Windows / Linux）
+    apple/VPNHubUI/    iPhone / Mac 的 SwiftUI 畫面（Swift package）；apple/Demo/ 示範 App 和截圖腳本
   mobile-core/         iOS 用的 sing-box gomobile 封裝
   openwrt/             OpenWrt 路由器客戶端、App 用的區域網絡 API、LuCI App（luci-app-vpnhub-client）、LuCI 主題（luci-theme-vhos）
 packaging/openwrt/     路由器安裝包（make-bundles.sh）、精簡版 sing-box、.ipk / .apk 套件建置

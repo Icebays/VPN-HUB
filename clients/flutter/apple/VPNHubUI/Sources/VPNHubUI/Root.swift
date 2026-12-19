@@ -3,11 +3,10 @@ import SwiftUI
 /// The whole app: give it an [AppModel] over the Dart backend (or the demo).
 public struct VPNHubRoot: View {
     @ObservedObject var model: AppModel
-    @State private var tab: AppTab
 
     public init(model: AppModel, tab: String? = nil) {
         self.model = model
-        _tab = State(initialValue: AppTab(rawValue: tab ?? "") ?? .home)
+        if let t = tab.flatMap(AppTab.init(rawValue:)) { model.tab = t }
     }
 
     public var body: some View {
@@ -22,7 +21,7 @@ public struct VPNHubRoot: View {
     @ViewBuilder
     private var content: some View {
         #if os(iOS)
-        TabView(selection: $tab) {
+        TabView(selection: $model.tab) {
             HomeView()
                 .tabItem { Label("連接", systemImage: "shield.lefthalf.filled") }
                 .tag(AppTab.home)
@@ -35,12 +34,12 @@ public struct VPNHubRoot: View {
         }
         #else
         NavigationSplitView {
-            List(AppTab.allCases, selection: Binding(get: { tab }, set: { if let t = $0 { tab = t } })) { t in
+            List(AppTab.allCases, selection: Binding(get: { model.tab }, set: { if let t = $0 { model.tab = t } })) { t in
                 Label(t.title, systemImage: t.symbol).tag(t)
             }
             .navigationSplitViewColumnWidth(min: 170, ideal: 190, max: 240)
         } detail: {
-            switch tab {
+            switch model.tab {
             case .home: HomeView()
             case .profiles: NavigationStack { ProfilesView() }
             case .settings: NavigationStack { SettingsView() }

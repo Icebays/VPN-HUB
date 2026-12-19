@@ -61,8 +61,12 @@ struct FlatMapView: View {
     var body: some View {
         GeometryReader { geo in
             let now = Date()
-            TimelineView(.animation(minimumInterval: nil, paused: !animating(now))) { tl in
-                Canvas { ctx, sz in draw(ctx, sz, at: tl.date) }
+            let running = animating(now)
+            TimelineView(.animation(minimumInterval: nil, paused: !running)) { tl in
+                // Paused, the timeline keeps the date of its last frame,
+                // which can be from before the last move (e.g. when the
+                // window was in the background): draw now instead.
+                Canvas { ctx, sz in draw(ctx, sz, at: running ? max(tl.date, now) : now) }
             }
             .contentShape(Rectangle())
             .gesture(

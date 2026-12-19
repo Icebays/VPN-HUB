@@ -52,6 +52,7 @@ struct StatusHeader: View {
         case .connecting: Text("正在建立加密通道")
         case .stopping: Text("正在關閉加密通道")
         case .error: Text("請重試，或換一條線路")
+        case .off where s.profiles.isEmpty: Text("先導入管理員給你的二維碼或 vpnhub:// 鏈接")
         case .off: Text("你的網絡流量沒有受到保護")
         }
     }
@@ -93,6 +94,12 @@ struct VpnActions: View {
                     }
                     .glassButton()
                 }
+            case .off where s.profiles.isEmpty:
+                // Nothing to connect to yet.
+                Button { model.tab = .profiles } label: {
+                    Label("導入訂閱", systemImage: "qrcode.viewfinder").frame(maxWidth: .infinity)
+                }
+                .glassButton(prominent: true)
             default:
                 let working = s.busy || phase == .connecting || phase == .stopping
                 Button { model.toggle() } label: {

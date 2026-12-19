@@ -245,6 +245,9 @@ public final class AppModel: ObservableObject {
     /// A short message at the top (result of an action).
     @Published var toast: Toast?
 
+    /// The tab (iPhone) or sidebar item (Mac) on show.
+    @Published var tab: AppTab = .home
+
     /// The first state has arrived.
     @Published private(set) var ready = false
 
