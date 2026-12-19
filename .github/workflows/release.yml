@@ -234,7 +234,10 @@ jobs:
           mkdir -p smoke
           xcrun simctl launch --stdout="$PWD/smoke/ios-out.txt" --stderr="$PWD/smoke/ios-err.txt" "$udid" "$bid"
           sleep 25
-          xcrun simctl io "$udid" screenshot smoke/ios.png
+          # Since Xcode 27 the call can stay running after the file is written.
+          xcrun simctl io "$udid" screenshot smoke/ios.png & pid=$!
+          for _ in $(seq 60); do [ -s smoke/ios.png ] && break; sleep 0.5; done
+          sleep 1; kill "$pid" 2>/dev/null || true
           tail -40 smoke/ios-out.txt smoke/ios-err.txt || true
       - uses: actions/upload-artifact@v4
         continue-on-error: true

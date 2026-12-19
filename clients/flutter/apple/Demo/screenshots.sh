@@ -11,6 +11,24 @@ exec > >(tee -a "$out/log.txt") 2>&1
 # not use up the job.
 w() { local s=$1; shift; perl -e 'alarm shift @ARGV; exec @ARGV or die "exec: $!"' "$s" "$@"; }
 step() { echo "[$(date +%H:%M:%S)] $*"; }
+# Saves a screenshot of simulator $1 to $2 (more args: simctl options).
+# Since Xcode 27 the call can stay running after the file is written, so
+# wait for the file rather than for the call.
+snap() {
+  local u=$1 f=$2
+  shift 2
+  rm -f "$f"
+  xcrun simctl io "$u" screenshot --type=png "$@" "$f" >/dev/null 2>&1 &
+  local pid=$!
+  for _ in $(seq 60); do
+    if ! kill -0 "$pid" 2>/dev/null; then break; fi
+    if [ -s "$f" ]; then sleep 1; break; fi
+    sleep 0.5
+  done
+  kill "$pid" 2>/dev/null || true
+  wait "$pid" 2>/dev/null || true
+  [ -s "$f" ]
+}
 step start
 xcrun simctl list runtimes || true
 xcodegen generate --quiet
@@ -34,7 +52,7 @@ shoot() { # name appearance status tab detent [extra args]
   w 120 xcrun simctl terminate "$udid" "$id" 2>/dev/null || true
   w 120 xcrun simctl launch "$udid" "$id" -status "$3" -tab "$4" -VPNHubDetent "$5" "${@:6}" >/dev/null
   sleep 7
-  w 60 xcrun simctl io "$udid" screenshot --type=png "$out/ios-$1.png" >/dev/null
+  snap "$udid" "$out/ios-$1.png" || step "no screenshot for ios-$1"
   step "ios-$1.png"
 }
 shoot home-light light stopped home medium
@@ -69,7 +87,7 @@ if [ -n "$duo" ]; then
   shoot duo-server-light light stopped manage medium -server s1
   # Each display the simulator reports, if it can capture them apart.
   for d in internal external outer inner; do
-    if w 60 xcrun simctl io "$duo" screenshot --type=png --display="$d" "$out/ios-duo-display-$d.png" >/dev/null 2>&1; then
+    if snap "$duo" "$out/ios-duo-display-$d.png" --display="$d"; then
       echo "ios-duo-display-$d.png"
     fi
   done
