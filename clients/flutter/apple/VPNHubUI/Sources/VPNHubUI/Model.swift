@@ -344,9 +344,16 @@ public final class AppModel: ObservableObject {
         }
     }
 
+    private var lastLink: URL?
+    private var lastLinkAt = Date.distantPast
+
     /// A link opened from outside the app (camera, browser).
-    func open(_ url: URL) {
+    public func open(_ url: URL) {
         guard url.scheme == "vpnhub" else { return }
+        // The app delegate and SwiftUI may both hand over the same link.
+        if url == lastLink, Date().timeIntervalSince(lastLinkAt) < 3 { return }
+        lastLink = url
+        lastLinkAt = Date()
         Task {
             if let text = await run("openLink", ["link": url.absoluteString]).value as? String {
                 say(text)
