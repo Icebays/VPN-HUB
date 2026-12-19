@@ -152,7 +152,8 @@ class _WorldMapState extends State<WorldMap> with TickerProviderStateMixin {
     final me = widget.me;
     // Everything is placed on the copies nearest to the server (or the
     // phone), so a line over the Pacific stays one line.
-    final ref = _project(t?.at ?? me ?? widget.pins.firstOrNull?.at ?? const LatLon(110, 25)).dx;
+    final idle = widget.phase == MapPhase.idle;
+    final ref = _project((idle ? me ?? t?.at : t?.at ?? me) ?? widget.pins.firstOrNull?.at ?? const LatLon(110, 25)).dx;
     Offset at(LatLon l) => _near(_project(l), ref);
     final pair = [if (t != null) at(t.at), if (me != null) at(me)];
     switch (widget.phase) {
@@ -166,19 +167,20 @@ class _WorldMapState extends State<WorldMap> with TickerProviderStateMixin {
       case MapPhase.connecting when t != null:
         return _fit(size, pair);
       default:
-        // The phone, the server it would use and as many of the others as
-        // fit on the screen, nearest first (the rest is a drag away).
+        // The phone first; then the server it would use and the others,
+        // nearest first, as long as they fit (the rest is a drag away).
         final v = _visible(size);
         final widest = v.width * .72 / _clampScale(size, 0);
-        final pts = [...pair];
-        final centre = pts.isEmpty ? Offset(ref, Mercator.aspect * .4) : pts.reduce((a, b) => a + b) / pts.length.toDouble();
+        final base = me != null ? at(me) : (t != null ? at(t.at) : null);
+        final pts = [?base];
+        final centre = base ?? Offset(ref, Mercator.aspect * .4);
         final rest = [
           for (final p in widget.pins)
             if (p.id != widget.selected) at(p.at),
         ]..sort((a, b) => (a - centre).distance.compareTo((b - centre).distance));
+        if (me != null && t != null) rest.insert(0, at(t.at));
         for (final o in rest) {
-          if (_span(size, [...pts, o]) > widest) break;
-          pts.add(o);
+          if (_span(size, [...pts, o]) <= widest) pts.add(o);
         }
         return _fit(size, pts, minSpan: 50 / 360);
     }

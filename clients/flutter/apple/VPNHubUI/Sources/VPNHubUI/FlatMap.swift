@@ -201,7 +201,7 @@ struct FlatMapView: View {
 
     private func goal(_ size: CGSize) -> MapCamera {
         let t = target
-        let refCoord = t?.at ?? me ?? pins.first?.at ?? Coord(lon: 110, lat: 25)
+        let refCoord = (phase == .idle ? me ?? t?.at : t?.at ?? me) ?? pins.first?.at ?? Coord(lon: 110, lat: 25)
         let ref = Mercator.point(refCoord).x
         func at(_ c: Coord) -> CGPoint { near(Mercator.point(c), ref) }
         var pair: [CGPoint] = []
@@ -217,17 +217,16 @@ struct FlatMapView: View {
         case .connecting where t != nil:
             return fit(size, pair)
         default:
-            // The device, the server it would use and as many others as
-            // fit, nearest first.
+            // The device first; then the server it would use and the
+            // others, nearest first, as long as they fit.
             let widest = visible(size).width * 0.72 / clampScale(size, 0)
-            var pts = pair
-            let centre = pts.isEmpty
-                ? CGPoint(x: ref, y: Mercator.aspect * 0.4)
-                : CGPoint(x: pts.map(\.x).reduce(0, +) / CGFloat(pts.count), y: pts.map(\.y).reduce(0, +) / CGFloat(pts.count))
-            let rest = pins.filter { $0.id != selected }.map { at($0.at) }
+            let base = me.map(at) ?? t.map { at($0.at) }
+            var pts = base.map { [$0] } ?? []
+            let centre = base ?? CGPoint(x: ref, y: Mercator.aspect * 0.4)
+            var rest = pins.filter { $0.id != selected }.map { at($0.at) }
                 .sorted { hypot($0.x - centre.x, $0.y - centre.y) < hypot($1.x - centre.x, $1.y - centre.y) }
-            for o in rest {
-                if span(size, pts + [o]) > widest { break }
+            if me != nil, let t { rest.insert(at(t.at), at: 0) }
+            for o in rest where span(size, pts + [o]) <= widest {
                 pts.append(o)
             }
             return fit(size, pts, minSpan: 50.0 / 360)
