@@ -25,8 +25,8 @@ snap() {
     if [ -s "$f" ]; then sleep 1; break; fi
     sleep 0.5
   done
-  kill "$pid" 2>/dev/null || true
-  wait "$pid" 2>/dev/null || true
+  # It may ignore a polite stop; never wait for it.
+  kill -9 "$pid" 2>/dev/null || true
   [ -s "$f" ]
 }
 step start
