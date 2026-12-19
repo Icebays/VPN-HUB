@@ -223,6 +223,7 @@ jobs:
       # the real app shows it (simulator, debug build; no VPN there).
       - name: Smoke test in the simulator
         continue-on-error: true
+        timeout-minutes: 25
         run: |
           flutter build ios --simulator --debug
           udid=$(xcrun simctl list devices available | grep -E '^ +iPhone [0-9]+ Pro \(' | head -1 | sed -E 's/.*\(([0-9A-F-]{36})\).*/\1/')

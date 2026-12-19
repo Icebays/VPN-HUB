@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Builds the SwiftUI demo for the iOS simulator and macOS and takes
 # screenshots of every screen into $1 (default: out). Needs Xcode 26 and
-# xcodegen (brew install xcodegen).
+# xcodegen (brew install xcodegen). ONLY=duo: just the iPhone Duo shots
+# (needs Xcode 27.1 or later).
 set -euo pipefail
 cd "$(dirname "$0")"
 out=$(mkdir -p "${1:-out}" && cd "${1:-out}" && pwd)
@@ -81,13 +82,18 @@ duo=$(find_sim '^ +iPhone Duo \(' tail)
 if [ -n "$duo" ] && use "$duo"; then
   w 120 xcrun simctl io "$udid" enumerate 2>&1 | head -60 || true
   shoot duo-home-light light stopped home medium
-  shoot duo-connected-dark dark connected home small
-  shoot duo-manage-light light stopped manage medium
-  shoot duo-server-light light stopped manage medium -server s1
   for d in internal external outer inner; do
     if snap "$udid" "$out/ios-duo-display-$d.png" --display="$d"; then step "ios-duo-display-$d.png"; fi
   done
+  shoot duo-manage-light light stopped manage medium
+  shoot duo-connected-dark dark connected home small
+  shoot duo-server-light light stopped manage medium -server s1
   done_with
+fi
+# ONLY=duo: just the iPhone Duo (its own CI job).
+if [ "${ONLY:-}" = duo ]; then
+  step "finished"
+  exit 0
 fi
 
 # iPhone.
