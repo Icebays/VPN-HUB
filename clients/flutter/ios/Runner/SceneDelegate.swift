@@ -1,6 +1,1 @@
-import Flutter
-import UIKit
-
-class SceneDelegate: FlutterSceneDelegate {
-
-}
+// The window comes from SwiftUI (VPNHubApp in AppDelegate.swift).

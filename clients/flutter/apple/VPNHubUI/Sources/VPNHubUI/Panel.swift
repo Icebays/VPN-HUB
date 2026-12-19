@@ -1,0 +1,535 @@
+import SwiftUI
+
+// The pieces of the VPN box: on iPhone they sit in the pull-up sheet over
+// the map, on the Mac in the panel beside it.
+
+/// State, and for how long.
+struct StatusHeader: View {
+    @EnvironmentObject var model: AppModel
+
+    var body: some View {
+        let s = model.state
+        let phase = s.phase
+        HStack(alignment: .top, spacing: 10) {
+            // Level with the middle of the title.
+            Circle()
+                .fill(phase.tone)
+                .frame(width: 10, height: 10)
+                .shadow(color: phase.tone.opacity(0.5), radius: 4)
+                .padding(.top, 10)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(phase.title)
+                    .font(.title2.weight(.bold))
+                    .contentTransition(.opacity)
+                subtitle(s, phase)
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(2)
+            }
+            Spacer(minLength: 0)
+        }
+        .animation(.easeOut(duration: 0.25), value: phase)
+        .accessibilityElement(children: .combine)
+    }
+
+    @ViewBuilder
+    private func subtitle(_ s: AppState, _ phase: Phase) -> some View {
+        switch phase {
+        case .on:
+            if let since = s.connectedSince {
+                Text("已連接 ") + Text(date(ms: since), style: .timer).monospacedDigit()
+            } else {
+                Text("已連接")
+            }
+        case .routerPaused:
+            Text("「\(s.lanRouter?.name ?? "路由器")」已為整個網絡翻牆，離開後自動恢復")
+        case .paused:
+            if let until = s.pausedUntil {
+                Text("\(hhmm(date(ms: until))) 自動恢復")
+            } else {
+                Text("已暫停")
+            }
+        case .connecting: Text("正在建立加密通道")
+        case .stopping: Text("正在關閉加密通道")
+        case .error: Text("請重試，或換一條線路")
+        case .off where s.profiles.isEmpty: Text("先導入管理員給你的二維碼或 vpnhub:// 鏈接")
+        case .off: Text("你的網絡流量沒有受到保護")
+        }
+    }
+}
+
+/// Connect, or disconnect and pause, or resume.
+struct VpnActions: View {
+    @EnvironmentObject var model: AppModel
+
+    var body: some View {
+        let s = model.state
+        let phase = s.phase
+        Group {
+            switch phase {
+            case .on:
+                HStack(spacing: 12) {
+                    Button { model.toggle() } label: {
+                        Label("斷開", systemImage: "power").frame(maxWidth: .infinity)
+                    }
+                    .glassButton()
+                    Menu {
+                        Button("暫停 15 分鐘") { model.pause(minutes: 15) }
+                        Button("暫停 30 分鐘") { model.pause(minutes: 30) }
+                        Button("暫停 2 小時") { model.pause(minutes: 120) }
+                    } label: {
+                        Label("暫停", systemImage: "pause.fill").frame(maxWidth: .infinity)
+                    }
+                    .menuStyle(.button)
+                    .glassButton()
+                }
+            case .paused, .routerPaused:
+                HStack(spacing: 12) {
+                    Button { model.resume() } label: {
+                        Label("立即恢復", systemImage: "play.fill").frame(maxWidth: .infinity)
+                    }
+                    .glassButton(prominent: true)
+                    Button { model.disconnect() } label: {
+                        Text("斷開").frame(maxWidth: .infinity)
+                    }
+                    .glassButton()
+                }
+            case .off where s.profiles.isEmpty:
+                // Nothing to connect to yet.
+                Button { model.tab = .profiles } label: {
+                    Label("導入訂閱", systemImage: "qrcode.viewfinder").frame(maxWidth: .infinity)
+                }
+                .glassButton(prominent: true)
+            default:
+                let working = s.busy || phase == .connecting || phase == .stopping
+                Button { model.toggle() } label: {
+                    Label(
+                        phase == .connecting ? "連接中…" : phase == .stopping ? "斷開中…" : phase == .error ? "重試" : "連接",
+                        systemImage: "power"
+                    )
+                    .frame(maxWidth: .infinity)
+                }
+                .glassButton(prominent: true)
+                .disabled(working)
+            }
+        }
+        .controlSize(.large)
+        .capsuleButtons()
+        .disabled(s.busy && phase != .connecting)
+    }
+}
+
+/// A row that opens a picker: icon, small label, value, detail.
+struct PickRow: View {
+    let symbol: String
+    let label: String
+    let title: String
+    let detail: String
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 14) {
+                Image(systemName: symbol)
+                    .font(.system(size: 17, weight: .semibold))
+                    .foregroundStyle(Color.brand)
+                    .frame(width: 40, height: 40)
+                    .background(Color.brand.opacity(0.12), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(label).font(.caption).foregroundStyle(.secondary)
+                    Text(title).font(.body.weight(.semibold)).foregroundStyle(.primary).lineLimit(1)
+                    Text(detail).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                }
+                Spacer(minLength: 0)
+                Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("\(label)：\(title)")
+        .accessibilityHint(detail)
+    }
+}
+
+/// Host and line: what the next connection uses.
+struct HostAndLine: View {
+    @EnvironmentObject var model: AppModel
+    @Binding var picker: PanelSheet?
+
+    var body: some View {
+        let s = model.state
+        if let p = s.active {
+            VStack(spacing: 12) {
+                PickRow(symbol: "server.rack", label: "主機", title: p.name, detail: hostDetail(s, p)) { picker = .hosts }
+                Divider().padding(.leading, 54)
+                lineRow(s, p)
+            }
+        }
+    }
+
+    private func hostDetail(_ s: AppState, _ p: ProfileItem) -> String {
+        let host = (p.node(s.currentTag) ?? p.nodes.first)?.host ?? p.host
+        return s.profiles.count > 1 ? "\(host) · 共 \(s.profiles.count) 部主機" : host
+    }
+
+    private func lineRow(_ s: AppState, _ p: ProfileItem) -> some View {
+        let mode = modeLabel(s.settings.selection)
+        let node = s.connected ? p.node(s.currentTag) : nil
+        let detail: String
+        if let node {
+            let delay = s.delays[node.tag].map { $0 >= 0 ? " · \($0) ms" : " · 逾時" } ?? ""
+            detail = "\(mode) · \(node.network.uppercased()) \(node.portLabel)\(delay)"
+        } else {
+            detail = s.connected ? "正在挑選線路…" : "\(p.nodes.count) 條線路可用"
+        }
+        return PickRow(
+            symbol: s.settings.selection == "manual" ? "arrow.triangle.branch" : "bolt.fill",
+            label: "線路",
+            title: node?.label ?? mode,
+            detail: detail
+        ) { picker = .lines }
+    }
+}
+
+func modeLabel(_ selection: String) -> String {
+    switch selection {
+    case "auto": return "最低延遲"
+    case "manual": return "手動選擇"
+    default: return "智能選擇"
+    }
+}
+
+/// The pickers the panel opens.
+enum PanelSheet: String, Identifiable {
+    case hosts, lines, network, pairRouter
+    var id: String { rawValue }
+}
+
+/// "Connected on Wi-Fi, normal" and the selection mode.
+struct NetworkSection: View {
+    @EnvironmentObject var model: AppModel
+
+    var body: some View {
+        let s = model.state
+        let cond = condition(s)
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Label(networkName(s.networkType), systemImage: networkSymbol(s.networkType))
+                    .font(.headline)
+                Spacer()
+                HStack(spacing: 6) {
+                    Circle().fill(cond.1).frame(width: 8, height: 8)
+                    Text(cond.0).foregroundStyle(cond.1)
+                }
+                .font(.subheadline)
+            }
+            if let help = cond.2 {
+                Text(help).font(.footnote).foregroundStyle(.secondary)
+            }
+            Picker("線路選擇", selection: Binding(
+                get: { s.settings.selection },
+                set: { model.set(["selection": $0]) }
+            )) {
+                Text("智能").tag("smart")
+                Text("最低延遲").tag("auto")
+                Text("手動").tag("manual")
+            }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+            Text(modeHelp(s)).font(.footnote).foregroundStyle(.secondary)
+            if s.connected {
+                Button {
+                    model.evaluate()
+                } label: {
+                    if s.evaluating {
+                        ProgressView().frame(maxWidth: .infinity)
+                    } else {
+                        Label("重新偵測線路", systemImage: "dot.radiowaves.left.and.right").frame(maxWidth: .infinity)
+                    }
+                }
+                .glassButton()
+                .disabled(s.evaluating)
+            }
+        }
+    }
+
+    private func modeHelp(_ s: AppState) -> String {
+        switch s.settings.selection {
+        case "auto": return "只按延遲挑選最快的線路。"
+        case "manual": return "使用你在線路列表點選的線路。"
+        default:
+            var t = "按成功率、延遲、穩定度和防識別能力為目前網絡挑選協議，網絡變更時重新評估。"
+            if s.connected {
+                if let at = s.lastEvaluated {
+                    let m = Int(Date().timeIntervalSince(date(ms: at)) / 60)
+                    t += m < 1 ? "剛剛偵測過。" : "\(m) 分鐘前偵測。"
+                } else {
+                    t += "尚未偵測。"
+                }
+            }
+            return t
+        }
+    }
+}
+
+func condition(_ s: AppState) -> (String, Color, String?) {
+    switch s.connected ? s.diagnosis?.condition ?? "unknown" : "unknown" {
+    case "normal": return ("正常", .green, nil)
+    case "udpRestricted": return ("UDP 受限", .orange, "這個網絡限制 UDP，已改用 TCP 協議（VLESS、Shadowsocks、VMess）。")
+    case "serverUnreachable": return ("伺服器無法連接", .red, "本機可以上網，但所有線路都失敗：伺服器 IP 可能被封鎖。恢復連接後會自動通知管理員。")
+    case "offline": return ("本機沒有網絡", .red, "請檢查 Wi-Fi 或流動數據。")
+    default: return (s.connected ? "偵測中…" : "未偵測", .secondary, nil)
+    }
+}
+
+func networkName(_ t: String) -> String {
+    ["wifi": "Wi-Fi", "cellular": "流動數據", "ethernet": "有線網絡"][t] ?? "網絡"
+}
+
+func networkSymbol(_ t: String) -> String {
+    ["wifi": "wifi", "cellular": "antenna.radiowaves.left.and.right", "ethernet": "cable.connector"][t] ?? "globe"
+}
+
+/// Every line of the host in use, with latency and warnings. Tapping one
+/// (while connected) uses it.
+struct NodeList: View {
+    @EnvironmentObject var model: AppModel
+    var onPicked: () -> Void = {}
+
+    var body: some View {
+        let s = model.state
+        if let p = s.active {
+            ForEach(p.nodes) { n in
+                Button {
+                    model.select(node: n.tag)
+                    onPicked()
+                } label: {
+                    NodeRow(node: n, state: s)
+                }
+                .buttonStyle(.plain)
+                .disabled(!s.connected)
+            }
+        }
+    }
+}
+
+struct NodeRow: View {
+    let node: NodeItem
+    let state: AppState
+
+    var body: some View {
+        let s = state
+        let d = s.diagnosis
+        let inUse = s.connected && node.tag == s.currentTag
+        let best = s.connected && s.settings.selection == "smart" && d?.best == node.tag
+        let suspect = (d?.suspect.contains(node.tag) ?? false) || (d?.suspectProtos.contains(node.proto) ?? false)
+        let udpBlocked = d?.condition == "udpRestricted" && node.isUdp
+        HStack(spacing: 12) {
+            Image(systemName: inUse ? "checkmark.circle.fill" : "circle")
+                .foregroundStyle(inUse ? Color.brand : Color.secondary)
+                .font(.title3)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(node.label).font(.body.weight(.medium))
+                HStack(spacing: 6) {
+                    Text("\(node.network.uppercased()) \(node.portLabel)").font(.caption).foregroundStyle(.secondary)
+                    if best { Tag(text: "最佳", color: .brand) }
+                    if suspect { Tag(text: "疑似被封", color: .red) }
+                    if udpBlocked { Tag(text: "UDP 受限", color: .red) }
+                    if node.tunnel && !suspect { Tag(text: "易被識別", color: .secondary) }
+                }
+            }
+            Spacer(minLength: 0)
+            latency(s)
+        }
+        .padding(.vertical, 4)
+        .contentShape(Rectangle())
+    }
+
+    @ViewBuilder
+    private func latency(_ s: AppState) -> some View {
+        if !s.connected || s.delays[node.tag] == nil {
+            Text("—").foregroundStyle(.tertiary)
+        } else if let d = s.delays[node.tag], d < 0 {
+            Text("逾時").foregroundStyle(.red)
+        } else if let d = s.delays[node.tag] {
+            Text("\(d) ms")
+                .monospacedDigit()
+                .foregroundStyle(d < 150 ? Color.green : d < 300 ? Color.orange : Color.red)
+        }
+    }
+}
+
+struct Tag: View {
+    let text: String
+    let color: Color
+
+    var body: some View {
+        Text(text)
+            .font(.caption2.weight(.semibold))
+            .padding(.horizontal, 6)
+            .padding(.vertical, 2)
+            .foregroundStyle(color)
+            .background(color.opacity(0.14), in: Capsule())
+    }
+}
+
+/// The recent automatic actions, newest first.
+struct ActivityList: View {
+    @EnvironmentObject var model: AppModel
+
+    var body: some View {
+        ForEach(model.state.events.prefix(8)) { e in
+            HStack(alignment: .firstTextBaseline, spacing: 10) {
+                Text(hhmm(date(ms: e.time))).font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                Circle().fill(e.warn ? Color.orange : Color.secondary.opacity(0.5)).frame(width: 6, height: 6)
+                Text(e.text).font(.subheadline)
+                Spacer(minLength: 0)
+            }
+        }
+    }
+}
+
+/// The VPN-HUB router on this network: pair, or open its page.
+struct RouterBanner: View {
+    @EnvironmentObject var model: AppModel
+    @Binding var picker: PanelSheet?
+    @Binding var openRouter: String?
+
+    var body: some View {
+        if let r = model.state.lanRouter {
+            Button {
+                if r.paired {
+                    openRouter = r.id
+                } else {
+                    picker = .pairRouter
+                }
+            } label: {
+                HStack(spacing: 12) {
+                    Image(systemName: "wifi.router.fill")
+                        .font(.title3)
+                        .foregroundStyle(Color.brand)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("VPN-HUB 路由器「\(r.name)」").font(.subheadline.weight(.semibold))
+                        Text(r.paired ? "已配對 · 按此查看線路和修改設定" : "配對後可在 App 控制路由器（只需一次）")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+                    Spacer(minLength: 0)
+                    Text(r.paired ? "管理" : "配對").font(.subheadline.weight(.semibold)).foregroundStyle(Color.brand)
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+        }
+    }
+}
+
+/// An error the app logic reported (stays until dismissed).
+struct MessageRow: View {
+    @EnvironmentObject var model: AppModel
+
+    var body: some View {
+        if let m = model.state.message {
+            HStack(alignment: .top, spacing: 10) {
+                Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.red)
+                Text(m).font(.subheadline)
+                Spacer(minLength: 0)
+                Button { model.clearMessage() } label: {
+                    Image(systemName: "xmark").font(.caption.weight(.bold))
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(.secondary)
+                .accessibilityLabel("關閉")
+            }
+            .padding(12)
+            .background(Color.red.opacity(0.12), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        }
+    }
+}
+
+// MARK: - Pickers
+
+/// Every subscription (each one is a hub).
+struct HostPicker: View {
+    @EnvironmentObject var model: AppModel
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section {
+                    ForEach(model.state.profiles) { p in
+                        Button {
+                            if p.id != model.state.activeId { model.select(profile: p.id) }
+                            dismiss()
+                        } label: {
+                            HStack {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(p.name).foregroundStyle(.primary)
+                                    Text([p.place, p.host, "\(p.nodes.count) 條線路"].compactMap { $0 }.joined(separator: " · "))
+                                        .font(.caption).foregroundStyle(.secondary)
+                                }
+                                Spacer()
+                                if p.id == model.state.activeId {
+                                    Image(systemName: "checkmark").foregroundStyle(Color.brand).fontWeight(.semibold)
+                                }
+                            }
+                        }
+                    }
+                } footer: {
+                    if model.state.connected {
+                        Text("連接中切換主機會自動重新連接。")
+                    }
+                }
+            }
+            .navigationTitle("選擇主機")
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("完成") { dismiss() }
+                }
+            }
+        }
+    }
+}
+
+/// Selection mode and the lines of the host in use.
+struct LinePicker: View {
+    @EnvironmentObject var model: AppModel
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        let s = model.state
+        NavigationStack {
+            List {
+                Section {
+                    Picker("線路選擇", selection: Binding(
+                        get: { s.settings.selection },
+                        set: { model.set(["selection": $0]) }
+                    )) {
+                        Text("智能").tag("smart")
+                        Text("最低延遲").tag("auto")
+                        Text("手動").tag("manual")
+                    }
+                    .pickerStyle(.segmented)
+                    .labelsHidden()
+                    .listRowBackground(Color.clear)
+                    .listRowInsets(EdgeInsets())
+                }
+                Section {
+                    NodeList { dismiss() }
+                } footer: {
+                    if !s.connected {
+                        Text("連接後可以手動選擇線路。")
+                    } else if s.settings.selection == "manual" {
+                        Text("手動模式：App 不會自動切換線路。")
+                    }
+                }
+            }
+            .navigationTitle("選擇線路")
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("完成") { dismiss() }
+                }
+            }
+        }
+    }
+}

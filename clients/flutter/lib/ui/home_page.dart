@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -12,10 +13,11 @@ import 'world_map.dart';
 import 'router_page.dart';
 import 'theme.dart';
 
-/// The connect screen: the logo at the top, an engraved rosette in the
-/// middle that takes the colour of the connection state, and the VPN box
-/// (state, host, line, connect / pause) docked at the bottom, within reach
-/// of the thumb.
+/// The connect screen: a world map filling the whole screen (the servers,
+/// where this device is, the line to the server in use), the logo
+/// floating at the top and the VPN box (state, host, line, connect /
+/// pause) floating at the bottom, within reach of the thumb. On a wide
+/// window the box, network and lines sit in a panel on the left.
 class HomePage extends StatelessWidget {
   const HomePage({super.key, required this.controller, this.sidebar = false});
   final AppController controller;
@@ -30,59 +32,16 @@ class HomePage extends StatelessWidget {
       builder: (context, _) {
         final c = controller;
         final p = c.active;
+        final pad = MediaQuery.paddingOf(context);
         return LayoutBuilder(
           builder: (context, box) {
             final wide = box.maxWidth >= 860;
-            final side = wide ? 36.0 : 18.0;
-            final bottom = MediaQuery.paddingOf(context).bottom + (wide ? 24 : 14);
-            final top = [_Header(controller: c, sidebar: sidebar, pill: !wide && p != null), if (c.message != null) _Message(text: c.message!)];
+            final side = wide ? 36.0 : 16.0;
+            final top = [_Header(controller: c, sidebar: sidebar && !wide, pill: !wide && p != null), if (c.message != null) _Message(text: c.message!)];
             if (p == null) {
-              return ListView(padding: EdgeInsets.fromLTRB(side, 6, side, bottom), children: [...top, const _Empty()]);
+              return ListView(padding: EdgeInsets.fromLTRB(side, pad.top + 6, side, pad.bottom + 24), children: [...top, const _Empty()]);
             }
-            if (!wide) {
-              return RefreshIndicator(
-                color: Hue.accent,
-                onRefresh: c.connected ? c.evaluate : () async {},
-                child: _Stage(controller: c, top: top, padding: EdgeInsets.fromLTRB(side, 6, side, bottom)),
-              );
-            }
-            return Padding(
-              padding: EdgeInsets.fromLTRB(side, 6, side, 0),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  ...top,
-                  Expanded(
-                    child: Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Expanded(
-                          flex: 5,
-                          child: _Stage(
-                            controller: c,
-                            top: const [],
-                            padding: EdgeInsets.only(bottom: bottom),
-                          ),
-                        ),
-                        const SizedBox(width: 32),
-                        Expanded(
-                          flex: 6,
-                          child: ListView(
-                            padding: EdgeInsets.only(top: 18, bottom: bottom),
-                            children: [
-                              _NetworkCard(controller: c),
-                              const SectionTitle('線路'),
-                              NodeList(controller: c),
-                              ...activityList(context, c),
-                            ],
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-            );
+            return wide ? _WideStage(controller: c, sidebar: sidebar) : _Stage(controller: c, top: top);
           },
         );
       },
@@ -126,48 +85,208 @@ List<Widget> activityList(BuildContext context, AppController controller) {
   ];
 }
 
-/// The header, the map filling what is left, and the VPN box at the
-/// bottom. On a short screen (landscape, small phones with a big font) it
-/// scrolls instead, with the map at a fixed height.
-class _Stage extends StatelessWidget {
-  const _Stage({required this.controller, required this.top, required this.padding});
+/// Phones: the map under everything, the header at the top, the VPN box
+/// at the bottom. The map keeps what matters in the part they leave
+/// free. On a short screen (landscape) the bottom scrolls.
+class _Stage extends StatefulWidget {
+  const _Stage({required this.controller, required this.top});
   final AppController controller;
   final List<Widget> top;
-  final EdgeInsets padding;
+
+  @override
+  State<_Stage> createState() => _StageState();
+}
+
+class _StageState extends State<_Stage> {
+  double _top = 120, _bottom = 330;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = widget.controller;
+    final s = _stateOf(c);
+    final pad = MediaQuery.paddingOf(context);
+    const side = 16.0;
+    final bottomGap = pad.bottom + 12;
+    return LayoutBuilder(
+      builder: (context, box) {
+        final room = box.maxHeight - pad.top - _top - bottomGap - 40;
+        return Stack(
+          fit: StackFit.expand,
+          children: [
+            _Map(
+              controller: c,
+              state: s,
+              insets: EdgeInsets.only(top: _top, bottom: _bottom + bottomGap),
+              side: side,
+            ),
+            // A soft fade under the status bar and the logo.
+            Positioned(
+              top: 0,
+              left: 0,
+              right: 0,
+              height: _top + 10,
+              child: IgnorePointer(
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                      colors: [Hue.bg.withValues(alpha: .92), Hue.bg.withValues(alpha: .6), Hue.bg.withValues(alpha: 0)],
+                      stops: const [0, .55, 1],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+            Positioned(
+              top: 0,
+              left: side,
+              right: side,
+              child: _Measure(
+                onSize: (z) => setState(() => _top = z.height),
+                child: Padding(
+                  padding: EdgeInsets.only(top: pad.top + 6),
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: widget.top),
+                ),
+              ),
+            ),
+            Positioned(
+              left: side,
+              right: side,
+              bottom: bottomGap,
+              child: _Measure(
+                onSize: (z) => setState(() => _bottom = z.height),
+                // On a big or unfolded phone the box keeps a phone's width.
+                child: Center(
+                  heightFactor: 1,
+                  child: ConstrainedBox(
+                    constraints: BoxConstraints(maxHeight: room.clamp(200, double.infinity), maxWidth: 520),
+                    child: SingleChildScrollView(
+                      reverse: true,
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          if (c.lanRouter != null) ...[_Floating(child: _RouterCard(controller: c)), const SizedBox(height: 10)],
+                          _Floating(child: _VpnBox(controller: c)),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ],
+        );
+      },
+    );
+  }
+}
+
+/// Wide windows: the map fills the window; the VPN box, network and lines
+/// are in a panel on the left.
+class _WideStage extends StatelessWidget {
+  const _WideStage({required this.controller, required this.sidebar});
+  final AppController controller;
+  final bool sidebar;
 
   @override
   Widget build(BuildContext context) {
     final c = controller;
-    final s = _stateOf(c);
-    return LayoutBuilder(
-      builder: (context, box) {
-        final room = box.maxHeight - padding.vertical;
-        // The map gives way first: the box stays docked at the bottom as
-        // long as the header and the box fit.
-        final fill = box.maxHeight.isFinite && room >= 430;
-        final middle = Padding(
-          padding: const EdgeInsets.symmetric(vertical: 14),
-          child: _Map(controller: c, state: s),
-        );
-        final children = [
-          ...top,
-          if (c.lanRouter != null) _RouterCard(controller: c),
-          if (fill) Expanded(child: middle) else SizedBox(height: 230, child: middle),
-          _VpnBox(controller: c),
-        ];
-        if (!fill) {
-          return ListView(physics: const AlwaysScrollableScrollPhysics(), padding: padding, children: children);
-        }
-        return SingleChildScrollView(
-          physics: const AlwaysScrollableScrollPhysics(),
-          padding: padding,
-          child: SizedBox(
-            height: room,
-            child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: children),
+    final pad = MediaQuery.paddingOf(context);
+    const gap = 16.0, panel = 430.0;
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        _Map(
+          controller: c,
+          state: _stateOf(c),
+          insets: EdgeInsets.only(left: gap + panel, top: pad.top + gap, bottom: pad.bottom + gap),
+          side: 20,
+        ),
+        Positioned(
+          left: gap,
+          top: pad.top + gap,
+          bottom: pad.bottom + gap,
+          width: panel,
+          child: _Floating(
+            radius: 28,
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(28),
+              child: ColoredBox(
+                color: Hue.bg,
+                child: ListView(
+                  padding: const EdgeInsets.fromLTRB(18, 10, 18, 22),
+                  children: [
+                    _Header(controller: c, sidebar: sidebar),
+                    if (c.message != null) _Message(text: c.message!),
+                    if (c.lanRouter != null) ...[const SizedBox(height: 8), _RouterCard(controller: c)],
+                    const SizedBox(height: 10),
+                    _VpnBox(controller: c),
+                    const SizedBox(height: 18),
+                    _NetworkCard(controller: c),
+                    const SectionTitle('線路'),
+                    NodeList(controller: c),
+                    ...activityList(context, c),
+                  ],
+                ),
+              ),
+            ),
           ),
-        );
-      },
+        ),
+      ],
     );
+  }
+}
+
+/// A soft shadow under what floats over the map.
+class _Floating extends StatelessWidget {
+  const _Floating({required this.child, this.radius = 22});
+  final Widget child;
+  final double radius;
+
+  @override
+  Widget build(BuildContext context) => DecoratedBox(
+    decoration: BoxDecoration(
+      borderRadius: BorderRadius.circular(radius),
+      boxShadow: [
+        BoxShadow(
+          color: Colors.black.withValues(alpha: Hue.p.dark ? .45 : .14),
+          blurRadius: 28,
+          offset: const Offset(0, 8),
+        ),
+      ],
+    ),
+    child: child,
+  );
+}
+
+/// Tells its parent its size after each layout that changes it.
+class _Measure extends SingleChildRenderObjectWidget {
+  const _Measure({required this.onSize, required super.child});
+  final ValueChanged<Size> onSize;
+
+  @override
+  RenderObject createRenderObject(BuildContext context) => _RenderMeasure(onSize);
+
+  @override
+  void updateRenderObject(BuildContext context, _RenderMeasure renderObject) => renderObject.onSize = onSize;
+}
+
+class _RenderMeasure extends RenderProxyBox {
+  _RenderMeasure(this.onSize);
+  ValueChanged<Size> onSize;
+  Size? _last;
+
+  @override
+  void performLayout() {
+    super.performLayout();
+    if (size == _last) return;
+    _last = size;
+    final z = size;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (attached) onSize(z);
+    });
   }
 }
 
@@ -175,9 +294,15 @@ class _Stage extends StatelessWidget {
 /// host in use. Tapping a host picks it; tapping the one in use opens the
 /// line picker.
 class _Map extends StatefulWidget {
-  const _Map({required this.controller, required this.state});
+  const _Map({required this.controller, required this.state, required this.insets, required this.side});
   final AppController controller;
   final _State state;
+
+  /// What the header and the box cover.
+  final EdgeInsets insets;
+
+  /// Left margin of the caption.
+  final double side;
 
   @override
   State<_Map> createState() => _MapState();
@@ -231,49 +356,40 @@ class _MapState extends State<_Map> {
         : c.me == null
         ? null
         : w.countryName(c.me!);
-    return DecoratedBox(
-      position: DecorationPosition.foreground,
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(24),
-        border: Border.all(color: Hue.line),
-      ),
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(24),
-        child: Stack(
-          fit: StackFit.expand,
-          children: [
-            WorldMap(
-              pins: pins,
-              selected: c.activeId,
-              me: me,
-              phase: phase,
-              semanticLabel: '${_title(widget.state)}${where == null ? '' : '，$where'}',
-              // The caption at the top left.
-              reserved: [if (where != null) const Rect.fromLTWH(0, 0, 240, 58)],
-              onPinTap: (id) {
-                final group = members[id] ?? const [];
-                HapticFeedback.selectionClick();
-                if (group.length > 1) {
-                  showHostPicker(context, c);
-                } else if (id == c.activeId) {
-                  showLinePicker(context, c);
-                } else {
-                  final p = c.profiles.where((p) => p.id == id).firstOrNull;
-                  if (p != null) c.selectProfile(p);
-                }
-              },
-            ),
-            if (where != null)
-              Positioned(
-                left: 12,
-                top: 12,
-                child: IgnorePointer(
-                  child: _MapCaption(state: widget.state, place: where),
-                ),
-              ),
-          ],
+    final ins = widget.insets;
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        WorldMap(
+          pins: pins,
+          selected: c.activeId,
+          me: me,
+          phase: phase,
+          semanticLabel: '${_title(widget.state)}${where == null ? '' : '，$where'}',
+          // The caption sits at the top of the free part.
+          insets: where == null ? ins : ins.copyWith(top: ins.top + 48),
+          onPinTap: (id) {
+            final group = members[id] ?? const [];
+            HapticFeedback.selectionClick();
+            if (group.length > 1) {
+              showHostPicker(context, c);
+            } else if (id == c.activeId) {
+              showLinePicker(context, c);
+            } else {
+              final p = c.profiles.where((p) => p.id == id).firstOrNull;
+              if (p != null) c.selectProfile(p);
+            }
+          },
         ),
-      ),
+        if (where != null)
+          Positioned(
+            left: ins.left + widget.side,
+            top: ins.top + 4,
+            child: IgnorePointer(
+              child: _MapCaption(state: widget.state, place: where),
+            ),
+          ),
+      ],
     );
   }
 }

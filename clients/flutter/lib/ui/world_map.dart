@@ -32,7 +32,7 @@ class WorldMap extends StatefulWidget {
     required this.phase,
     required this.onPinTap,
     this.semanticLabel,
-    this.reserved = const [],
+    this.insets = EdgeInsets.zero,
   });
   final List<MapPin> pins;
 
@@ -45,8 +45,9 @@ class WorldMap extends StatefulWidget {
   final ValueChanged<String> onPinTap;
   final String? semanticLabel;
 
-  /// Areas covered by overlays, where no label goes.
-  final List<Rect> reserved;
+  /// The edges covered by overlays (header, sheet): the map frames what
+  /// matters in the rest, and puts no label under them.
+  final EdgeInsets insets;
 
   @override
   State<WorldMap> createState() => _WorldMapState();
@@ -107,7 +108,11 @@ class _WorldMapState extends State<WorldMap> with TickerProviderStateMixin {
         _arc.forward(from: 0);
       }
     }
-    if (old.phase != widget.phase || old.selected != widget.selected || old.me != widget.me || old.pins.length != widget.pins.length) {
+    if (old.phase != widget.phase ||
+        old.selected != widget.selected ||
+        old.me != widget.me ||
+        old.pins.length != widget.pins.length ||
+        old.insets != widget.insets) {
       _aim();
     }
   }
@@ -132,62 +137,119 @@ class _WorldMapState extends State<WorldMap> with TickerProviderStateMixin {
 
   MapPin? get _target => widget.pins.where((p) => p.id == widget.selected).firstOrNull;
 
+  /// The copy of [w] (the map repeats east and west) nearest to [ref].
+  static Offset _near(Offset w, double ref) => Offset(w.dx + (ref - w.dx).roundToDouble(), w.dy);
+
+  /// The part of the widget not covered by overlays.
+  Rect _visible(Size size) {
+    final r = widget.insets.deflateRect(Offset.zero & size);
+    return r.width < 40 || r.height < 40 ? Offset.zero & size : r;
+  }
+
   /// The view for the current state.
   _Camera _goal(Size size) {
     final t = _target;
     final me = widget.me;
+    // Everything is placed on the copies nearest to the server (or the
+    // phone), so a line over the Pacific stays one line.
+    final idle = widget.phase == MapPhase.idle;
+    final ref = _project((idle ? me ?? t?.at : t?.at ?? me) ?? widget.pins.firstOrNull?.at ?? const LatLon(110, 25)).dx;
+    Offset at(LatLon l) => _near(_project(l), ref);
+    final pair = [if (t != null) at(t.at), if (me != null) at(me)];
     switch (widget.phase) {
       case MapPhase.on when t != null:
         // The server's area, about 30 degrees across; with the phone too
         // when it is near enough to fit.
-        if (me != null && (_project(me) - _project(t.at)).distance < 50 / 360) {
-          return _fit(size, [_project(t.at), _project(me)], minSpan: 30 / 360);
+        if (me != null && (at(me) - at(t.at)).distance < 50 / 360) {
+          return _fit(size, pair, minSpan: 30 / 360);
         }
-        return (c: _project(t.at), s: _clampScale(size, size.width / (30 / 360)));
+        return _fit(size, [at(t.at)], minSpan: 30 / 360);
       case MapPhase.connecting when t != null:
-        return _fit(size, [_project(t.at), if (me != null) _project(me)]);
+        return _fit(size, pair);
       default:
-        return _fit(size, [for (final p in widget.pins) _project(p.at), if (me != null) _project(me)]);
+        // The phone first; then the server it would use and the others,
+        // nearest first, as long as they fit (the rest is a drag away).
+        final v = _visible(size);
+        final widest = v.width * .72 / _clampScale(size, 0);
+        final base = me != null ? at(me) : (t != null ? at(t.at) : null);
+        final pts = [?base];
+        final centre = base ?? Offset(ref, Mercator.aspect * .4);
+        final rest = [
+          for (final p in widget.pins)
+            if (p.id != widget.selected) at(p.at),
+        ]..sort((a, b) => (a - centre).distance.compareTo((b - centre).distance));
+        if (me != null && t != null) rest.insert(0, at(t.at));
+        for (final o in rest) {
+          if (_span(size, [...pts, o]) <= widest) pts.add(o);
+        }
+        return _fit(size, pts, minSpan: 50 / 360);
     }
   }
 
   double _clampScale(Size size, double s) {
-    // From the whole width of the world to about 6 degrees across.
-    final min = math.max(size.width, size.height / Mercator.aspect);
+    // From a whole world's height to about 6 degrees across.
+    final min = math.max(size.width * .8, size.height / Mercator.aspect);
     return s.clamp(min, size.width / (6 / 360));
   }
 
-  _Camera _fit(Size size, List<Offset> pts, {double minSpan = 40 / 360}) {
-    if (pts.isEmpty) return (c: Offset(.5, Mercator.aspect * .45), s: _clampScale(size, 0));
+  /// How wide (in map units) a view must be to show [pts].
+  double _span(Size size, List<Offset> pts) {
+    if (pts.isEmpty) return 1;
+    final v = _visible(size);
     var r = Rect.fromPoints(pts.first, pts.first);
     for (final p in pts) {
       r = r.expandToInclude(Rect.fromPoints(p, p));
     }
-    // Room for the pins and labels, and at least [minSpan] across.
-    final span = math.max(minSpan, math.max(r.width, r.height / (size.height / size.width)));
-    final s = _clampScale(size, (size.width * .72) / span);
-    return (c: r.center, s: s);
+    return math.max(r.width, r.height / (v.height / v.width));
+  }
+
+  _Camera _fit(Size size, List<Offset> pts, {double minSpan = 40 / 360}) {
+    final v = _visible(size);
+    Offset centre;
+    double s;
+    if (pts.isEmpty) {
+      centre = Offset(.8, Mercator.aspect * .4);
+      s = _clampScale(size, 0);
+    } else {
+      var r = Rect.fromPoints(pts.first, pts.first);
+      for (final p in pts) {
+        r = r.expandToInclude(Rect.fromPoints(p, p));
+      }
+      // Room for the pins and labels, and at least [minSpan] across.
+      final span = math.max(minSpan, _span(size, pts));
+      s = _clampScale(size, (v.width * .72) / span);
+      centre = r.center;
+    }
+    // Put that centre in the middle of the uncovered part.
+    return (c: centre - (v.center - size.center(Offset.zero)) / s, s: s);
   }
 
   void _aim({bool now = false}) {
     if (_size.isEmpty || _held) return;
-    final goal = _keepInside(_goal(_size), _size);
-    if (_cam == null || now) {
+    var goal = _keepInside(_goal(_size), _size);
+    final cam = _cam;
+    if (cam == null || now) {
       _move.stop();
       setState(() => _cam = goal);
       return;
     }
-    _from = _cam;
+    // Go the short way round.
+    goal = (c: _near(goal.c, cam.c.dx), s: goal.s);
+    _from = cam;
     _to = goal;
     _move.forward(from: 0);
   }
 
-  /// Keeps the view on the map (no empty band past the edges).
+  /// Keeps the view between the top and bottom of the map; east and west
+  /// it repeats.
   _Camera _keepInside(_Camera cam, Size size) {
-    final halfW = size.width / 2 / cam.s, halfH = size.height / 2 / cam.s;
-    double clamp(double v, double lo, double hi) => lo > hi ? (lo + hi) / 2 : v.clamp(lo, hi);
-    return (c: Offset(clamp(cam.c.dx, halfW, 1 - halfW), clamp(cam.c.dy, halfH, Mercator.aspect - halfH)), s: cam.s);
+    final halfH = size.height / 2 / cam.s;
+    final lo = halfH, hi = Mercator.aspect - halfH;
+    final y = lo > hi ? Mercator.aspect / 2 : cam.c.dy.clamp(lo, hi);
+    return (c: Offset(cam.c.dx, y), s: cam.s);
   }
+
+  Offset _screenOf(LatLon l, _Camera cam, Size size) => _toScreen(_near(_project(l), cam.c.dx), cam, size);
 
   Offset _toScreen(Offset world, _Camera cam, Size size) => (world - cam.c) * cam.s + size.center(Offset.zero);
 
@@ -197,7 +259,7 @@ class _WorldMapState extends State<WorldMap> with TickerProviderStateMixin {
     MapPin? best;
     var bestD = 26.0;
     for (final p in widget.pins) {
-      final dist = (_toScreen(_project(p.at), cam, _size) - d.localPosition).distance;
+      final dist = (_screenOf(p.at, cam, _size) - d.localPosition).distance;
       if (dist < bestD) {
         bestD = dist;
         best = p;
@@ -242,25 +304,29 @@ class _WorldMapState extends State<WorldMap> with TickerProviderStateMixin {
               final c = anchor - (d.localFocalPoint - _size.center(Offset.zero)) / s;
               setState(() => _cam = _keepInside((c: c, s: s), _size));
             },
-            child: AnimatedBuilder(
-              animation: _arc,
-              builder: (context, _) => CustomPaint(
-                size: size,
-                painter: cam == null || _paths == null
-                    ? _WaterPainter(dark)
-                    : _MapPainter(
-                        paths: _paths!,
-                        cam: cam,
-                        dark: dark,
-                        pins: [for (final p in widget.pins) (p, _toScreen(_project(p.at), cam, size))],
-                        selected: widget.selected,
-                        me: widget.me == null ? null : _toScreen(_project(widget.me!), cam, size),
-                        phase: widget.phase,
-                        arc: _arc.value,
-                        targetCountry: widget.phase == MapPhase.on ? _countryAt(_target?.at) : null,
-                        textStyle: Theme.of(context).textTheme.labelMedium ?? const TextStyle(fontSize: 12),
-                        reserved: widget.reserved,
-                      ),
+            // The painter draws past its edges (labels, the far copies of
+            // the map): keep it inside.
+            child: ClipRect(
+              child: AnimatedBuilder(
+                animation: _arc,
+                builder: (context, _) => CustomPaint(
+                  size: size,
+                  painter: cam == null || _paths == null
+                      ? _WaterPainter(dark)
+                      : _MapPainter(
+                          paths: _paths!,
+                          cam: cam,
+                          dark: dark,
+                          pins: [for (final p in widget.pins) (p, _screenOf(p.at, cam, size))],
+                          selected: widget.selected,
+                          me: widget.me == null ? null : _screenOf(widget.me!, cam, size),
+                          phase: widget.phase,
+                          arc: _arc.value,
+                          targetCountry: widget.phase == MapPhase.on ? _countryAt(_target?.at) : null,
+                          textStyle: Theme.of(context).textTheme.labelMedium ?? const TextStyle(fontSize: 12),
+                          visible: _visible(size),
+                        ),
+                ),
               ),
             ),
           ),
@@ -307,7 +373,7 @@ class _MapPainter extends CustomPainter {
     required this.arc,
     required this.targetCountry,
     required this.textStyle,
-    this.reserved = const [],
+    required this.visible,
   });
   final List<(String, ui.Path)> paths;
   final _Camera cam;
@@ -320,8 +386,8 @@ class _MapPainter extends CustomPainter {
   final String? targetCountry;
   final TextStyle textStyle;
 
-  /// Screen areas covered by something else (the caption), kept free of labels.
-  final List<Rect> reserved;
+  /// The part of the screen not under an overlay; labels stay in it.
+  final Rect visible;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -341,10 +407,17 @@ class _MapPainter extends CustomPainter {
       ..strokeWidth = .9 / cam.s
       ..strokeJoin = StrokeJoin.round
       ..color = col.border;
-    for (final (code, p) in paths) {
-      if (!p.getBounds().overlaps(view)) continue;
-      canvas.drawPath(p, code == targetCountry ? tint : fill);
-      canvas.drawPath(p, border);
+    // The map repeats east and west.
+    for (var k = view.left.floor(); k <= view.right.floor(); k++) {
+      final local = view.shift(Offset(-k.toDouble(), 0));
+      canvas.save();
+      canvas.translate(k.toDouble(), 0);
+      for (final (code, p) in paths) {
+        if (!p.getBounds().overlaps(local)) continue;
+        canvas.drawPath(p, code == targetCountry ? tint : fill);
+        canvas.drawPath(p, border);
+      }
+      canvas.restore();
     }
     canvas.restore();
 
@@ -411,11 +484,7 @@ class _MapPainter extends CustomPainter {
 
     // Labels last, so none is covered by a dot; the server in use first,
     // then the phone, then the others where there is room.
-    final taken = <Rect>[
-      ...reserved,
-      for (final (_, o) in pins) Rect.fromCircle(center: o, radius: 7),
-      if (me != null) Rect.fromCircle(center: me!, radius: 9),
-    ];
+    final taken = <Rect>[for (final (_, o) in pins) Rect.fromCircle(center: o, radius: 7), if (me != null) Rect.fromCircle(center: me!, radius: 9)];
     if (target != null) _label(canvas, size, taken, target.$2, target.$1.label, force: true);
     if (me != null && !on) _label(canvas, size, taken, me!, '你的位置', muted: true, force: target == null);
     for (final (p, o) in pins) {
@@ -443,7 +512,7 @@ class _MapPainter extends CustomPainter {
       Rect.fromLTWH(at.dx + 14, at.dy - h / 2, w, h),
       Rect.fromLTWH(at.dx - 14 - w, at.dy - h / 2, w, h),
     ];
-    final screen = (Offset.zero & size).deflate(4);
+    final screen = visible.deflate(4);
     Rect? box;
     for (final r in sides) {
       final inside = screen.contains(r.topLeft) && screen.contains(r.bottomRight);
@@ -456,8 +525,8 @@ class _MapPainter extends CustomPainter {
       if (!force) return;
       // Under the dot, kept on screen.
       final r = sides.first;
-      final dx = r.left < 4 ? 4 - r.left : (r.right > size.width - 4 ? size.width - 4 - r.right : 0.0);
-      final dy = r.bottom > size.height - 4 ? -(h + 24) : 0.0;
+      final dx = r.left < screen.left ? screen.left - r.left : (r.right > screen.right ? screen.right - r.right : 0.0);
+      final dy = r.bottom > screen.bottom ? -(h + 24) : 0.0;
       box = r.shift(Offset(dx, dy));
     }
     taken.add(box);

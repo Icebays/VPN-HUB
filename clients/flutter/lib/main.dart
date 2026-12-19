@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'controller.dart';
+import 'native_bridge.dart';
 import 'ui/glass.dart';
 import 'ui/home_page.dart';
 import 'ui/intro.dart';
@@ -21,6 +22,11 @@ Future<void> main() async {
   await controller.load();
   runApp(VpnHubApp(controller: controller));
 }
+
+/// Entry point of the native iPhone and Mac apps: the same logic, no
+/// Flutter UI (the screens are SwiftUI).
+@pragma('vm:entry-point')
+Future<void> nativeMain() => runNative();
 
 class VpnHubApp extends StatefulWidget {
   const VpnHubApp({super.key, required this.controller, this.initialTab = 0, this.brightness, this.intro = true});
@@ -179,10 +185,13 @@ class _VpnHubAppState extends State<VpnHubApp> with WidgetsBindingObserver {
       home: LayoutBuilder(
         builder: (context, box) {
           final wide = box.maxWidth >= 720 && !_native;
+          // The home page's map runs under the status bar and the tab
+          // bar; it keeps its own controls clear of them.
+          Widget safe(Widget page) => wide ? SafeArea(left: false, child: page) : SafeArea(bottom: false, child: page);
           final pages = [
             HomePage(controller: widget.controller, sidebar: wide),
-            ProfilesPage(controller: widget.controller),
-            SettingsPage(controller: widget.controller),
+            safe(ProfilesPage(controller: widget.controller)),
+            safe(SettingsPage(controller: widget.controller)),
           ];
           // Fade-through between tabs; pages stay alive so lists keep
           // their scroll position. The fade sits outside TickerMode so the
@@ -217,7 +226,7 @@ class _VpnHubAppState extends State<VpnHubApp> with WidgetsBindingObserver {
               body: Row(
                 children: [
                   SideBar(dests: _dest, index: _tab, onSelect: go),
-                  Expanded(child: SafeArea(left: false, child: body)),
+                  Expanded(child: body),
                 ],
               ),
             );
@@ -229,7 +238,7 @@ class _VpnHubAppState extends State<VpnHubApp> with WidgetsBindingObserver {
           return Scaffold(
             // Pages scroll under the floating bar.
             extendBody: true,
-            body: SafeArea(bottom: false, child: body),
+            body: body,
             bottomNavigationBar: flutterBar ? GlassTabBar(dests: _dest, index: _tab, onSelect: go) : null,
           );
         },

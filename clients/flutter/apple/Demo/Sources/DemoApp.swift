@@ -1,0 +1,57 @@
+import SwiftUI
+import VPNHubUI
+#if os(macOS)
+import AppKit
+#endif
+
+/// The SwiftUI app over sample data, for screenshots in CI:
+///   -status stopped|connecting|connected  -tab home|profiles|settings
+///   -VPNHubDetent small|medium|large  (iPhone sheet)
+///   -windowFile /path  (macOS: writes the window number, for screencapture)
+///   -dark YES  (macOS: dark appearance)
+///   -lateMe YES  (the device's location arrives after 4 s, far away)
+@main
+struct DemoApp: App {
+    @StateObject private var model: AppModel
+
+    init() {
+        let d = UserDefaults.standard
+        let map = Bundle.main.url(forResource: "world", withExtension: "bin")
+        let backend = DemoBackend(status: d.string(forKey: "status") ?? "stopped", map: map, lateMe: d.bool(forKey: "lateMe"))
+        let model = AppModel(backend: backend, demo: true)
+        model.show(tab: d.string(forKey: "tab") ?? "home")
+        _model = StateObject(wrappedValue: model)
+    }
+
+    var body: some Scene {
+        WindowGroup {
+            VPNHubRoot(model: model)
+                #if os(macOS)
+                .background(WindowNumber())
+                #endif
+        }
+        #if os(macOS)
+        .defaultSize(width: 1240, height: 820)
+        #endif
+    }
+}
+
+#if os(macOS)
+private struct WindowNumber: NSViewRepresentable {
+    func makeNSView(context: Context) -> NSView {
+        let v = NSView()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
+            guard let w = v.window, let path = UserDefaults.standard.string(forKey: "windowFile") else { return }
+            if UserDefaults.standard.bool(forKey: "dark") { NSApp.appearance = NSAppearance(named: .darkAqua) }
+            NSApp.activate(ignoringOtherApps: true)
+            w.makeKeyAndOrderFront(nil)
+            w.setContentSize(NSSize(width: 1240, height: 820))
+            w.center()
+            try? "\(w.windowNumber)".write(toFile: path, atomically: true, encoding: .utf8)
+        }
+        return v
+    }
+
+    func updateNSView(_ v: NSView, context: Context) {}
+}
+#endif

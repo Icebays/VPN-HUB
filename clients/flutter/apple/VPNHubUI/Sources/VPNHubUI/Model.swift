@@ -1,0 +1,376 @@
+import Foundation
+import SwiftUI
+
+// MARK: - Backend
+
+/// Where the app logic runs: the Dart code in a headless Flutter engine
+/// (the real app) or a stand-in for screenshots ([DemoBackend]).
+public protocol Backend: AnyObject {
+    /// Called on the main thread with the whole state, whenever it changes.
+    var onState: (([String: Any]) -> Void)? { get set }
+
+    /// Runs an action (see lib/native_bridge.dart for the names).
+    func call(_ method: String, _ args: [String: Any]?) async throws -> Any?
+}
+
+public struct BackendError: LocalizedError {
+    public let message: String
+    public init(_ message: String) { self.message = message }
+    public var errorDescription: String? { message }
+}
+
+// MARK: - State, as lib/native_bridge.dart sends it
+
+struct Coord: Decodable, Equatable {
+    var lon: Double
+    var lat: Double
+}
+
+struct NodeItem: Decodable, Identifiable, Equatable {
+    var tag: String
+    var proto: String
+    var label: String
+    var host: String
+    var port: Int
+    var portLabel: String
+    var network: String
+    var tunnel: Bool
+    var id: String { tag }
+    var isUdp: Bool { network == "udp" }
+}
+
+struct ProfileItem: Decodable, Identifiable, Equatable {
+    var id: String
+    var name: String
+    var host: String
+    var updatedAt: Double?
+    var pinned: Bool
+    var nodes: [NodeItem]
+    var at: Coord?
+    var place: String?
+
+    func node(_ tag: String?) -> NodeItem? { nodes.first { $0.tag == tag } }
+}
+
+struct SettingsItem: Codable, Equatable {
+    var desktopMode = "proxy"
+    var bypassCN = true
+    var autoReport = true
+    var mixedPort = 2080
+    var selection = "smart"
+    var preference = "balanced"
+    var autoPauseOnRouter = true
+
+    enum CodingKeys: String, CodingKey {
+        case desktopMode = "desktop_mode"
+        case bypassCN = "bypass_cn"
+        case autoReport = "auto_report"
+        case mixedPort = "mixed_port"
+        case selection, preference
+        case autoPauseOnRouter = "auto_pause_on_router"
+    }
+}
+
+struct DiagnosisItem: Decodable, Equatable {
+    var condition: String
+    var best: String?
+    var suspect: [String]
+    var suspectProtos: [String]
+}
+
+struct RouterRef: Decodable, Identifiable, Equatable {
+    var id: String
+    var name: String
+    var host: String
+}
+
+struct LanRouterItem: Decodable, Equatable {
+    var id: String
+    var name: String
+    var host: String
+    var paired: Bool
+}
+
+struct EventItem: Decodable, Identifiable, Equatable {
+    var time: Double
+    var text: String
+    var warn: Bool
+    var id: String { "\(time)\(text)" }
+}
+
+struct AppState: Decodable, Equatable {
+    var status = "stopped"
+    var paused = false
+    var autoPaused = false
+    var pausedUntil: Double?
+    var connectedSince: Double?
+    var busy = false
+    var message: String?
+    var activeId: String?
+    var profiles: [ProfileItem] = []
+    var me: Coord?
+    var mePlace: String?
+    var settings = SettingsItem()
+    var selectedNode: String?
+    var autoNode: String?
+    var delays: [String: Int] = [:]
+    var diagnosis: DiagnosisItem?
+    var lastEvaluated: Double?
+    var evaluating = false
+    var networkType = "other"
+    var routers: [RouterRef] = []
+    var lanRouter: LanRouterItem?
+    var events: [EventItem] = []
+    var platform = "ios"
+
+    var active: ProfileItem? { profiles.first { $0.id == activeId } }
+    var connected: Bool { status == "connected" }
+
+    /// The line traffic goes through now.
+    var currentTag: String? { selectedNode == "auto" ? autoNode : selectedNode }
+
+    var phase: Phase {
+        if paused && !connected && status != "connecting" { return autoPaused ? .routerPaused : .paused }
+        switch status {
+        case "connected": return .on
+        case "connecting": return .connecting
+        case "stopping": return .stopping
+        case "error": return .error
+        case "paused": return .paused
+        default: return .off
+        }
+    }
+
+    static func decode(_ dict: [String: Any]) -> AppState? {
+        guard JSONSerialization.isValidJSONObject(dict),
+              let data = try? JSONSerialization.data(withJSONObject: dict)
+        else { return nil }
+        return try? JSONDecoder().decode(AppState.self, from: data)
+    }
+
+    init() {}
+
+    // Every key may be missing (older Dart side): fall back to the defaults.
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: Key.self)
+        func v<T: Decodable>(_ k: Key, _ d: T) -> T { (try? c.decodeIfPresent(T.self, forKey: k)) ?? d }
+        status = v(.status, "stopped")
+        paused = v(.paused, false)
+        autoPaused = v(.autoPaused, false)
+        pausedUntil = v(.pausedUntil, nil)
+        connectedSince = v(.connectedSince, nil)
+        busy = v(.busy, false)
+        message = v(.message, nil)
+        activeId = v(.activeId, nil)
+        profiles = v(.profiles, [])
+        me = v(.me, nil)
+        mePlace = v(.mePlace, nil)
+        settings = v(.settings, SettingsItem())
+        selectedNode = v(.selectedNode, nil)
+        autoNode = v(.autoNode, nil)
+        delays = v(.delays, [:])
+        diagnosis = v(.diagnosis, nil)
+        lastEvaluated = v(.lastEvaluated, nil)
+        evaluating = v(.evaluating, false)
+        networkType = v(.networkType, "other")
+        routers = v(.routers, [])
+        lanRouter = v(.lanRouter, nil)
+        events = v(.events, [])
+        platform = v(.platform, "ios")
+    }
+
+    enum Key: String, CodingKey {
+        case status, paused, autoPaused, pausedUntil, connectedSince, busy, message, activeId, profiles, me, mePlace, settings
+        case selectedNode, autoNode, delays, diagnosis, lastEvaluated, evaluating, networkType, routers, lanRouter, events, platform
+    }
+}
+
+extension SettingsItem {
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        desktopMode = (try? c.decode(String.self, forKey: .desktopMode)) ?? "proxy"
+        bypassCN = (try? c.decode(Bool.self, forKey: .bypassCN)) ?? true
+        autoReport = (try? c.decode(Bool.self, forKey: .autoReport)) ?? true
+        mixedPort = (try? c.decode(Int.self, forKey: .mixedPort)) ?? 2080
+        selection = (try? c.decode(String.self, forKey: .selection)) ?? "smart"
+        preference = (try? c.decode(String.self, forKey: .preference)) ?? "balanced"
+        autoPauseOnRouter = (try? c.decode(Bool.self, forKey: .autoPauseOnRouter)) ?? true
+    }
+}
+
+/// What the home screen shows.
+enum Phase: Equatable {
+    case off, connecting, on, paused, routerPaused, stopping, error
+
+    var title: String {
+        switch self {
+        case .on: return "已受保護"
+        case .routerPaused: return "由路由器保護"
+        case .paused: return "已暫停"
+        case .connecting: return "連接中…"
+        case .stopping: return "斷開中…"
+        case .error: return "連接失敗"
+        case .off: return "未受保護"
+        }
+    }
+
+    var tone: Color {
+        switch self {
+        case .on, .routerPaused: return .green
+        case .paused: return .orange
+        case .off, .error: return .red
+        case .connecting, .stopping: return .accentColor
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .on, .routerPaused: return "checkmark.shield.fill"
+        case .paused: return "pause.circle.fill"
+        case .error: return "exclamationmark.shield.fill"
+        case .connecting, .stopping: return "ellipsis.circle.fill"
+        case .off: return "shield.slash.fill"
+        }
+    }
+}
+
+// MARK: - The app model
+
+/// The state the screens show, and the actions they can take.
+@MainActor
+public final class AppModel: ObservableObject {
+    @Published private(set) var state = AppState()
+    @Published private(set) var world: WorldOutline?
+
+    /// A short message at the top (result of an action).
+    @Published var toast: Toast?
+
+    /// The tab (iPhone) or sidebar item (Mac) on show.
+    @Published var tab: AppTab = .home
+
+    /// Shows home, profiles or settings (for screenshots).
+    public func show(tab name: String) {
+        if let t = AppTab(rawValue: name) { tab = t }
+    }
+
+    /// The first state has arrived.
+    @Published private(set) var ready = false
+
+    let backend: Backend
+    let demo: Bool
+
+    public init(backend: Backend, demo: Bool = false) {
+        self.backend = backend
+        self.demo = demo
+        backend.onState = { [weak self] dict in
+            guard let self, let s = AppState.decode(dict) else { return }
+            if s != self.state { self.state = s }
+            if !self.ready {
+                self.ready = true
+                self.loadMap()
+            }
+        }
+        Task { [weak self] in
+            // The Dart side pushes the state when it starts; ask too, in
+            // case it started first.
+            if let dict = try? await backend.call("state", nil) as? [String: Any] {
+                self?.backend.onState?(dict)
+            }
+        }
+    }
+
+    private func loadMap() {
+        guard world == nil else { return }
+        Task {
+            if let data = try? await backend.call("mapData", nil) as? Data {
+                world = WorldOutline(data)
+            }
+        }
+    }
+
+    struct Toast: Identifiable, Equatable {
+        let id = UUID()
+        let text: String
+        let error: Bool
+    }
+
+    func say(_ text: String, error: Bool = false) {
+        toast = Toast(text: text, error: error)
+    }
+
+    enum Outcome {
+        case ok(Any?)
+        case failed
+
+        var value: Any? {
+            if case .ok(let v) = self { return v }
+            return nil
+        }
+
+        var succeeded: Bool {
+            if case .ok = self { return true }
+            return false
+        }
+    }
+
+    /// Runs an action; shows [done] on success and the error otherwise.
+    @discardableResult
+    func run(_ method: String, _ args: [String: Any]? = nil, done: String? = nil, failure: String? = nil) async -> Outcome {
+        do {
+            let r = try await backend.call(method, args)
+            if let done { say(done) }
+            return .ok(r)
+        } catch {
+            let text = error.localizedDescription
+            say(failure.map { "\($0)：\(text)" } ?? text, error: true)
+            return .failed
+        }
+    }
+
+    func fire(_ method: String, _ args: [String: Any]? = nil, done: String? = nil, failure: String? = nil) {
+        Task { await run(method, args, done: done, failure: failure) }
+    }
+
+    // Shorthands.
+    func toggle() { fire("toggle") }
+    func connect() { fire("connect") }
+    func disconnect() { fire("disconnect") }
+    func resume() { fire("resume") }
+    func pause(minutes: Int) { fire("pause", ["minutes": minutes]) }
+    func evaluate() { fire("evaluate") }
+    func select(profile id: String) { fire("selectProfile", ["id": id]) }
+    func select(node tag: String) { fire("selectNode", ["tag": tag]) }
+    func clearMessage() { fire("clearMessage") }
+
+    func set(_ values: [String: Any]) { fire("setSettings", ["values": values]) }
+
+    /// Imports a `vpnhub://` or subscription link.
+    func importLink(_ link: String) async {
+        let r = await run("importLink", ["link": link], failure: "導入失敗")
+        if let dict = r.value as? [String: Any], let name = dict["name"] as? String {
+            say("已導入：\(name)（\(dict["nodes"] as? Int ?? 0) 個節點）")
+        }
+    }
+
+    private var lastLink: URL?
+    private var lastLinkAt = Date.distantPast
+
+    /// A link opened from outside the app (camera, browser).
+    public func open(_ url: URL) {
+        guard url.scheme == "vpnhub" else { return }
+        // The app delegate and SwiftUI may both hand over the same link.
+        if url == lastLink, Date().timeIntervalSince(lastLinkAt) < 3 { return }
+        lastLink = url
+        lastLinkAt = Date()
+        Task {
+            if let text = await run("openLink", ["link": url.absoluteString]).value as? String {
+                say(text)
+            }
+        }
+    }
+
+    /// One call to a paired router's LAN API.
+    func router(_ id: String, _ op: String, _ args: [String: Any] = [:]) async throws -> Any? {
+        try await backend.call("router", ["id": id, "op": op, "args": args])
+    }
+}
