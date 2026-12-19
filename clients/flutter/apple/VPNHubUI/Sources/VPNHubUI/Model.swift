@@ -248,6 +248,11 @@ public final class AppModel: ObservableObject {
     /// The tab (iPhone) or sidebar item (Mac) on show.
     @Published var tab: AppTab = .home
 
+    /// Shows home, profiles or settings (for screenshots).
+    public func show(tab name: String) {
+        if let t = AppTab(rawValue: name) { tab = t }
+    }
+
     /// The first state has arrived.
     @Published private(set) var ready = false
 

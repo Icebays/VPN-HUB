@@ -17,12 +17,14 @@ struct DemoApp: App {
         let d = UserDefaults.standard
         let map = Bundle.main.url(forResource: "world", withExtension: "bin")
         let backend = DemoBackend(status: d.string(forKey: "status") ?? "stopped", map: map)
-        _model = StateObject(wrappedValue: AppModel(backend: backend, demo: true))
+        let model = AppModel(backend: backend, demo: true)
+        model.show(tab: d.string(forKey: "tab") ?? "home")
+        _model = StateObject(wrappedValue: model)
     }
 
     var body: some Scene {
         WindowGroup {
-            VPNHubRoot(model: model, tab: UserDefaults.standard.string(forKey: "tab"))
+            VPNHubRoot(model: model)
                 #if os(macOS)
                 .background(WindowNumber())
                 #endif

@@ -4,9 +4,8 @@ import SwiftUI
 public struct VPNHubRoot: View {
     @ObservedObject var model: AppModel
 
-    public init(model: AppModel, tab: String? = nil) {
+    public init(model: AppModel) {
         self.model = model
-        if let t = tab.flatMap(AppTab.init(rawValue:)) { model.tab = t }
     }
 
     public var body: some View {

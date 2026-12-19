@@ -49,7 +49,11 @@ macshot() { # name style status tab
   pid=$!
   for _ in $(seq 30); do [ -s /tmp/vpnhub-window ] && break; sleep 0.5; done
   sleep 5
-  screencapture -x -o -l"$(cat /tmp/vpnhub-window)" "$out/mac-$1.png" || echo "screencapture failed"
+  if [ -s /tmp/vpnhub-window ]; then
+    screencapture -x -o -l"$(cat /tmp/vpnhub-window)" "$out/mac-$1.png" || echo "screencapture failed"
+  else
+    echo "no window"; screencapture -x "$out/mac-$1-screen.png" || true
+  fi
   kill "$pid" 2>/dev/null || true
   wait "$pid" 2>/dev/null || true
   echo "mac-$1.png"
