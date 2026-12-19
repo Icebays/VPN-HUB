@@ -19,6 +19,16 @@ public final class DemoBackend: Backend {
     private var events: [[String: Any]] = []
     private var lanRouter = true
     private var paired = false
+    private var serverSignedIn = true
+    private var demoSettings: [String: Any] = [
+        "name": "香港 HKT", "public_host": "203.0.113.10",
+        "rotation": ["enabled": true, "interval": "6h0m0s", "grace": "3h0m0s", "port_min": 20000, "port_max": 60000,
+                     "ports_per_protocol": 2, "hop_range_size": 1000, "auto_rotate_on_report": true],
+        "protocols": [
+            "vless_reality": ["enabled": true], "hysteria2": ["enabled": true], "shadowsocks": ["enabled": true],
+            "vmess_ws": ["enabled": false], "wireguard": ["enabled": true], "openvpn": ["enabled": false],
+        ],
+    ]
     /// Where the device is; with lateMe it arrives after a few seconds, as
     /// when the app asks Cloudflare.
     private var meKnown = true
@@ -82,6 +92,7 @@ public final class DemoBackend: Backend {
             "networkType": "wifi",
             "routers": paired ? [["id": "r1", "name": "客廳 OpenWrt", "host": "192.168.1.1"]] : [],
             "events": events, "platform": "ios",
+            "servers": [["id": "s1", "name": "香港 HKT", "url": "https://203.0.113.10:8443/k3v9x2", "username": "admin", "signedIn": serverSignedIn]],
         ]
         if meKnown {
             // Shenzhen; far away (San Francisco) for the late case, so the
@@ -140,12 +151,87 @@ public final class DemoBackend: Backend {
             push()
         case "router":
             return try routerCall(a["op"] as? String ?? "")
+        case "signIn":
+            try await Task.sleep(nanoseconds: 600_000_000)
+            serverSignedIn = true
+            push()
+            return ["id": "s1", "name": "香港 HKT"]
+        case "forgetServer":
+            break
+        case "server":
+            return try serverCall(a["method"] as? String ?? "GET", a["path"] as? String ?? "", a["json"] as? String)
         case "openLink":
             return "已導入：香港 HKT"
         default:
             break
         }
         return nil
+    }
+
+    /// The panel API of one sample server, as JSON text.
+    private func serverCall(_ method: String, _ path: String, _ body: String?) throws -> Any? {
+        let now = Date()
+        func iso(_ d: Date) -> String { ISO8601DateFormatter().string(from: d) }
+        func proto(_ p: String, _ name: String, _ key: String, _ l4: [String], _ ports: [[Int]]) -> [String: Any] {
+            let on = ((demoSettings["protocols"] as? [String: Any])?[key] as? [String: Any])?["enabled"] as? Bool ?? false
+            return ["proto": p, "name": name, "enabled": on, "l4": l4, "hop": p == "hysteria2",
+                    "current": ports.map { ["start": $0[0], "end": $0[1]] }, "last_rotated": iso(now.addingTimeInterval(-7200))]
+        }
+        let value: Any
+        switch (method, path) {
+        case ("GET", "/api/status"):
+            value = [
+                "version": "v3.2.0", "name": "香港 HKT", "public_host": "203.0.113.10", "firewall": "nftables",
+                "direct_mode": false, "sing_box": ["running": true],
+                "next_rotation": iso(now.addingTimeInterval(3 * 3600 + 1200)), "users": 4, "active_users": 3,
+                "protocols": [
+                    proto("vless-reality", "VLESS-Reality", "vless_reality", ["tcp"], [[10443, 10443], [31877, 31877]]),
+                    proto("hysteria2", "Hysteria2", "hysteria2", ["udp"], [[42000, 42999]]),
+                    proto("shadowsocks", "Shadowsocks", "shadowsocks", ["tcp", "udp"], [[18388, 18388], [27741, 27741]]),
+                    proto("vmess-ws", "VMess-WS", "vmess_ws", ["tcp"], []),
+                    proto("wireguard", "WireGuard", "wireguard", ["udp"], [[51820, 51820], [36112, 36112]]),
+                    proto("openvpn", "OpenVPN", "openvpn", ["tcp", "udp"], []),
+                ],
+                "health": ["alerts": [["level": "warn", "kind": "protocol", "proto": "hysteria2", "users": 2, "last": iso(now.addingTimeInterval(-1800))]],
+                           "burned_ports": 3, "reports_24h": 5],
+            ] as [String: Any]
+        case ("GET", "/api/users"):
+            func user(_ id: String, _ name: String, online: Bool, protos: [String], down: Int, up: Int, total: Int64, enabled: Bool = true, expires: Double? = nil, seen: Double) -> [String: Any] {
+                var u: [String: Any] = [
+                    "id": id, "name": name, "enabled": enabled, "active": enabled, "upload": total / 9, "download": total,
+                    "last_seen": iso(now.addingTimeInterval(-seen)),
+                    "sub_url": "https://203.0.113.10:8443/s/\(id)token",
+                    "app_link": "vpnhub://import?url=https%3A%2F%2F203.0.113.10%3A8443%2Fs%2F\(id)token&name=%E9%A6%99%E6%B8%AF",
+                    "live": ["online": online, "conns": online ? 14 : 0, "protocols": protos, "devices": online ? 2 : 0,
+                             "up_bps": up, "down_bps": down, "upload": total / 9, "download": total],
+                ]
+                if let expires { u["expires_at"] = iso(now.addingTimeInterval(expires)) }
+                return u
+            }
+            value = [
+                user("u1", "alice", online: true, protos: ["VLESS-Reality"], down: 2_400_000, up: 180_000, total: 38_000_000_000, seen: 0),
+                user("u2", "bob", online: true, protos: ["WireGuard"], down: 650_000, up: 42_000, total: 12_500_000_000, expires: 86400 * 60, seen: 0),
+                user("u3", "媽媽 iPad", online: false, protos: [], down: 0, up: 0, total: 3_100_000_000, seen: 3 * 3600),
+                user("u4", "test", online: false, protos: [], down: 0, up: 0, total: 0, enabled: false, seen: 86400 * 9),
+            ]
+        case ("GET", "/api/update"), ("POST", "/api/update/check"):
+            value = ["current": "v3.2.0", "latest": "v3.2.0", "kind": "none", "state": "idle", "can_apply": true,
+                     "checked_at": iso(now.addingTimeInterval(-5400)), "window": "03:00-05:00"]
+        case ("GET", "/api/settings"):
+            value = demoSettings
+        case ("PUT", "/api/settings"):
+            if let body, let d = body.data(using: .utf8), let o = try JSONSerialization.jsonObject(with: d) as? [String: Any] { demoSettings = o }
+            value = ["ok": true]
+        case ("GET", "/api/reports"):
+            value = [
+                ["time": iso(now.addingTimeInterval(-1800)), "user": "alice", "kind": "protocol", "proto": "hysteria2", "port": 0, "ip": "223.104.3.18", "network": "cellular"],
+                ["time": iso(now.addingTimeInterval(-7400)), "user": "bob", "kind": "port", "proto": "shadowsocks", "port": 18388, "ip": "113.88.21.7", "network": "wifi"],
+            ]
+        default:
+            value = ["ok": true]
+        }
+        let d = try JSONSerialization.data(withJSONObject: value)
+        return String(decoding: d, as: UTF8.self)
     }
 
     private func routerCall(_ op: String) throws -> Any? {

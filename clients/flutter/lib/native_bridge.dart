@@ -236,7 +236,8 @@ class NativeBridge {
         if (!path.startsWith('/api/')) throw const _Fail('不支援的操作');
         try {
           if (a['bytes'] == true) return await c.admin(s).bytes(path);
-          final r = await c.serverCall(s, a['method'] as String? ?? 'GET', path, a['body']);
+          final body = a['json'] is String ? jsonDecode(a['json'] as String) : a['body'];
+          final r = await c.serverCall(s, a['method'] as String? ?? 'GET', path, body);
           return r == null ? null : jsonEncode(r);
         } on AdminException catch (e) {
           throw PlatformException(code: e.code ?? 'failed', message: e.message, details: e.fingerprint);

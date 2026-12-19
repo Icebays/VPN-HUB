@@ -5,10 +5,11 @@ import AppKit
 #endif
 
 /// The SwiftUI app over sample data, for screenshots in CI:
-///   -status stopped|connecting|connected  -tab home|profiles|settings
+///   -status stopped|connecting|connected  -tab home|profiles|manage|settings
 ///   -VPNHubDetent small|medium|large  (iPhone sheet)
 ///   -windowFile /path  (macOS: writes the window number, for screencapture)
 ///   -dark YES  (macOS: dark appearance)
+///   -server s1  (opens that server's page in 管理)
 ///   -lateMe YES  (the device's location arrives after 4 s, far away)
 @main
 struct DemoApp: App {
@@ -20,6 +21,7 @@ struct DemoApp: App {
         let backend = DemoBackend(status: d.string(forKey: "status") ?? "stopped", map: map, lateMe: d.bool(forKey: "lateMe"))
         let model = AppModel(backend: backend, demo: true)
         model.show(tab: d.string(forKey: "tab") ?? "home")
+        if let server = d.string(forKey: "server") { model.show(server: server) }
         _model = StateObject(wrappedValue: model)
     }
 

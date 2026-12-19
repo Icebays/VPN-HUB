@@ -233,6 +233,7 @@ struct RouterView: View {
         }
         .formStyle(.grouped)
         .navigationTitle(ref?.name ?? "路由器")
+        .modifier(PushedPage(title: ref?.name ?? "路由器", shown: !asSheet))
         #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
         #endif

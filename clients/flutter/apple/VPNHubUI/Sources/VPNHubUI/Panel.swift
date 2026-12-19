@@ -427,7 +427,7 @@ struct RouterBanner: View {
         if let r = model.state.lanRouter {
             Button {
                 if r.paired {
-                    model.tab = .router
+                    model.tab = .manage
                 } else {
                     picker = .pairRouter
                 }

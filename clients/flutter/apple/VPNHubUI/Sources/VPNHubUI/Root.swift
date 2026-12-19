@@ -44,9 +44,9 @@ public struct VPNHubRoot: View {
             NavigationStack { ProfilesView() }
                 .tabItem { Label(AppTab.profiles.title, systemImage: AppTab.profiles.symbol) }
                 .tag(AppTab.profiles)
-            NavigationStack { RouterTab() }
-                .tabItem { Label(AppTab.router.title, systemImage: AppTab.router.symbol) }
-                .tag(AppTab.router)
+            NavigationStack { ManageTab() }
+                .tabItem { Label(AppTab.manage.title, systemImage: AppTab.manage.symbol) }
+                .tag(AppTab.manage)
             NavigationStack { SettingsView() }
                 .tabItem { Label(AppTab.settings.title, systemImage: AppTab.settings.symbol) }
                 .tag(AppTab.settings)
@@ -56,18 +56,13 @@ public struct VPNHubRoot: View {
 }
 
 /// The menu bar icon (Mac): the shield follows the state.
-public struct VPNHubMenuIcon: View {
-    @ObservedObject var model: AppModel
-
-    public init(model: AppModel) {
-        self.model = model
+extension AppModel {
+    public var statusSymbol: String {
+        let p = state.phase
+        return p == .on || p == .routerPaused ? "checkmark.shield.fill" : p == .paused ? "pause.circle" : p == .connecting || p == .stopping ? "shield.lefthalf.filled" : "shield"
     }
 
-    public var body: some View {
-        let p = model.state.phase
-        Image(systemName: p == .on || p == .routerPaused ? "checkmark.shield.fill" : p == .paused ? "pause.circle" : p == .connecting || p == .stopping ? "shield.lefthalf.filled" : "shield")
-            .accessibilityLabel("VPN-HUB：\(p.title)")
-    }
+    public var statusText: String { "VPN-HUB：\(state.phase.title)" }
 }
 
 #if os(macOS)
@@ -82,7 +77,7 @@ struct MacMenu: View {
                 switch model.tab {
                 case .home: HomeView()
                 case .profiles: page(.profiles) { ProfilesView() }
-                case .router: page(.router) { RouterTab() }
+                case .manage: page(.manage) { NavigationStack { ManageTab() } }
                 case .settings: page(.settings) { SettingsView() }
                 }
             }
@@ -138,14 +133,14 @@ struct MacMenu: View {
 #endif
 
 enum AppTab: String, CaseIterable, Identifiable {
-    case home, profiles, router, settings
+    case home, profiles, manage, settings
     var id: String { rawValue }
 
     var title: String {
         switch self {
         case .home: "連接"
         case .profiles: "訂閱"
-        case .router: "路由器"
+        case .manage: "管理"
         case .settings: "設定"
         }
     }
@@ -154,7 +149,7 @@ enum AppTab: String, CaseIterable, Identifiable {
         switch self {
         case .home: "shield.lefthalf.filled"
         case .profiles: "server.rack"
-        case .router: "wifi.router"
+        case .manage: "slider.horizontal.3"
         case .settings: "gearshape"
         }
     }

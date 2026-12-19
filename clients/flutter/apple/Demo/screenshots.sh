@@ -36,7 +36,8 @@ shoot connected-dark dark connected home small
 shoot panel-light light connected home large
 shoot profiles-light light connected profiles medium
 shoot settings-dark dark connected settings medium
-shoot router-light light stopped router medium
+shoot manage-light light stopped manage medium
+shoot server-light light stopped manage medium -server s1
 # The location arrives after the map is up: the map must move to it.
 shoot late-location light stopped home medium -lateMe YES
 
@@ -62,10 +63,11 @@ echo "== macOS"
 xcodebuild -project VPNHubDemo.xcodeproj -scheme DemoMac -destination 'platform=macOS' \
   -derivedDataPath build -quiet build
 mac=build/Build/Products/Debug/DemoMac.app/Contents/MacOS/DemoMac
-macshot() { # name style status tab
+macshot() { # name style status tab [extra args]
   rm -f /tmp/vpnhub-window
   args=(-status "$3" -tab "$4" -windowFile /tmp/vpnhub-window)
   [ "$2" = dark ] && args+=(-dark YES)
+  args+=("${@:5}")
   "$mac" "${args[@]}" &
   pid=$!
   for _ in $(seq 30); do [ -s /tmp/vpnhub-window ] && break; sleep 0.5; done
@@ -82,4 +84,5 @@ macshot() { # name style status tab
 macshot home-light light connected home
 macshot home-dark dark stopped home
 macshot settings-light light connected settings
-macshot router-dark dark stopped router
+macshot manage-dark dark stopped manage
+macshot server-light light stopped manage -server s1

@@ -1,1 +1,1 @@
-// The window comes from SwiftUI (VPNHubApp in AppDelegate.swift).
+// The window is an NSPopover from the menu bar icon (AppDelegate.swift).

@@ -1,0 +1,1458 @@
+import CoreImage.CIFilterBuiltins
+import SwiftUI
+#if os(iOS)
+import UIKit
+#else
+import AppKit
+#endif
+
+// MARK: - The panel API's data (server/hub/internal/web/api.go)
+
+/// Go's times ("2026-12-19T08:00:00.123456789Z"; the zero time is unset)
+/// and durations ("6h0m0s").
+enum GoValue {
+    static func date(_ s: String?) -> Date? {
+        guard var s, !s.hasPrefix("0001") else { return nil }
+        if let r = s.range(of: #"\.\d+"#, options: .regularExpression) { s.removeSubrange(r) }
+        return ISO8601DateFormatter().date(from: s)
+    }
+
+    static func seconds(_ s: String?) -> Double? {
+        guard let s, !s.isEmpty else { return nil }
+        var total = 0.0, number = ""
+        var i = s.startIndex
+        while i < s.endIndex {
+            let c = s[i]
+            if c.isNumber || c == "." {
+                number.append(c)
+                i = s.index(after: i)
+                continue
+            }
+            var unit = String(c)
+            let next = s.index(after: i)
+            if c == "m", next < s.endIndex, s[next] == "s" { unit = "ms" }
+            let v = Double(number) ?? 0
+            switch unit {
+            case "h": total += v * 3600
+            case "m": total += v * 60
+            case "s": total += v
+            case "ms": total += v / 1000
+            default: break
+            }
+            number = ""
+            i = s.index(i, offsetBy: unit.count)
+        }
+        return total
+    }
+
+    static func bytes(_ n: Int64?) -> String {
+        ByteCountFormatter.string(fromByteCount: n ?? 0, countStyle: .binary)
+    }
+}
+
+struct PortSpan: Decodable, Equatable {
+    var start: Int
+    var end: Int
+    var label: String { start == end ? "\(start)" : "\(start)–\(end)" }
+}
+
+struct HubProto: Decodable, Identifiable, Equatable {
+    var proto: String
+    var name: String?
+    var enabled: Bool?
+    var l4: [String]?
+    var hop: Bool?
+    var current: [PortSpan]?
+    var lastRotated: String?
+    var id: String { proto }
+    var title: String { name ?? proto }
+    var ports: String { (current ?? []).map(\.label).joined(separator: "、") }
+
+    /// Its key in the settings ("vless-reality" → "vless_reality").
+    var settingsKey: String { proto.replacingOccurrences(of: "-", with: "_") }
+}
+
+struct HubAlert: Decodable, Equatable {
+    var level: String?
+    var kind: String?
+    var proto: String?
+    var users: Int?
+    var last: String?
+}
+
+struct HubHealth: Decodable, Equatable {
+    var alerts: [HubAlert]?
+    var burnedPorts: Int?
+    var reports24h: Int?
+}
+
+struct HubRunner: Decodable, Equatable {
+    var running: Bool?
+    var lastError: String?
+}
+
+struct HubStatus: Decodable, Equatable {
+    var version: String?
+    var name: String?
+    var publicHost: String?
+    var firewallError: String?
+    var directMode: Bool?
+    var singBox: HubRunner?
+    var nextRotation: String?
+    var users: Int?
+    var activeUsers: Int?
+    var protocols: [HubProto]?
+    var health: HubHealth?
+}
+
+struct HubLive: Decodable, Equatable {
+    var online: Bool?
+    var conns: Int?
+    var protocols: [String]?
+    var devices: Int?
+    var upBps: Int64?
+    var downBps: Int64?
+    var upload: Int64?
+    var download: Int64?
+}
+
+struct HubUser: Decodable, Identifiable, Equatable {
+    var id: String
+    var name: String
+    var note: String?
+    var enabled: Bool?
+    var expiresAt: String?
+    var lastSeen: String?
+    var upload: Int64?
+    var download: Int64?
+    var active: Bool?
+    var subUrl: String?
+    var appLink: String?
+    var live: HubLive?
+
+    var online: Bool { live?.online == true }
+    var used: Int64 { live?.upload ?? upload ?? 0 }
+    var got: Int64 { live?.download ?? download ?? 0 }
+}
+
+struct HubUpdate: Decodable, Equatable {
+    var current: String?
+    var latest: String?
+    var kind: String?
+    var notes: String?
+    var scheduledAt: String?
+    var checkedAt: String?
+    var state: String?
+    var error: String?
+    var canApply: Bool?
+    var reason: String?
+    var window: String?
+}
+
+struct HubReport: Decodable, Equatable {
+    var time: String?
+    var user: String?
+    var kind: String?
+    var proto: String?
+    var port: Int?
+    var ip: String?
+    var network: String?
+    var detail: String?
+}
+
+/// A protocol's name as the panel shows it.
+func protoName(_ p: String?) -> String {
+    switch p {
+    case "vless-reality": "VLESS-Reality"
+    case "vmess-ws": "VMess-WS"
+    case "shadowsocks": "Shadowsocks"
+    case "hysteria2": "Hysteria2"
+    case "wireguard": "WireGuard"
+    case "openvpn": "OpenVPN"
+    default: p ?? ""
+    }
+}
+
+extension AppModel {
+    /// One call to a managed server's panel API: the JSON as data.
+    func api(_ id: String, _ method: String = "GET", _ path: String, body: Any? = nil) async throws -> Data? {
+        var args: [String: Any] = ["id": id, "method": method, "path": path]
+        if let body {
+            let d = try JSONSerialization.data(withJSONObject: body, options: [.fragmentsAllowed])
+            args["json"] = String(decoding: d, as: UTF8.self)
+        }
+        let r = try await backend.call("server", args)
+        return (r as? String)?.data(using: .utf8)
+    }
+
+    func api<T: Decodable>(_ id: String, _ path: String, as type: T.Type) async throws -> T {
+        guard let d = try await api(id, "GET", path) else { throw BackendError("伺服器沒有回應") }
+        let dec = JSONDecoder()
+        dec.keyDecodingStrategy = .convertFromSnakeCase
+        return try dec.decode(T.self, from: d)
+    }
+
+    /// The settings as a dictionary, to change a few values and send back
+    /// whole (keeping the ones the app does not show).
+    func apiObject(_ id: String, _ path: String) async throws -> [String: Any] {
+        guard let d = try await api(id, "GET", path),
+              let o = try JSONSerialization.jsonObject(with: d) as? [String: Any]
+        else { throw BackendError("伺服器沒有回應") }
+        return o
+    }
+
+    func signIn(url: String, username: String, password: String, trust: String? = nil) async throws -> String {
+        var args: [String: Any] = ["url": url, "username": username, "password": password]
+        if let trust { args["trust"] = trust }
+        let r = try await backend.call("signIn", args) as? [String: Any]
+        return r?["name"] as? String ?? ""
+    }
+}
+
+extension Error {
+    var expiredSignIn: Bool { (self as? BackendError)?.code == "expired" }
+}
+
+/// A QR code, made on the device.
+func qrImage(_ text: String) -> Image? {
+    let f = CIFilter.qrCodeGenerator()
+    f.message = Data(text.utf8)
+    f.correctionLevel = "M"
+    guard let out = f.outputImage?.transformed(by: CGAffineTransform(scaleX: 10, y: 10)),
+          let cg = CIContext().createCGImage(out, from: out.extent)
+    else { return nil }
+    return Image(decorative: cg, scale: 1)
+}
+
+func copyText(_ s: String) {
+    #if os(iOS)
+    UIPasteboard.general.string = s
+    #else
+    NSPasteboard.general.clearContents()
+    NSPasteboard.general.setString(s, forType: .string)
+    #endif
+}
+
+// MARK: - The 管理 tab
+
+/// Servers (signed in with the panel's admin account) and VPN-HUB routers
+/// (paired once).
+struct ManageTab: View {
+    @EnvironmentObject var model: AppModel
+    @State private var adding = false
+    @State private var pairing = false
+    @State private var scanning = false
+
+    var body: some View {
+        let s = model.state
+        Form {
+            Section {
+                ForEach(s.servers) { server in
+                    NavigationLink {
+                        ServerView(serverID: server.id)
+                    } label: {
+                        HStack(spacing: 12) {
+                            RowIcon(symbol: "server.rack", tint: server.signedIn ? .brand : .orange)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(server.name).font(.body.weight(.semibold))
+                                Text(server.signedIn ? "\(server.username) · \(server.host)" : "登入已過期，按這裏重新登入")
+                                    .font(.caption)
+                                    .foregroundStyle(server.signedIn ? Color.secondary : Color.orange)
+                                    .lineLimit(1)
+                            }
+                        }
+                    }
+                }
+                Button {
+                    adding = true
+                } label: {
+                    Label("新增伺服器", systemImage: "plus.circle.fill")
+                }
+            } header: {
+                Text("伺服器")
+            } footer: {
+                Text("用管理面板的用戶名和密碼登入任何 VPN-HUB 伺服器（Linux、Docker、OpenWrt），在 App 查看狀態、管理用戶、換端口、更新和更改密碼。")
+            }
+
+            Section {
+                if s.routers.isEmpty {
+                    unpairedRows
+                } else {
+                    ForEach(s.routers) { r in
+                        NavigationLink {
+                            RouterView(routerID: r.id, asSheet: false)
+                        } label: {
+                            HStack(spacing: 12) {
+                                RowIcon(symbol: "wifi.router", tint: .green)
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(r.name).font(.body.weight(.semibold))
+                                    Text(r.host).font(.caption).foregroundStyle(.secondary)
+                                }
+                            }
+                        }
+                    }
+                }
+            } header: {
+                Text("路由器")
+            }
+        }
+        .formStyle(.grouped)
+        #if os(iOS)
+        .navigationTitle("管理")
+        #endif
+        .navigationDestination(isPresented: Binding(get: { model.startServer != nil }, set: { if !$0 { model.startServer = nil } })) {
+            ServerView(serverID: model.startServer ?? "")
+        }
+        .sheet(isPresented: $adding) {
+            SignInView(server: nil).environmentObject(model)
+        }
+        .sheet(isPresented: $pairing) {
+            PairRouterView(host: model.state.lanRouter?.host ?? "", name: model.state.lanRouter?.name ?? "OpenWrt")
+                .environmentObject(model)
+        }
+        #if os(iOS)
+        .sheet(isPresented: $scanning) {
+            ScannerView(title: "掃描路由器配對二維碼") { code in
+                scanning = false
+                Task {
+                    if let r = await model.run("pairRouterLink", ["link": code], failure: "配對失敗").value as? [String: Any] {
+                        model.say("已和路由器「\(r["name"] as? String ?? "")」配對")
+                    }
+                }
+            }
+        }
+        #endif
+    }
+
+    /// No router paired: say so, and how to pair (keeps the connect page's
+    /// "router found → pair" too).
+    @ViewBuilder
+    private var unpairedRows: some View {
+        let lan = model.state.lanRouter.flatMap { $0.paired ? nil : $0 }
+        HStack(alignment: .top, spacing: 12) {
+            RowIcon(symbol: "wifi.router", tint: .secondary)
+            VStack(alignment: .leading, spacing: 4) {
+                Text("未有配對路由器").font(.body.weight(.semibold))
+                Text("VPN-HUB 路由器要先和這部裝置配對，才可以在 App 查看線路、切換節點和設定每部裝置的上網方式。只需配對一次。")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .padding(.vertical, 2)
+        if let lan {
+            Button {
+                pairing = true
+            } label: {
+                Label("配對「\(lan.name)」（\(lan.host)）", systemImage: "link")
+            }
+        } else {
+            Label("連上 VPN-HUB 路由器的 Wi-Fi 後，這裡和連接頁會出現配對按鈕。", systemImage: "wifi")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+        }
+        #if os(iOS)
+        Button {
+            scanning = true
+        } label: {
+            Label("掃描配對二維碼", systemImage: "qrcode.viewfinder")
+        }
+        #endif
+    }
+}
+
+/// A page pushed in the 管理 tab. The Mac's menu bar window has no
+/// toolbar for the back button: draw one.
+struct PushedPage: ViewModifier {
+    @Environment(\.dismiss) private var dismiss
+    var title: String
+    var shown = true
+
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        #if os(macOS)
+        if shown { bar(content) } else { content }
+        #else
+        content
+        #endif
+    }
+
+    #if os(macOS)
+    private func bar(_ content: Content) -> some View {
+        content.safeAreaInset(edge: .top, spacing: 0) {
+            ZStack {
+                Text(title).font(.headline).lineLimit(1).padding(.horizontal, 70)
+                HStack {
+                    Button {
+                        dismiss()
+                    } label: {
+                        Label("返回", systemImage: "chevron.left")
+                    }
+                    .buttonStyle(.borderless)
+                    Spacer()
+                }
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 8)
+            .background(.bar)
+        }
+    }
+    #endif
+}
+
+extension View {
+    func pushedPage(_ title: String) -> some View { modifier(PushedPage(title: title)) }
+}
+
+struct RowIcon: View {
+    var symbol: String
+    var tint: Color
+
+    var body: some View {
+        Image(systemName: symbol)
+            .font(.system(size: 15, weight: .semibold))
+            .foregroundStyle(tint)
+            .frame(width: 34, height: 34)
+            .background(tint.opacity(0.14), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+    }
+}
+
+// MARK: - Sign in
+
+struct SignInView: View {
+    @EnvironmentObject var model: AppModel
+    @Environment(\.dismiss) private var dismiss
+    /// Signing in again to this one; nil: a new server.
+    var server: ServerRef?
+    var done: (() -> Void)?
+
+    @State private var url = ""
+    @State private var username = "admin"
+    @State private var password = ""
+    @State private var busy = false
+    @State private var error: String?
+    @State private var fingerprint: String?
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    TextField("面板網址", text: $url, prompt: Text("https://203.0.113.10:8443/xxxx/"))
+                        .disabled(server != nil)
+                        #if os(iOS)
+                        .keyboardType(.URL)
+                        .textInputAutocapitalization(.never)
+                        #endif
+                        .autocorrectionDisabled()
+                    TextField("用戶名", text: $username)
+                        #if os(iOS)
+                        .textInputAutocapitalization(.never)
+                        #endif
+                        .autocorrectionDisabled()
+                    SecureField("密碼", text: $password)
+                        .onSubmit { Task { await submit() } }
+                } footer: {
+                    Text("安裝伺服器時畫面顯示的「Admin panel」網址、用戶名和密碼。App 不會保存密碼，只保存 90 日有效的登入憑證；在伺服器更改管理員密碼後要重新登入。")
+                }
+                if let error {
+                    Section {
+                        Label(error, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.red)
+                    }
+                }
+            }
+            .formStyle(.grouped)
+            .navigationTitle(server == nil ? "新增伺服器" : "重新登入")
+            #if os(iOS)
+            .navigationBarTitleDisplayMode(.inline)
+            #endif
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("取消") { dismiss() }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    if busy {
+                        ProgressView()
+                    } else {
+                        Button("登入") { Task { await submit() } }
+                            .disabled(url.trimmingCharacters(in: .whitespaces).isEmpty || username.isEmpty || password.isEmpty)
+                    }
+                }
+            }
+            .alert("信任這部伺服器的憑證？", isPresented: Binding(get: { fingerprint != nil }, set: { if !$0 { fingerprint = nil } })) {
+                Button("信任並登入") {
+                    let fp = fingerprint
+                    fingerprint = nil
+                    Task { await submit(trust: fp) }
+                }
+                Button("取消", role: .cancel) {}
+            } message: {
+                Text("這部伺服器用自簽憑證。請確認以下指紋和安裝時顯示的「Panel cert … SHA-256」相同：\n\n\(fingerprint ?? "")")
+            }
+        }
+        #if os(macOS)
+        .frame(width: 360, height: 400)
+        #endif
+        .onAppear {
+            if let server {
+                url = server.url
+                username = server.username
+            }
+        }
+    }
+
+    private func submit(trust: String? = nil) async {
+        guard !busy else { return }
+        busy = true
+        error = nil
+        do {
+            let name = try await model.signIn(url: url, username: username, password: password, trust: trust)
+            model.say("已登入「\(name)」")
+            done?()
+            dismiss()
+        } catch let e as BackendError where e.code == "untrusted" {
+            fingerprint = e.details
+        } catch {
+            self.error = error.localizedDescription
+        }
+        busy = false
+    }
+}
+
+// MARK: - A server
+
+struct ServerView: View {
+    @EnvironmentObject var model: AppModel
+    @Environment(\.dismiss) private var dismiss
+    let serverID: String
+
+    @State private var status: HubStatus?
+    @State private var users: [HubUser] = []
+    @State private var update: HubUpdate?
+    @State private var updateNote: String?
+    @State private var error: String?
+    @State private var expired = false
+    @State private var signingIn = false
+    @State private var addingUser = false
+    @State private var forgetting = false
+    @State private var confirmUpdate = false
+
+    private var ref: ServerRef? { model.state.servers.first { $0.id == serverID } }
+
+    var body: some View {
+        Form {
+            if expired || ref?.signedIn == false {
+                Section {
+                    Label("登入已過期或管理員密碼已更改", systemImage: "lock.fill").foregroundStyle(.orange)
+                    Button("重新登入") { signingIn = true }
+                }
+            } else if let error {
+                Section {
+                    Label(error, systemImage: "wifi.slash").foregroundStyle(.red)
+                    Button("再試一次") { Task { await load() } }
+                }
+            }
+            if let s = status {
+                overview(s)
+                alerts(s)
+                usersSection
+                portsSection(s)
+                updateSection
+                Section {
+                    NavigationLink {
+                        PasswordView(serverID: serverID)
+                    } label: {
+                        Label("更改管理員密碼", systemImage: "key.fill")
+                    }
+                } header: {
+                    Text("管理員")
+                } footer: {
+                    Text("登入帳號：\(ref?.username ?? "")")
+                }
+            } else if error == nil, !expired {
+                Section {
+                    HStack {
+                        Spacer()
+                        ProgressView()
+                        Spacer()
+                    }
+                    .padding(.vertical, 30)
+                }
+            }
+            Section {
+                Button("從這部裝置移除", role: .destructive) { forgetting = true }
+            } footer: {
+                Text("只會刪除這部裝置的登入資料，不會改動伺服器。")
+            }
+        }
+        .formStyle(.grouped)
+        .navigationTitle(status?.name ?? ref?.name ?? "伺服器")
+        .pushedPage(status?.name ?? ref?.name ?? "伺服器")
+        #if os(iOS)
+        .navigationBarTitleDisplayMode(.inline)
+        #endif
+        .refreshable { await load() }
+        .task {
+            while !Task.isCancelled {
+                await load()
+                try? await Task.sleep(nanoseconds: 5_000_000_000)
+            }
+        }
+        .sheet(isPresented: $signingIn) {
+            SignInView(server: ref) {
+                expired = false
+                Task { await load() }
+            }
+            .environmentObject(model)
+        }
+        .sheet(isPresented: $addingUser) {
+            AddUserView(serverID: serverID) { await load() }.environmentObject(model)
+        }
+        .confirmationDialog("從這部裝置移除「\(ref?.name ?? "")」？", isPresented: $forgetting, titleVisibility: .visible) {
+            Button("移除", role: .destructive) {
+                Task {
+                    if await model.run("forgetServer", ["id": serverID]).succeeded { dismiss() }
+                }
+            }
+        }
+        .confirmationDialog("現在更新伺服器？", isPresented: $confirmUpdate, titleVisibility: .visible) {
+            Button("立即更新") { Task { await updateAction("now") } }
+        } message: {
+            Text("服務會中斷幾秒，已連接的用戶會自動重連。")
+        }
+    }
+
+    func load() async {
+        guard ref?.signedIn != false else { return }
+        do {
+            async let st = model.api(serverID, "/api/status", as: HubStatus.self)
+            async let us = model.api(serverID, "/api/users", as: [HubUser].self)
+            let (s, u) = try await (st, us)
+            status = s
+            users = u
+            error = nil
+            expired = false
+        } catch {
+            if error.expiredSignIn {
+                expired = true
+            } else if status == nil || !(error is CancellationError) {
+                self.error = error.localizedDescription
+            }
+            return
+        }
+        do {
+            update = try await model.api(serverID, "/api/update", as: HubUpdate.self)
+            updateNote = nil
+        } catch {
+            update = nil
+            updateNote = error.localizedDescription
+        }
+    }
+
+    private func overview(_ s: HubStatus) -> some View {
+        let running = s.singBox?.running != false
+        let online = users.filter(\.online).count
+        let up = users.reduce(Int64(0)) { $0 + ($1.live?.upBps ?? 0) }
+        let down = users.reduce(Int64(0)) { $0 + ($1.live?.downBps ?? 0) }
+        return Section {
+            HStack(spacing: 12) {
+                RowIcon(symbol: running ? "checkmark.shield.fill" : "exclamationmark.shield.fill", tint: running ? .green : .red)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(running ? "運行中" : "代理服務已停止").font(.headline)
+                    Text([s.publicHost, s.version].compactMap { $0 }.joined(separator: " · "))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
+            LabeledContent("用戶") {
+                Text("\(s.users ?? users.count) 位，\(online) 位在線")
+            }
+            if online > 0 {
+                LabeledContent("目前速度") {
+                    Text("↑ \(GoValue.bytes(up))/s  ↓ \(GoValue.bytes(down))/s").monospacedDigit()
+                }
+            }
+            if s.directMode != true, let next = GoValue.date(s.nextRotation) {
+                LabeledContent("下次換端口") {
+                    Text(next, style: .relative)
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func alerts(_ s: HubStatus) -> some View {
+        let items = alertItems(s)
+        if !items.isEmpty {
+            Section("提示") {
+                ForEach(items.indices, id: \.self) { i in
+                    let a = items[i]
+                    VStack(alignment: .leading, spacing: 3) {
+                        Label(a.title, systemImage: a.danger ? "exclamationmark.octagon.fill" : "exclamationmark.triangle.fill")
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(a.danger ? Color.red : Color.orange)
+                        Text(a.detail).font(.caption).foregroundStyle(.secondary)
+                    }
+                    .padding(.vertical, 2)
+                }
+            }
+        }
+    }
+
+    private func alertItems(_ s: HubStatus) -> [(title: String, detail: String, danger: Bool)] {
+        var out: [(String, String, Bool)] = []
+        if s.singBox?.running == false {
+            out.append(("sing-box 沒有運行", s.singBox?.lastError ?? "代理服務已停止，用戶暫時無法連接。", true))
+        }
+        if let f = s.firewallError, !f.isEmpty { out.append(("防火牆規則套用失敗", f, true)) }
+        for a in s.health?.alerts ?? [] {
+            let who = "\(a.users ?? 0) 位用戶"
+            switch a.kind {
+            case "server": out.append(("伺服器 IP 可能被封鎖", "\(who)回報完全無法連接。如持續發生，請更換伺服器 IP。", true))
+            case "protocol": out.append(("\(protoName(a.proto)) 可能被識別", "\(who)回報這個協議的所有端口都無法連接，已自動換端口。反覆出現時可暫時停用此協議。", false))
+            default: out.append(("\(protoName(a.proto)) 有端口被封", "\(who)回報，已換上新端口。", false))
+            }
+        }
+        return out
+    }
+
+    private var usersSection: some View {
+        Section {
+            ForEach(users) { u in
+                NavigationLink {
+                    UserView(serverID: serverID, userID: u.id)
+                } label: {
+                    HStack(spacing: 10) {
+                        Circle()
+                            .fill(u.enabled == false ? Color.secondary.opacity(0.4) : u.online ? Color.green : Color.secondary.opacity(0.25))
+                            .frame(width: 9, height: 9)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(u.name).font(.body.weight(.medium))
+                            Text(userLine(u)).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                        }
+                    }
+                }
+            }
+            Button {
+                addingUser = true
+            } label: {
+                Label("新增用戶", systemImage: "person.crop.circle.badge.plus")
+            }
+        } header: {
+            Text("用戶")
+        }
+    }
+
+    private func userLine(_ u: HubUser) -> String {
+        if u.enabled == false { return "已停用" }
+        if u.active == false { return "已過期" }
+        if u.online, let l = u.live {
+            return "在線 · \((l.protocols ?? []).joined(separator: "、")) · ↓ \(GoValue.bytes(l.downBps))/s"
+        }
+        var bits = ["共 \(GoValue.bytes(u.used + u.got))"]
+        if let seen = GoValue.date(u.lastSeen) {
+            bits.append("最後連線 " + seen.formatted(.relative(presentation: .named).locale(appLocale)))
+        }
+        return bits.joined(separator: " · ")
+    }
+
+    private func portsSection(_ s: HubStatus) -> some View {
+        Section {
+            ForEach(s.protocols ?? []) { p in
+                HStack {
+                    Text(p.title).foregroundStyle(p.enabled == false ? .secondary : .primary)
+                    Spacer()
+                    Text(p.enabled == false ? "已停用" : p.ports)
+                        .font(.callout.monospacedDigit())
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
+            }
+            NavigationLink {
+                PortsView(serverID: serverID)
+            } label: {
+                Label("端口和協議設定", systemImage: "slider.horizontal.3")
+            }
+            NavigationLink {
+                ReportsView(serverID: serverID)
+            } label: {
+                HStack {
+                    Label("封鎖回報", systemImage: "exclamationmark.bubble")
+                    Spacer()
+                    if let n = s.health?.reports24h, n > 0 {
+                        Text("24 小時內 \(n) 次").font(.caption).foregroundStyle(.orange)
+                    }
+                }
+            }
+        } header: {
+            Text("端口和協議")
+        }
+    }
+
+    private var updateSection: some View {
+        Section {
+            if let u = update {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(updateHead(u)).font(.body.weight(.semibold))
+                    Text("目前版本 \(u.current ?? "")" + (GoValue.date(u.checkedAt).map { "，上次檢查 " + $0.formatted(.relative(presentation: .named).locale(appLocale)) } ?? ""))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    if u.canApply == false, let r = u.reason, u.kind != "none", u.kind != nil {
+                        Text(r).font(.caption).foregroundStyle(.secondary)
+                    }
+                    if let e = u.error, !e.isEmpty {
+                        Text(e).font(.caption).foregroundStyle(.red)
+                    }
+                }
+                .padding(.vertical, 2)
+                if let kind = u.kind, kind != "none", u.canApply == true, u.state != "installing", u.state != "restarting" {
+                    if u.scheduledAt != nil {
+                        Button("立即更新") { confirmUpdate = true }
+                        Button("取消排程") { Task { await updateAction("cancel") } }
+                    } else {
+                        Button("立即更新") { confirmUpdate = true }
+                        if kind == "major" {
+                            Button("在維護時段更新（\((u.window ?? "").split(separator: "-").first.map(String.init) ?? "深夜")）") {
+                                Task { await updateAction("tonight") }
+                            }
+                        }
+                    }
+                }
+                Button("檢查更新") { Task { await updateAction("check") } }
+            } else {
+                Text(updateNote ?? "讀取中…").font(.caption).foregroundStyle(.secondary)
+            }
+        } header: {
+            Text("軟件更新")
+        }
+    }
+
+    private func updateHead(_ u: HubUpdate) -> String {
+        if u.state == "installing" { return "正在下載並安裝 \(u.latest ?? "")…" }
+        if u.state == "restarting" { return "已安裝 \(u.latest ?? "")，正在重新啟動…" }
+        guard let kind = u.kind, kind != "none" else { return u.latest == nil ? "按「檢查更新」查看新版本" : "已是最新版本" }
+        var head = "\(u.latest ?? "") \(kind == "hotfix" ? "修正版" : "功能更新")可用"
+        if let at = GoValue.date(u.scheduledAt) {
+            head += "，將於 \(at.formatted(.dateTime.month().day().hour().minute().locale(appLocale))) 安裝"
+        }
+        return head
+    }
+
+    private func updateAction(_ when: String) async {
+        do {
+            let path = when == "check" ? "/api/update/check" : "/api/update/apply"
+            let d = try await model.api(serverID, "POST", path, body: when == "check" ? [:] as [String: Any] : ["when": when])
+            if let d {
+                let dec = JSONDecoder()
+                dec.keyDecodingStrategy = .convertFromSnakeCase
+                update = try? dec.decode(HubUpdate.self, from: d)
+            }
+            switch when {
+            case "now": model.say("正在更新，伺服器會自動重新啟動")
+            case "tonight": model.say("已排程，將在維護時段安裝")
+            case "cancel": model.say("已取消排程")
+            default: break
+            }
+        } catch {
+            model.say(error.localizedDescription, error: true)
+        }
+    }
+}
+
+// MARK: - A user
+
+struct UserView: View {
+    @EnvironmentObject var model: AppModel
+    @Environment(\.dismiss) private var dismiss
+    let serverID: String
+    let userID: String
+
+    @State private var user: HubUser?
+    @State private var resetting = false
+    @State private var deleting = false
+    @State private var working = false
+
+    var body: some View {
+        Form {
+            if let u = user {
+                Section {
+                    VStack(spacing: 10) {
+                        Group {
+                            if let link = u.appLink, let img = qrImage(link) {
+                                img.interpolation(.none).resizable().scaledToFit()
+                            } else {
+                                Image(systemName: "qrcode").font(.system(size: 60)).foregroundStyle(.secondary)
+                            }
+                        }
+                        .frame(width: 200, height: 200)
+                        .padding(10)
+                        .background(Color.white, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                        Text("用 VPN-HUB App 掃描即可導入").font(.caption).foregroundStyle(.secondary)
+                    }
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 6)
+                    if let link = u.appLink {
+                        ShareLink(item: link) {
+                            Label("分享導入鏈接", systemImage: "square.and.arrow.up")
+                        }
+                    }
+                    if let sub = u.subUrl {
+                        Button {
+                            copyText(sub)
+                            model.say("已複製訂閱鏈接")
+                        } label: {
+                            Label("複製訂閱鏈接（Clash、Shadowrocket 等）", systemImage: "doc.on.doc")
+                        }
+                    }
+                }
+                Section("狀態") {
+                    LabeledContent("連線") {
+                        if u.online, let l = u.live {
+                            Text("在線，\(l.devices ?? 1) 部裝置").foregroundStyle(.green)
+                        } else if let seen = GoValue.date(u.lastSeen) {
+                            Text("最後 " + seen.formatted(.relative(presentation: .named).locale(appLocale)))
+                        } else {
+                            Text("未曾連線")
+                        }
+                    }
+                    if u.online, let l = u.live {
+                        LabeledContent("協議") { Text((l.protocols ?? []).joined(separator: "、")) }
+                        LabeledContent("速度") {
+                            Text("↑ \(GoValue.bytes(l.upBps))/s  ↓ \(GoValue.bytes(l.downBps))/s").monospacedDigit()
+                        }
+                    }
+                    LabeledContent("用量") {
+                        Text("↑ \(GoValue.bytes(u.used))  ↓ \(GoValue.bytes(u.got))").monospacedDigit()
+                    }
+                    LabeledContent("有效期") {
+                        if let e = GoValue.date(u.expiresAt) {
+                            Text(e.formatted(.dateTime.year().month().day().locale(appLocale)) + (u.active == false ? "（已過期）" : ""))
+                                .foregroundStyle(u.active == false ? .red : .primary)
+                        } else {
+                            Text("不限")
+                        }
+                    }
+                }
+                Section {
+                    Toggle("啟用", isOn: Binding(get: { u.enabled != false }, set: { on in patch(["enabled": on]) }))
+                        .disabled(working)
+                    Menu {
+                        Button("不限") { patch(["days": 0]) }
+                        Button("由今日起 30 日") { patch(["days": 30]) }
+                        Button("由今日起 90 日") { patch(["days": 90]) }
+                        Button("由今日起 1 年") { patch(["days": 365]) }
+                    } label: {
+                        Label("更改有效期", systemImage: "calendar")
+                    }
+                    .disabled(working)
+                } footer: {
+                    if let note = u.note, !note.isEmpty { Text("備註：\(note)") }
+                }
+                Section {
+                    Button("重設連結") { resetting = true }
+                    Button("刪除用戶", role: .destructive) { deleting = true }
+                } footer: {
+                    Text("重設後舊的二維碼和訂閱鏈接立即失效，要把新的發給這位用戶。")
+                }
+            } else {
+                Section {
+                    HStack {
+                        Spacer()
+                        ProgressView()
+                        Spacer()
+                    }
+                    .padding(.vertical, 30)
+                }
+            }
+        }
+        .formStyle(.grouped)
+        .navigationTitle(user?.name ?? "用戶")
+        .pushedPage(user?.name ?? "用戶")
+        #if os(iOS)
+        .navigationBarTitleDisplayMode(.inline)
+        #endif
+        .task {
+            while !Task.isCancelled {
+                await load()
+                try? await Task.sleep(nanoseconds: 5_000_000_000)
+            }
+        }
+        .confirmationDialog("重設「\(user?.name ?? "")」的連結？", isPresented: $resetting, titleVisibility: .visible) {
+            Button("重設", role: .destructive) {
+                Task {
+                    if await call("POST", "/reset", [:]) {
+                        model.say("已重設，請把新的二維碼發給用戶")
+                    }
+                }
+            }
+        }
+        .confirmationDialog("刪除「\(user?.name ?? "")」？", isPresented: $deleting, titleVisibility: .visible) {
+            Button("刪除", role: .destructive) {
+                Task {
+                    if await call("DELETE", "", nil) {
+                        model.say("已刪除用戶")
+                        dismiss()
+                    }
+                }
+            }
+        } message: {
+            Text("這位用戶會立即斷線，不能復原。")
+        }
+    }
+
+    private var path: String {
+        "/api/users/" + (userID.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? userID)
+    }
+
+    private func load() async {
+        if let all = try? await model.api(serverID, "/api/users", as: [HubUser].self) {
+            user = all.first { $0.id == userID }
+        }
+    }
+
+    private func patch(_ body: [String: Any]) {
+        Task {
+            if await call("PATCH", "", body) { model.say("已更新") }
+        }
+    }
+
+    @discardableResult
+    private func call(_ method: String, _ suffix: String, _ body: [String: Any]?) async -> Bool {
+        working = true
+        defer { working = false }
+        do {
+            _ = try await model.api(serverID, method, path + suffix, body: body)
+            if method != "DELETE" { await load() }
+            return true
+        } catch {
+            model.say(error.localizedDescription, error: true)
+            return false
+        }
+    }
+}
+
+struct AddUserView: View {
+    @EnvironmentObject var model: AppModel
+    @Environment(\.dismiss) private var dismiss
+    let serverID: String
+    var added: () async -> Void
+
+    @State private var name = ""
+    @State private var note = ""
+    @State private var days = 0
+    @State private var busy = false
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    TextField("名稱", text: $name, prompt: Text("例如 alice"))
+                        .autocorrectionDisabled()
+                        #if os(iOS)
+                        .textInputAutocapitalization(.never)
+                        #endif
+                    TextField("備註（可選）", text: $note)
+                    Picker("有效期", selection: $days) {
+                        Text("不限").tag(0)
+                        Text("30 日").tag(30)
+                        Text("90 日").tag(90)
+                        Text("1 年").tag(365)
+                    }
+                } footer: {
+                    Text("新增後在用戶頁顯示二維碼，用 VPN-HUB App 掃描即可使用。")
+                }
+            }
+            .formStyle(.grouped)
+            .navigationTitle("新增用戶")
+            #if os(iOS)
+            .navigationBarTitleDisplayMode(.inline)
+            #endif
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("取消") { dismiss() }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    if busy {
+                        ProgressView()
+                    } else {
+                        Button("新增") { Task { await add() } }
+                            .disabled(name.trimmingCharacters(in: .whitespaces).isEmpty)
+                    }
+                }
+            }
+        }
+        #if os(macOS)
+        .frame(width: 360, height: 320)
+        #endif
+    }
+
+    private func add() async {
+        busy = true
+        defer { busy = false }
+        do {
+            _ = try await model.api(serverID, "POST", "/api/users", body: ["name": name.trimmingCharacters(in: .whitespaces), "note": note, "days": days])
+            model.say("已新增用戶「\(name)」")
+            await added()
+            dismiss()
+        } catch {
+            model.say(error.localizedDescription, error: true)
+        }
+    }
+}
+
+// MARK: - Ports and protocols
+
+struct PortsView: View {
+    @EnvironmentObject var model: AppModel
+    let serverID: String
+
+    @State private var status: HubStatus?
+    @State private var settings: [String: Any]?
+    @State private var working = false
+    @State private var portMin = ""
+    @State private var portMax = ""
+
+    private static let intervals: [(String, String)] = [("1h", "1 小時"), ("3h", "3 小時"), ("6h", "6 小時"), ("12h", "12 小時"), ("24h", "1 日"), ("48h", "2 日")]
+
+    var body: some View {
+        Form {
+            if let s = status, let set = settings {
+                Section {
+                    ForEach(s.protocols ?? []) { p in
+                        HStack(spacing: 10) {
+                            Toggle(isOn: Binding(
+                                get: { (set.value(["protocols", p.settingsKey, "enabled"]) as? Bool) ?? (p.enabled ?? false) },
+                                set: { save(["protocols", p.settingsKey, "enabled"], $0) }
+                            )) {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(p.title)
+                                    Text(p.enabled == false ? (p.l4 ?? []).joined(separator: "+").uppercased() : "端口 \(p.ports)")
+                                        .font(.caption.monospacedDigit())
+                                        .foregroundStyle(.secondary)
+                                }
+                            }
+                            if p.enabled != false, s.directMode != true {
+                                Button {
+                                    rotate(p.proto)
+                                } label: {
+                                    Image(systemName: "arrow.triangle.2.circlepath")
+                                }
+                                .buttonStyle(.borderless)
+                                .help("立即換 \(p.title) 的端口")
+                                .accessibilityLabel("立即換 \(p.title) 的端口")
+                            }
+                        }
+                    }
+                } header: {
+                    Text("協議")
+                } footer: {
+                    Text("按 ⟳ 立即換那個協議的端口；舊端口保留一段時間，用戶更新訂閱後自動用新端口。")
+                }
+                if s.directMode != true {
+                    Section {
+                        Button {
+                            rotate("")
+                        } label: {
+                            Label("全部協議立即換端口", systemImage: "arrow.triangle.2.circlepath")
+                        }
+                        Toggle("定時自動換端口", isOn: Binding(
+                            get: { set.value(["rotation", "enabled"]) as? Bool ?? true },
+                            set: { save(["rotation", "enabled"], $0) }
+                        ))
+                        Picker("間隔", selection: Binding(
+                            get: { intervalKey(set.value(["rotation", "interval"]) as? String) },
+                            set: { save(["rotation", "interval"], $0) }
+                        )) {
+                            ForEach(intervalChoices(set.value(["rotation", "interval"]) as? String), id: \.0) { Text($0.1).tag($0.0) }
+                        }
+                        Toggle("收到封鎖回報時立即換", isOn: Binding(
+                            get: { set.value(["rotation", "auto_rotate_on_report"]) as? Bool ?? true },
+                            set: { save(["rotation", "auto_rotate_on_report"], $0) }
+                        ))
+                        Stepper(
+                            "每個協議同時開 \((set.value(["rotation", "ports_per_protocol"]) as? Int) ?? 1) 個端口",
+                            value: Binding(
+                                get: { (set.value(["rotation", "ports_per_protocol"]) as? Int) ?? 1 },
+                                set: { save(["rotation", "ports_per_protocol"], $0) }
+                            ),
+                            in: 1 ... 8
+                        )
+                        HStack {
+                            Text("端口範圍")
+                            Spacer()
+                            TextField("起點", text: $portMin)
+                                .multilineTextAlignment(.trailing)
+                                .frame(width: 70)
+                                .onSubmit { saveRange() }
+                            Text("–")
+                            TextField("終點", text: $portMax)
+                                .multilineTextAlignment(.trailing)
+                                .frame(width: 70)
+                                .onSubmit { saveRange() }
+                        }
+                        #if os(iOS)
+                        .keyboardType(.numberPad)
+                        #endif
+                        if rangeChanged(set) {
+                            Button("套用端口範圍") { saveRange() }
+                        }
+                    } header: {
+                        Text("自動換端口")
+                    } footer: {
+                        Text("更改即時套用。端口範圍要在伺服器防火牆和雲端安全組放行。")
+                    }
+                }
+            } else {
+                Section {
+                    HStack {
+                        Spacer()
+                        ProgressView()
+                        Spacer()
+                    }
+                    .padding(.vertical, 30)
+                }
+            }
+        }
+        .formStyle(.grouped)
+        .disabled(working)
+        .navigationTitle("端口和協議")
+        .pushedPage("端口和協議")
+        #if os(iOS)
+        .navigationBarTitleDisplayMode(.inline)
+        #endif
+        .task { await load() }
+        .refreshable { await load() }
+    }
+
+    private func load() async {
+        do {
+            async let st = model.api(serverID, "/api/status", as: HubStatus.self)
+            async let set = model.apiObject(serverID, "/api/settings")
+            let (s, o) = try await (st, set)
+            status = s
+            settings = o
+            portMin = "\(o.value(["rotation", "port_min"]) as? Int ?? 0)"
+            portMax = "\(o.value(["rotation", "port_max"]) as? Int ?? 0)"
+        } catch {
+            model.say(error.localizedDescription, error: true)
+        }
+    }
+
+    private func intervalKey(_ go: String?) -> String {
+        let secs = GoValue.seconds(go) ?? 0
+        return Self.intervals.first { GoValue.seconds($0.0) == secs }?.0 ?? (go ?? "6h")
+    }
+
+    private func intervalChoices(_ go: String?) -> [(String, String)] {
+        let key = intervalKey(go)
+        if Self.intervals.contains(where: { $0.0 == key }) { return Self.intervals }
+        let h = (GoValue.seconds(go) ?? 0) / 3600
+        return Self.intervals + [(key, h >= 1 ? "\(Int(h)) 小時" : "\(Int(h * 60)) 分鐘")]
+    }
+
+    private func rangeChanged(_ set: [String: Any]) -> Bool {
+        "\(set.value(["rotation", "port_min"]) as? Int ?? 0)" != portMin || "\(set.value(["rotation", "port_max"]) as? Int ?? 0)" != portMax
+    }
+
+    private func saveRange() {
+        guard let lo = Int(portMin), let hi = Int(portMax), lo >= 1024, hi <= 65535, hi > lo else {
+            model.say("端口範圍要在 1024–65535 之間，終點大過起點", error: true)
+            return
+        }
+        guard var set = settings else { return }
+        set = set.setting(["rotation", "port_min"], lo).setting(["rotation", "port_max"], hi)
+        put(set)
+    }
+
+    private func save(_ path: [String], _ value: Any) {
+        guard let set = settings else { return }
+        put(set.setting(path, value))
+    }
+
+    private func put(_ next: [String: Any]) {
+        let before = settings
+        settings = next
+        working = true
+        Task {
+            defer { working = false }
+            do {
+                _ = try await model.api(serverID, "PUT", "/api/settings", body: next)
+                model.say("已套用")
+                await load()
+            } catch {
+                settings = before
+                model.say(error.localizedDescription, error: true)
+            }
+        }
+    }
+
+    private func rotate(_ proto: String) {
+        working = true
+        Task {
+            defer { working = false }
+            do {
+                _ = try await model.api(serverID, "POST", "/api/rotate", body: ["proto": proto])
+                model.say(proto.isEmpty ? "已為所有協議換上新端口" : "已為 \(protoName(proto)) 換上新端口")
+                await load()
+            } catch {
+                model.say(error.localizedDescription, error: true)
+            }
+        }
+    }
+}
+
+extension Dictionary where Key == String, Value == Any {
+    func value(_ path: [String]) -> Any? {
+        var cur: Any? = self
+        for k in path { cur = (cur as? [String: Any])?[k] }
+        return cur
+    }
+
+    func setting(_ path: [String], _ v: Any) -> [String: Any] {
+        guard let first = path.first else { return self }
+        var d = self
+        if path.count == 1 {
+            d[first] = v
+        } else {
+            d[first] = (d[first] as? [String: Any] ?? [:]).setting(Array(path.dropFirst()), v)
+        }
+        return d
+    }
+}
+
+// MARK: - Reports
+
+struct ReportsView: View {
+    @EnvironmentObject var model: AppModel
+    let serverID: String
+    @State private var reports: [HubReport]?
+
+    var body: some View {
+        Form {
+            if let reports {
+                if reports.isEmpty {
+                    Section {
+                        Text("暫時沒有封鎖紀錄。客戶端偵測到端口被封時，紀錄會顯示在這裏。")
+                            .foregroundStyle(.secondary)
+                    }
+                } else {
+                    Section {
+                        ForEach(reports.indices, id: \.self) { i in
+                            row(reports[i])
+                        }
+                    }
+                }
+            } else {
+                ProgressView()
+            }
+        }
+        .formStyle(.grouped)
+        .navigationTitle("封鎖回報")
+        .pushedPage("封鎖回報")
+        #if os(iOS)
+        .navigationBarTitleDisplayMode(.inline)
+        #endif
+        .task { await load() }
+        .refreshable { await load() }
+    }
+
+    private func load() async {
+        do {
+            reports = try await model.api(serverID, "/api/reports", as: [HubReport].self)
+        } catch {
+            reports = reports ?? []
+            model.say(error.localizedDescription, error: true)
+        }
+    }
+
+    private func row(_ r: HubReport) -> some View {
+        let title = switch r.kind {
+        case "server": "完全無法連接伺服器"
+        case "protocol": "\(protoName(r.proto)) 所有端口無法連接"
+        default: "\(protoName(r.proto)) 端口 \(r.port ?? 0) 被封"
+        }
+        let net = ["wifi": "Wi-Fi", "cellular": "流動數據", "ethernet": "有線網絡", "router": "OpenWrt 路由器"][r.network ?? ""] ?? r.network
+        let bits = [r.user, net, r.ip].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: "，")
+        return VStack(alignment: .leading, spacing: 3) {
+            HStack {
+                Text(title).font(.subheadline.weight(.semibold))
+                Spacer()
+                if let t = GoValue.date(r.time) {
+                    Text(t.formatted(.relative(presentation: .named).locale(appLocale))).font(.caption).foregroundStyle(.secondary)
+                }
+            }
+            Text(bits + ((r.detail ?? "").isEmpty ? "" : "：\(r.detail!)"))
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        }
+        .padding(.vertical, 2)
+    }
+}
+
+// MARK: - Admin password
+
+struct PasswordView: View {
+    @EnvironmentObject var model: AppModel
+    @Environment(\.dismiss) private var dismiss
+    let serverID: String
+    @State private var old = ""
+    @State private var new = ""
+    @State private var again = ""
+    @State private var busy = false
+    @State private var error: String?
+
+    private var ref: ServerRef? { model.state.servers.first { $0.id == serverID } }
+
+    var body: some View {
+        Form {
+            Section {
+                SecureField("目前的密碼", text: $old)
+                SecureField("新密碼（最少 8 個字元）", text: $new)
+                SecureField("再輸入新密碼", text: $again)
+            } footer: {
+                Text("更改後，網頁面板和其他已登入的裝置要用新密碼重新登入；這部裝置會自動重新登入。")
+            }
+            if let error {
+                Section {
+                    Label(error, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.red)
+                }
+            }
+            Section {
+                Button {
+                    Task { await change() }
+                } label: {
+                    HStack {
+                        Text("更改密碼")
+                        if busy {
+                            Spacer()
+                            ProgressView()
+                        }
+                    }
+                }
+                .disabled(busy || old.isEmpty || new.count < 8 || new != again)
+            }
+        }
+        .formStyle(.grouped)
+        .navigationTitle("管理員密碼")
+        .pushedPage("管理員密碼")
+        #if os(iOS)
+        .navigationBarTitleDisplayMode(.inline)
+        #endif
+    }
+
+    private func change() async {
+        busy = true
+        error = nil
+        defer { busy = false }
+        do {
+            _ = try await model.api(serverID, "POST", "/api/password", body: ["old": old, "new": new])
+        } catch {
+            self.error = error.localizedDescription
+            return
+        }
+        // The old sign-in ended with the old password: sign in again.
+        if let ref {
+            _ = try? await model.signIn(url: ref.url, username: ref.username, password: new)
+        }
+        model.say("已更改管理員密碼")
+        dismiss()
+    }
+}
