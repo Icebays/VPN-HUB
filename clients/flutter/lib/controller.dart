@@ -218,6 +218,12 @@ class AppController extends ChangeNotifier {
     if (activeId != null) await p.setString(_kActive, activeId!);
   }
 
+  void clearMessage() {
+    if (message == null) return;
+    message = null;
+    notifyListeners();
+  }
+
   Future<void> saveSettings() async {
     await _save();
     notifyListeners();

@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'controller.dart';
+import 'native_bridge.dart';
 import 'ui/glass.dart';
 import 'ui/home_page.dart';
 import 'ui/intro.dart';
@@ -21,6 +22,11 @@ Future<void> main() async {
   await controller.load();
   runApp(VpnHubApp(controller: controller));
 }
+
+/// Entry point of the native iPhone and Mac apps: the same logic, no
+/// Flutter UI (the screens are SwiftUI).
+@pragma('vm:entry-point')
+Future<void> nativeMain() => runNative();
 
 class VpnHubApp extends StatefulWidget {
   const VpnHubApp({super.key, required this.controller, this.initialTab = 0, this.brightness, this.intro = true});

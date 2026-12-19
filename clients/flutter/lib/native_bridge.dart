@@ -1,0 +1,266 @@
+/// The app logic without the Flutter UI, for the native iPhone and Mac
+/// apps (SwiftUI). The native side runs this in a headless Flutter engine
+/// ([nativeMain]): it receives the whole state as JSON whenever it
+/// changes, and asks for actions over the same channel.
+library;
+
+import 'dart:async';
+
+import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
+
+import 'controller.dart';
+import 'core/diagnosis.dart';
+import 'geo.dart';
+import 'models.dart';
+import 'router_client.dart';
+
+const _channel = MethodChannel('vpnhub/app');
+
+/// What the native apps' engine runs (see `nativeMain` in main.dart).
+Future<void> runNative() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  final c = AppController();
+  await c.load();
+  NativeBridge(c).start();
+}
+
+class NativeBridge {
+  NativeBridge(this.c);
+  final AppController c;
+  World? _world;
+  bool _queued = false;
+
+  void start() {
+    _channel.setMethodCallHandler(_handle);
+    c.addListener(_push);
+    World.load().then((w) {
+      _world = w;
+      _push();
+    });
+    _push();
+  }
+
+  /// Sends the state once per burst of changes.
+  void _push() {
+    if (_queued) return;
+    _queued = true;
+    scheduleMicrotask(() {
+      _queued = false;
+      _channel.invokeMethod<void>('state', snapshot()).catchError((_) {});
+    });
+  }
+
+  static int? _ms(DateTime? t) => t?.millisecondsSinceEpoch;
+
+  Map<String, Object?>? _at(Spot? s) {
+    final l = s == null ? null : _world?.locate(s);
+    return l == null ? null : {'lon': l.lon, 'lat': l.lat};
+  }
+
+  Map<String, Object?> snapshot() {
+    final d = c.diagnosis;
+    final findings = d?.findings ?? const <Finding>[];
+    final lan = c.lanRouter;
+    return {
+      'status': c.status.name,
+      'paused': c.paused,
+      'autoPaused': c.autoPaused,
+      'pausedUntil': _ms(c.pausedUntil),
+      'connectedSince': _ms(c.connectedSince),
+      'busy': c.busy,
+      'message': c.message,
+      'activeId': c.activeId,
+      'profiles': [
+        for (final p in c.profiles)
+          {
+            'id': p.id,
+            'name': p.name,
+            'host': Uri.tryParse(p.subUrl)?.host ?? '',
+            'updatedAt': _ms(p.updatedAt),
+            'pinned': p.certSha256 != null,
+            'nodes': [
+              for (final n in p.nodes)
+                {
+                  'tag': n.tag,
+                  'proto': n.proto,
+                  'label': NodeInfo.protoLabel(n.proto),
+                  'host': n.host,
+                  'port': n.port,
+                  'portLabel': n.portLabel,
+                  'network': n.network,
+                  'tunnel': n.isTunnel,
+                },
+            ],
+            'at': _at(p.location),
+            'place': p.location == null ? null : _world?.countryName(p.location!),
+          },
+      ],
+      'me': _at(c.me),
+      'mePlace': c.me == null ? null : _world?.countryName(c.me!),
+      'settings': c.settings.toJson(),
+      'selectedNode': c.selectedNode,
+      'autoNode': c.autoNode,
+      // -1: the last test failed; absent: not tested.
+      'delays': {for (final MapEntry(:key, :value) in c.delays.entries) key: value ?? -1},
+      'diagnosis': d == null
+          ? null
+          : {
+              'condition': d.condition.name,
+              'best': d.best,
+              'suspect': [for (final f in findings) ?f.node?.tag],
+              'suspectProtos': [
+                for (final f in findings)
+                  if (f.kind == FindingKind.protocol) ?f.node?.proto,
+              ],
+            },
+      'lastEvaluated': _ms(c.lastEvaluated),
+      'evaluating': c.evaluating,
+      'networkType': c.networkType,
+      'routers': [
+        for (final r in c.routers) {'id': r.id, 'name': r.name, 'host': r.host},
+      ],
+      'lanRouter': lan == null ? null : {'id': lan.id, 'name': lan.name, 'host': lan.host, 'paired': c.currentRouter != null},
+      'events': [
+        for (final e in c.events.take(20)) {'time': _ms(e.time), 'text': e.text, 'warn': e.warn},
+      ],
+      'platform': c.core.platform,
+    };
+  }
+
+  Profile _profile(Object? id) => c.profiles.firstWhere((p) => p.id == id, orElse: () => throw const _Fail('找不到這個訂閱'));
+
+  PairedRouter _router(Object? id) => c.routers.firstWhere((r) => r.id == id, orElse: () => throw const _Fail('找不到這部路由器'));
+
+  Future<Object?> _handle(MethodCall call) async {
+    final a = (call.arguments as Map?)?.cast<String, Object?>() ?? const {};
+    try {
+      return await _run(call.method, a);
+    } on PlatformException {
+      rethrow;
+    } catch (e) {
+      throw PlatformException(code: 'failed', message: e.toString());
+    }
+  }
+
+  Future<Object?> _run(String method, Map<String, Object?> a) async {
+    switch (method) {
+      case 'state':
+        return snapshot();
+      case 'mapData':
+        final b = await rootBundle.load('assets/map/world.bin');
+        return b.buffer.asUint8List(b.offsetInBytes, b.lengthInBytes);
+      case 'connect':
+        await c.connect(user: true);
+      case 'disconnect':
+        await c.disconnect(user: true);
+      case 'toggle':
+        await c.toggle();
+      case 'pause':
+        await c.pause(Duration(minutes: (a['minutes'] as num).toInt()));
+      case 'resume':
+        await c.resume();
+      case 'evaluate':
+        await c.evaluate();
+      case 'refreshDelays':
+        await c.refreshDelays();
+      case 'clearMessage':
+        c.clearMessage();
+      case 'selectProfile':
+        await c.selectProfile(_profile(a['id']));
+      case 'removeProfile':
+        await c.removeProfile(_profile(a['id']));
+      case 'updateProfile':
+        await c.updateProfile(_profile(a['id']));
+      case 'importLink':
+        final p = await c.importLink(a['link'] as String);
+        return {'name': p.name, 'nodes': p.nodes.length};
+      case 'openLink':
+        // vpnhub:// links opened from outside (QR codes, the panel).
+        final link = a['link'] as String;
+        if (Uri.tryParse(link)?.host == 'router') {
+          final r = await c.pairRouterLink(link);
+          return '已和路由器「${r.name}」配對';
+        }
+        final p = await c.importLink(link);
+        return '已導入：${p.name}';
+      case 'selectNode':
+        await c.selectNode(a['tag'] as String);
+      case 'setSettings':
+        final s = c.settings;
+        final j = {...s.toJson(), ...((a['values'] as Map?)?.cast<String, Object?>() ?? const {})};
+        final next = AppSettings.fromJson(j);
+        final onlySelection =
+            next.desktopMode == s.desktopMode &&
+            next.bypassCN == s.bypassCN &&
+            next.autoReport == s.autoReport &&
+            next.mixedPort == s.mixedPort &&
+            next.autoPauseOnRouter == s.autoPauseOnRouter;
+        s
+          ..desktopMode = next.desktopMode
+          ..bypassCN = next.bypassCN
+          ..autoReport = next.autoReport
+          ..mixedPort = next.mixedPort
+          ..selection = next.selection
+          ..preference = next.preference
+          ..autoPauseOnRouter = next.autoPauseOnRouter;
+        await (onlySelection ? c.saveSelectionSettings() : c.saveSettings());
+      case 'pairRouter':
+        final r = await c.pairRouter(a['host'] as String, password: a['password'] as String?);
+        return {'id': r.id, 'name': r.name};
+      case 'pairRouterLink':
+        final r = await c.pairRouterLink(a['link'] as String);
+        return {'id': r.id, 'name': r.name};
+      case 'forgetRouter':
+        await c.forgetRouter(_router(a['id']));
+      case 'router':
+        return _routerOp(RouterClient(_router(a['id'])), a['op'] as String, (a['args'] as Map?)?.cast<String, Object?>() ?? const {});
+      default:
+        throw MissingPluginException(method);
+    }
+    return null;
+  }
+
+  Future<Object?> _routerOp(RouterClient r, String op, Map<String, Object?> a) async {
+    switch (op) {
+      case 'status':
+        return await r.status();
+      case 'lan':
+        final (devices, rules) = await r.lan();
+        return {
+          'devices': [
+            for (final d in devices)
+              {'mac': d.mac, 'ip': d.ip, 'name': d.name, 'hostname': d.hostname, 'label': d.label, 'mode': d.mode.name, 'online': d.online},
+          ],
+          'rules': rules.toJson(),
+        };
+      case 'check':
+        await r.check();
+      case 'update':
+        await r.update();
+      case 'select':
+        await r.select(a['node'] as String);
+      case 'settings':
+        await r.settings((a['values'] as Map).cast<String, Object>());
+      case 'device':
+        await r.setDevice(a['mac'] as String, DeviceMode.parse(a['mode'] as String?), name: a['name'] as String?);
+      case 'domains':
+        final rules = await r.setDomains(DomainRules.fromJson((a['rules'] as Map?)?.cast<String, dynamic>()));
+        return rules.toJson();
+      default:
+        throw MissingPluginException('router.$op');
+    }
+    return null;
+  }
+}
+
+class _Fail implements Exception {
+  const _Fail(this.message);
+  final String message;
+  @override
+  String toString() => message;
+}
+
+/// For tests: the JSON the native side sees.
+@visibleForTesting
+Map<String, Object?> nativeSnapshot(AppController c) => NativeBridge(c).snapshot();
