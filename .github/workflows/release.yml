@@ -475,18 +475,21 @@ jobs:
           auth="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$TOKEN" | base64 | tr -d '\n')"
           git -c http.extraheader="$auth" fetch -q --depth 1 origin "${CHECKOUT_REF}"
           git checkout -q --detach FETCH_HEAD
+      # Each artifact in its own folder; the "!(...)" pattern did not leave
+      # out the simulator smoke tests, so the build parts are picked by name.
       - uses: actions/download-artifact@v4
         with:
-          path: artifacts
-          pattern: "!(*.dockerbuild|smoke-*)"
-          merge-multiple: true
+          path: downloaded
       # The release people see holds only the five client apps, one per device.
       # Everything that install scripts and the in-panel updater download
       # (server archives, router bundles, SHA256SUMS) goes to a separate
       # "files-<tag>" pre-release.
       - name: Sort files
         run: |
-          mkdir -p apps files
+          mkdir -p apps files artifacts
+          for a in server openwrt android ios macos windows linux-desktop; do
+            mv downloaded/"$a"/* artifacts/
+          done
           mv artifacts/VPN-HUB-Client-Android.apk artifacts/VPN-HUB-Client-iOS-unsigned.ipa \
              artifacts/VPN-HUB-Client-macOS.dmg artifacts/VPN-HUB-Client-Windows.zip \
              artifacts/VPN-HUB-Client-Linux.tar.gz apps/
