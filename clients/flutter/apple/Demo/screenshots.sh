@@ -19,7 +19,7 @@ snap() {
   local u=$1 f=$2
   shift 2
   rm -f "$f"
-  xcrun simctl io "$u" screenshot --type=png "$@" "$f" >/dev/null 2>&1 &
+  xcrun simctl io "$u" screenshot --type=png "$@" "$f" >/dev/null 2>"$f.err" &
   local pid=$!
   for _ in $(seq 60); do
     if ! kill -0 "$pid" 2>/dev/null; then break; fi
@@ -28,8 +28,12 @@ snap() {
   done
   # It may ignore a polite stop; never wait for it.
   kill -9 "$pid" 2>/dev/null || true
+  cat "$f.err" 2>/dev/null || true
+  rm -f "$f.err"
   [ -s "$f" ]
 }
+# Extra simctl screenshot options for the device in use (a display).
+snap_args=()
 step start
 # Trace every command with the time, to see what is slow on CI.
 PS4='+[$(date +%H:%M:%S)] '
@@ -72,7 +76,7 @@ shoot() { # name appearance status tab detent [extra args]; a failure skips the 
     return 0
   fi
   sleep 8
-  if snap "$udid" "$out/ios-$1.png"; then step "ios-$1.png"; else step "no screenshot: ios-$1"; fi
+  if snap "$udid" "$out/ios-$1.png" ${snap_args[@]+"${snap_args[@]}"}; then step "ios-$1.png"; else step "no screenshot: ios-$1"; fi
 }
 
 # iPhone Duo first (Xcode 27.1 or later): closed, the outer display
@@ -80,14 +84,28 @@ shoot() { # name appearance status tab detent [extra args]; a failure skips the 
 # width). The simulator starts in one of them; the log shows its displays.
 duo=$(find_sim '^ +iPhone Duo \(' tail)
 if [ -n "$duo" ] && use "$duo"; then
-  w 120 xcrun simctl io "$udid" enumerate 2>&1 | head -60 || true
+  # Its screens: simctl needs one named. The device's own panels are
+  # display class 0 (the others are for capture and TV out).
+  w 120 xcrun simctl io "$udid" enumerate > "$out/duo-displays.txt" 2>&1 || true
+  cat "$out/duo-displays.txt"
+  panels=$(awk '/UUID:/ {u=$2} /Display class: 0/ {print u}' "$out/duo-displays.txt")
+  step "panels: $panels"
+  # What this simctl offers for the hinge, to open and close it.
+  xcrun simctl help 2>&1 || true
+  xcrun simctl io 2>&1 | head -80 || true
+  xcrun simctl ui 2>&1 | head -80 || true
+  first=$(echo "$panels" | head -1)
+  [ -n "$first" ] && snap_args=(--display="$first")
   shoot duo-home-light light stopped home medium
-  for d in internal external outer inner; do
-    if snap "$udid" "$out/ios-duo-display-$d.png" --display="$d"; then step "ios-duo-display-$d.png"; fi
+  n=0
+  for p in $panels; do
+    n=$((n + 1))
+    if snap "$udid" "$out/ios-duo-panel-$n.png" --display="$p"; then step "ios-duo-panel-$n.png ($p)"; fi
   done
   shoot duo-manage-light light stopped manage medium
   shoot duo-connected-dark dark connected home small
   shoot duo-server-light light stopped manage medium -server s1
+  snap_args=()
   done_with
 fi
 # ONLY=duo: just the iPhone Duo (its own CI job).
