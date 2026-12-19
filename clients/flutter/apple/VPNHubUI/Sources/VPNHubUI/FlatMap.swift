@@ -421,7 +421,8 @@ struct FlatMapView: View {
         ]
         var box = sides.first { area.contains($0) && !taken.contains(where: $0.intersects) }
         if box == nil {
-            guard force else { return }
+            // Forced labels move inside the view, but only for points on it.
+            guard force, area.insetBy(dx: -4, dy: -4).contains(at) else { return }
             var r = sides[0]
             if r.minX < area.minX { r.origin.x = area.minX }
             if r.maxX > area.maxX { r.origin.x = area.maxX - w }
