@@ -1,6 +1,8 @@
 /// Data model of the VPN-HUB client.
 library;
 
+import 'geo.dart';
+
 /// One connectable node, as reported by the hub's `/s/<token>/info`.
 class NodeInfo {
   NodeInfo({required this.tag, required this.proto, required this.host, required this.port, this.hopEnd, String? network})
@@ -57,6 +59,7 @@ class Profile {
     this.expiresAt,
     this.nextRotation,
     this.updateHours = 1,
+    this.location,
   });
 
   final String id;
@@ -73,6 +76,10 @@ class Profile {
   DateTime? expiresAt;
   DateTime? nextRotation;
   int updateHours;
+
+  /// Where the hub is: as it reports itself, or else where traffic came
+  /// out last time this profile was connected.
+  Spot? location;
 
   /// Parses `vpnhub://import?url=...&fp=...&name=...` or a plain https URL.
   static Profile? fromLink(String link) {
@@ -116,6 +123,7 @@ class Profile {
     expiresAt: DateTime.tryParse(j['expires_at'] as String? ?? ''),
     nextRotation: DateTime.tryParse(j['next_rotation'] as String? ?? ''),
     updateHours: (j['update_hours'] as num?)?.toInt() ?? 1,
+    location: j['location'] == null ? null : Spot.fromJson(j['location'] as Map<String, dynamic>),
   );
 
   Map<String, dynamic> toJson() => {
@@ -128,6 +136,7 @@ class Profile {
     'expires_at': expiresAt?.toIso8601String(),
     'next_rotation': nextRotation?.toIso8601String(),
     'update_hours': updateHours,
+    'location': ?location?.toJson(),
   };
 }
 

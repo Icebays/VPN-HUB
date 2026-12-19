@@ -11,6 +11,7 @@ import (
 
 	"github.com/icebays/vpn-hub/server/hub/internal/core"
 	"github.com/icebays/vpn-hub/server/hub/internal/gen"
+	"github.com/icebays/vpn-hub/server/hub/internal/geo"
 )
 
 // userByToken resolves an active user. Unknown tokens get a plain 404 so
@@ -137,6 +138,8 @@ func (s *Server) handleSubInfo(w http.ResponseWriter, r *http.Request) {
 		Nodes        []nodeView `json:"nodes"`
 		WireGuard    bool       `json:"wireguard"`
 		OpenVPN      bool       `json:"openvpn"`
+		// Location puts the server on the app's map.
+		Location *geo.Location `json:"location,omitempty"`
 	}
 	s.Hub.Store.Read(func(set *core.Settings, st *core.State) {
 		out.Name, out.User, out.ExpiresAt = set.Name, u.Name, u.ExpiresAt
@@ -145,6 +148,9 @@ func (s *Server) handleSubInfo(w http.ResponseWriter, r *http.Request) {
 		out.WireGuard, out.OpenVPN = set.Protocols.WireGuard.Enabled, set.Protocols.OpenVPN.Enabled
 		for _, n := range gen.Nodes(set, st) {
 			out.Nodes = append(out.Nodes, nodeView{n, n.Tag})
+		}
+		if l := geo.Resolve(set.Location, s.Geo.Current()); l.Known() {
+			out.Location = &geo.Location{Country: l.Country, Colo: l.Colo, Source: l.Source}
 		}
 	})
 	writeJSON(w, http.StatusOK, out)

@@ -1,0 +1,470 @@
+import 'dart:math' as math;
+import 'dart:typed_data';
+import 'dart:ui' as ui;
+
+import 'package:material_ui/material_ui.dart';
+
+import '../geo.dart';
+import 'theme.dart';
+
+/// A server on the map.
+class MapPin {
+  const MapPin({required this.id, required this.at, required this.label});
+  final String id;
+  final LatLon at;
+  final String label;
+}
+
+/// What the map shows: the servers to pick from, the line being drawn to
+/// one, or the area of the one in use.
+enum MapPhase { idle, connecting, on }
+
+/// A flat map, solid land with thin borders, in the app's colours. Before
+/// connecting it shows every server and the phone's rough location; tap a
+/// server to pick it. On connect an arc flies from the phone to the
+/// server and the map closes in on the server's area.
+class WorldMap extends StatefulWidget {
+  const WorldMap({
+    super.key,
+    required this.pins,
+    required this.selected,
+    required this.me,
+    required this.phase,
+    required this.onPinTap,
+    this.semanticLabel,
+    this.reserved = const [],
+  });
+  final List<MapPin> pins;
+
+  /// The server the next connection uses (the active host).
+  final String? selected;
+
+  /// Where the phone is, roughly; null if not known.
+  final LatLon? me;
+  final MapPhase phase;
+  final ValueChanged<String> onPinTap;
+  final String? semanticLabel;
+
+  /// Areas covered by overlays, where no label goes.
+  final List<Rect> reserved;
+
+  @override
+  State<WorldMap> createState() => _WorldMapState();
+}
+
+/// Centre in map units (the map is 1 wide, [Mercator.aspect] high) and
+/// pixels per map unit.
+typedef _Camera = ({Offset c, double s});
+
+class _WorldMapState extends State<WorldMap> with TickerProviderStateMixin {
+  List<(String, ui.Path)>? _paths;
+  Size _size = Size.zero;
+  _Camera? _cam;
+  _Camera? _from, _to;
+  late final AnimationController _move = AnimationController(vsync: this, duration: const Duration(milliseconds: 1100))..addListener(_tick);
+  late final AnimationController _arc = AnimationController(vsync: this, duration: const Duration(milliseconds: 1300));
+
+  /// The user moved the map: keep it until the state changes.
+  bool _held = false;
+  _Camera? _gestureStart;
+  Offset _focusStart = Offset.zero;
+
+  @override
+  void initState() {
+    super.initState();
+    World.load().then((w) {
+      if (!mounted) return;
+      setState(() {
+        _paths = [for (final (code, rings) in w.countries) (code, _ringPath(rings))];
+      });
+    });
+    if (widget.phase != MapPhase.idle) _arc.value = 1;
+  }
+
+  static ui.Path _ringPath(List<Float32List> rings) {
+    final p = ui.Path()..fillType = ui.PathFillType.evenOdd;
+    for (final r in rings) {
+      for (var k = 0; k < r.length; k += 2) {
+        final o = _project(LatLon(r[k], r[k + 1]));
+        k == 0 ? p.moveTo(o.dx, o.dy) : p.lineTo(o.dx, o.dy);
+      }
+      p.close();
+    }
+    return p;
+  }
+
+  static Offset _project(LatLon l) => Offset(Mercator.x(l.lon), Mercator.y(l.lat) * Mercator.aspect);
+
+  @override
+  void didUpdateWidget(WorldMap old) {
+    super.didUpdateWidget(old);
+    if (old.phase != widget.phase) {
+      _held = false;
+      if (widget.phase == MapPhase.idle) {
+        _arc.value = 0;
+      } else if (old.phase == MapPhase.idle) {
+        // The line flies once, from the phone to the server.
+        _arc.forward(from: 0);
+      }
+    }
+    if (old.phase != widget.phase || old.selected != widget.selected || old.me != widget.me || old.pins.length != widget.pins.length) {
+      _aim();
+    }
+  }
+
+  @override
+  void dispose() {
+    _move.dispose();
+    _arc.dispose();
+    super.dispose();
+  }
+
+  void _tick() {
+    final f = _from, t = _to;
+    if (f == null || t == null) return;
+    final k = Curves.easeInOutCubic.transform(_move.value);
+    setState(() {
+      // Zoom on a log scale so it reads as one smooth move.
+      final s = math.exp(ui.lerpDouble(math.log(f.s), math.log(t.s), k)!);
+      _cam = (c: Offset.lerp(f.c, t.c, k)!, s: s);
+    });
+  }
+
+  MapPin? get _target => widget.pins.where((p) => p.id == widget.selected).firstOrNull;
+
+  /// The view for the current state.
+  _Camera _goal(Size size) {
+    final t = _target;
+    final me = widget.me;
+    switch (widget.phase) {
+      case MapPhase.on when t != null:
+        // The server's area, about 30 degrees across; with the phone too
+        // when it is near enough to fit.
+        if (me != null && (_project(me) - _project(t.at)).distance < 50 / 360) {
+          return _fit(size, [_project(t.at), _project(me)], minSpan: 30 / 360);
+        }
+        return (c: _project(t.at), s: _clampScale(size, size.width / (30 / 360)));
+      case MapPhase.connecting when t != null:
+        return _fit(size, [_project(t.at), if (me != null) _project(me)]);
+      default:
+        return _fit(size, [for (final p in widget.pins) _project(p.at), if (me != null) _project(me)]);
+    }
+  }
+
+  double _clampScale(Size size, double s) {
+    // From the whole width of the world to about 6 degrees across.
+    final min = math.max(size.width, size.height / Mercator.aspect);
+    return s.clamp(min, size.width / (6 / 360));
+  }
+
+  _Camera _fit(Size size, List<Offset> pts, {double minSpan = 40 / 360}) {
+    if (pts.isEmpty) return (c: Offset(.5, Mercator.aspect * .45), s: _clampScale(size, 0));
+    var r = Rect.fromPoints(pts.first, pts.first);
+    for (final p in pts) {
+      r = r.expandToInclude(Rect.fromPoints(p, p));
+    }
+    // Room for the pins and labels, and at least [minSpan] across.
+    final span = math.max(minSpan, math.max(r.width, r.height / (size.height / size.width)));
+    final s = _clampScale(size, (size.width * .72) / span);
+    return (c: r.center, s: s);
+  }
+
+  void _aim({bool now = false}) {
+    if (_size.isEmpty || _held) return;
+    final goal = _keepInside(_goal(_size), _size);
+    if (_cam == null || now) {
+      _move.stop();
+      setState(() => _cam = goal);
+      return;
+    }
+    _from = _cam;
+    _to = goal;
+    _move.forward(from: 0);
+  }
+
+  /// Keeps the view on the map (no empty band past the edges).
+  _Camera _keepInside(_Camera cam, Size size) {
+    final halfW = size.width / 2 / cam.s, halfH = size.height / 2 / cam.s;
+    double clamp(double v, double lo, double hi) => lo > hi ? (lo + hi) / 2 : v.clamp(lo, hi);
+    return (c: Offset(clamp(cam.c.dx, halfW, 1 - halfW), clamp(cam.c.dy, halfH, Mercator.aspect - halfH)), s: cam.s);
+  }
+
+  Offset _toScreen(Offset world, _Camera cam, Size size) => (world - cam.c) * cam.s + size.center(Offset.zero);
+
+  void _tap(TapUpDetails d) {
+    final cam = _cam;
+    if (cam == null) return;
+    MapPin? best;
+    var bestD = 26.0;
+    for (final p in widget.pins) {
+      final dist = (_toScreen(_project(p.at), cam, _size) - d.localPosition).distance;
+      if (dist < bestD) {
+        bestD = dist;
+        best = p;
+      }
+    }
+    if (best != null) widget.onPinTap(best.id);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return LayoutBuilder(
+      builder: (context, box) {
+        final size = box.biggest;
+        if (size != _size) {
+          _size = size;
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (mounted) _aim(now: _cam == null);
+          });
+        }
+        final dark = Hue.p.dark;
+        final cam = _cam;
+        return Semantics(
+          label: widget.semanticLabel,
+          child: GestureDetector(
+            onTapUp: _tap,
+            onDoubleTap: () {
+              _held = false;
+              _aim();
+            },
+            onScaleStart: (d) {
+              _move.stop();
+              _gestureStart = _cam;
+              _focusStart = d.localFocalPoint;
+            },
+            onScaleUpdate: (d) {
+              final start = _gestureStart;
+              if (start == null) return;
+              _held = true;
+              final s = _clampScale(_size, start.s * d.scale);
+              // Keep the point under the fingers where it was.
+              final anchor = start.c + (_focusStart - _size.center(Offset.zero)) / start.s;
+              final c = anchor - (d.localFocalPoint - _size.center(Offset.zero)) / s;
+              setState(() => _cam = _keepInside((c: c, s: s), _size));
+            },
+            child: AnimatedBuilder(
+              animation: _arc,
+              builder: (context, _) => CustomPaint(
+                size: size,
+                painter: cam == null || _paths == null
+                    ? _WaterPainter(dark)
+                    : _MapPainter(
+                        paths: _paths!,
+                        cam: cam,
+                        dark: dark,
+                        pins: [for (final p in widget.pins) (p, _toScreen(_project(p.at), cam, size))],
+                        selected: widget.selected,
+                        me: widget.me == null ? null : _toScreen(_project(widget.me!), cam, size),
+                        phase: widget.phase,
+                        arc: _arc.value,
+                        targetCountry: widget.phase == MapPhase.on ? _countryAt(_target?.at) : null,
+                        textStyle: Theme.of(context).textTheme.labelMedium ?? const TextStyle(fontSize: 12),
+                        reserved: widget.reserved,
+                      ),
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  /// The country a point is in, to tint it while connected there.
+  String? _countryAt(LatLon? at) {
+    final paths = _paths;
+    if (at == null || paths == null) return null;
+    final o = _project(at);
+    for (final (code, p) in paths) {
+      if (p.contains(o)) return code;
+    }
+    return null;
+  }
+}
+
+/// Colours of the map in light and dark mode.
+({Color water, Color land, Color border}) _colours(bool dark) => dark
+    ? (water: const Color(0xFF070C18), land: const Color(0xFF18233D), border: const Color(0xFF2F3E63))
+    : (water: const Color(0xFFDDE4F0), land: const Color(0xFFF8FAFD), border: const Color(0xFFB9C4D8));
+
+class _WaterPainter extends CustomPainter {
+  _WaterPainter(this.dark);
+  final bool dark;
+  @override
+  void paint(Canvas canvas, Size size) => canvas.drawRect(Offset.zero & size, Paint()..color = _colours(dark).water);
+  @override
+  bool shouldRepaint(_WaterPainter old) => old.dark != dark;
+}
+
+class _MapPainter extends CustomPainter {
+  _MapPainter({
+    required this.paths,
+    required this.cam,
+    required this.dark,
+    required this.pins,
+    required this.selected,
+    required this.me,
+    required this.phase,
+    required this.arc,
+    required this.targetCountry,
+    required this.textStyle,
+    this.reserved = const [],
+  });
+  final List<(String, ui.Path)> paths;
+  final _Camera cam;
+  final bool dark;
+  final List<(MapPin, Offset)> pins;
+  final String? selected;
+  final Offset? me;
+  final MapPhase phase;
+  final double arc;
+  final String? targetCountry;
+  final TextStyle textStyle;
+
+  /// Screen areas covered by something else (the caption), kept free of labels.
+  final List<Rect> reserved;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final col = _colours(dark);
+    canvas.drawRect(Offset.zero & size, Paint()..color = col.water);
+
+    // Land: one solid colour and a hairline border, the same width at any zoom.
+    canvas.save();
+    canvas.translate(size.width / 2, size.height / 2);
+    canvas.scale(cam.s);
+    canvas.translate(-cam.c.dx, -cam.c.dy);
+    final view = Rect.fromCenter(center: cam.c, width: size.width / cam.s, height: size.height / cam.s);
+    final fill = Paint()..color = col.land;
+    final tint = Paint()..color = Color.alphaBlend(Hue.ok.withValues(alpha: dark ? .22 : .16), col.land);
+    final border = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = .9 / cam.s
+      ..strokeJoin = StrokeJoin.round
+      ..color = col.border;
+    for (final (code, p) in paths) {
+      if (!p.getBounds().overlaps(view)) continue;
+      canvas.drawPath(p, code == targetCountry ? tint : fill);
+      canvas.drawPath(p, border);
+    }
+    canvas.restore();
+
+    final target = pins.where((p) => p.$1.id == selected).firstOrNull;
+    final on = phase == MapPhase.on;
+
+    // The line from the phone to the server, drawn as it flies.
+    if (me != null && target != null && phase != MapPhase.idle && arc > 0) {
+      final a = me!, b = target.$2;
+      final mid = Offset.lerp(a, b, .5)!;
+      final d = b - a;
+      // Bend it upwards, like a flight path.
+      var normal = Offset(-d.dy, d.dx) / math.max(d.distance, 1) * (d.distance * .28);
+      if (normal.dy > 0) normal = -normal;
+      final path = Path()
+        ..moveTo(a.dx, a.dy)
+        ..quadraticBezierTo(mid.dx + normal.dx, mid.dy + normal.dy, b.dx, b.dy);
+      final metric = path.computeMetrics().firstOrNull;
+      if (metric != null) {
+        final len = metric.length * Curves.easeInOutCubic.transform(arc);
+        final colour = on ? Hue.ok : Hue.accent;
+        canvas.drawPath(
+          metric.extractPath(0, len),
+          Paint()
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 2.2
+            ..strokeCap = StrokeCap.round
+            ..color = colour,
+        );
+        if (arc < 1) {
+          final tip = metric.getTangentForOffset(len)?.position;
+          if (tip != null) {
+            canvas.drawCircle(tip, 7, Paint()..color = colour.withValues(alpha: .25));
+            canvas.drawCircle(tip, 3.5, Paint()..color = colour);
+          }
+        }
+      }
+    }
+
+    // The phone: a ring, red while unprotected.
+    if (me != null) {
+      final c = on ? Hue.muted : Hue.coral;
+      canvas.drawCircle(me!, 9, Paint()..color = c.withValues(alpha: .16));
+      canvas.drawCircle(
+        me!,
+        6,
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 2.4
+          ..color = c,
+      );
+    }
+
+    // Servers: navy dots; the one in use larger, green once connected.
+    for (final (p, o) in pins) {
+      final isTarget = p.id == selected;
+      final c = isTarget && on ? Hue.ok : Hue.accent;
+      if (isTarget) {
+        canvas.drawCircle(o, on ? 18 : 13, Paint()..color = c.withValues(alpha: on ? .2 : .16));
+      }
+      canvas.drawCircle(o, isTarget ? 7.5 : 5.5, Paint()..color = dark ? const Color(0xFF070C18) : Colors.white);
+      canvas.drawCircle(o, isTarget ? 5.5 : 4, Paint()..color = c);
+    }
+
+    // Labels last, so none is covered by a dot; the server in use first,
+    // then the phone, then the others where there is room.
+    final taken = <Rect>[
+      ...reserved,
+      for (final (_, o) in pins) Rect.fromCircle(center: o, radius: 7),
+      if (me != null) Rect.fromCircle(center: me!, radius: 9),
+    ];
+    if (target != null) _label(canvas, size, taken, target.$2, target.$1.label, force: true);
+    if (me != null && !on) _label(canvas, size, taken, me!, '你的位置', muted: true, force: target == null);
+    for (final (p, o) in pins) {
+      if (p.id != selected && pins.length <= 8) _label(canvas, size, taken, o, p.label, muted: true);
+    }
+  }
+
+  /// Draws [text] in a small box next to [at], on the first side where it
+  /// fits on screen and clear of [taken]; without [force], not at all if
+  /// there is no such side.
+  void _label(Canvas canvas, Size size, List<Rect> taken, Offset at, String text, {bool muted = false, bool force = false}) {
+    final tp = TextPainter(
+      text: TextSpan(
+        text: text,
+        style: textStyle.copyWith(color: muted ? Hue.muted : Hue.text, fontWeight: muted ? FontWeight.w500 : FontWeight.w600),
+      ),
+      textDirection: TextDirection.ltr,
+      maxLines: 1,
+      ellipsis: '…',
+    )..layout(maxWidth: 160);
+    final w = tp.width + 16, h = tp.height + 6;
+    final sides = [
+      Rect.fromLTWH(at.dx - w / 2, at.dy + 12, w, h),
+      Rect.fromLTWH(at.dx - w / 2, at.dy - 12 - h, w, h),
+      Rect.fromLTWH(at.dx + 14, at.dy - h / 2, w, h),
+      Rect.fromLTWH(at.dx - 14 - w, at.dy - h / 2, w, h),
+    ];
+    final screen = (Offset.zero & size).deflate(4);
+    Rect? box;
+    for (final r in sides) {
+      final inside = screen.contains(r.topLeft) && screen.contains(r.bottomRight);
+      if (inside && !taken.any((t) => t.overlaps(r))) {
+        box = r;
+        break;
+      }
+    }
+    if (box == null) {
+      if (!force) return;
+      // Under the dot, kept on screen.
+      final r = sides.first;
+      final dx = r.left < 4 ? 4 - r.left : (r.right > size.width - 4 ? size.width - 4 - r.right : 0.0);
+      final dy = r.bottom > size.height - 4 ? -(h + 24) : 0.0;
+      box = r.shift(Offset(dx, dy));
+    }
+    taken.add(box);
+    canvas.drawRRect(RRect.fromRectAndRadius(box, const Radius.circular(8)), Paint()..color = Hue.card.withValues(alpha: .92));
+    tp.paint(canvas, box.topLeft + const Offset(8, 3));
+  }
+
+  @override
+  bool shouldRepaint(_MapPainter old) => true;
+}

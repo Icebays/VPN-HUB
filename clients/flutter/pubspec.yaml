@@ -18,7 +18,7 @@ publish_to: 'none' # Remove this line if you wish to publish to pub.dev
 # of the product and file versions while build-number is used as the build suffix.
 # Build number: Android only installs over a higher versionCode, and the
 # per-CPU APKs of v2.x had 2004 (arm64) and 4004 (x86_64).
-version: 3.1.1+30101
+version: 3.2.0+30200
 
 environment:
   sdk: ^3.14.3
@@ -63,6 +63,11 @@ dev_dependencies:
 # The following section is specific to Flutter packages.
 flutter:
   uses-material-design: true
+
+  # World outline and place table (Natural Earth, public domain), built by
+  # tool/build_map.py.
+  assets:
+    - assets/map/
 
   # Barlow Semi Condensed (SIL OFL, see assets/fonts/OFL.txt). Latin only;
   # Chinese text falls back to the system font.

@@ -73,6 +73,9 @@ type Settings struct {
 	PublicHost string `json:"public_host"`
 	// Name is shown as the subscription / profile name.
 	Name string `json:"name"`
+	// Location puts the server on the app's map: a country code ("HK") or
+	// an airport code ("HKG"). Empty: detected automatically.
+	Location string `json:"location,omitempty"`
 
 	Panel     PanelSettings    `json:"panel"`
 	Firewall  FirewallSettings `json:"firewall"`

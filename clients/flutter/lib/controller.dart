@@ -10,6 +10,7 @@ import 'dart:io';
 import 'core/clash_api.dart';
 import 'core/diagnosis.dart';
 import 'core/vpn_core.dart';
+import 'geo.dart';
 import 'hub_client.dart';
 import 'models.dart';
 import 'router_client.dart';
@@ -104,6 +105,16 @@ class AppController extends ChangeNotifier {
   static const _kPausedUntil = 'paused_until';
   static const _kAutoPaused = 'auto_paused';
   static const _kRouters = 'routers';
+  static const _kMe = 'my_location';
+
+  /// Roughly where this device is (by its own IP, not the tunnel's), for
+  /// the map. Looked up while the VPN is off.
+  Spot? me;
+  DateTime? _meAt;
+  bool _locating = false;
+
+  /// Whether to look up locations over the internet (off in tests).
+  bool locate = true;
 
   Future<void> load() async {
     final p = await SharedPreferences.getInstance();
@@ -127,6 +138,8 @@ class AppController extends ChangeNotifier {
     final pu = p.getInt(_kPausedUntil);
     pausedUntil = pu == null ? null : DateTime.fromMillisecondsSinceEpoch(pu);
     autoPaused = p.getBool(_kAutoPaused) ?? false;
+    final m = p.getString(_kMe);
+    if (m != null) me = Spot.fromJson(jsonDecode(m) as Map<String, dynamic>);
     _statusSub = core.statusStream.listen((st) {
       if (st == CoreStatus.connected) {
         connectedSince ??= DateTime.now();
@@ -137,16 +150,59 @@ class AppController extends ChangeNotifier {
         }
         _startLoops();
         unawaited(evaluate());
+        unawaited(_locateServer());
       } else if (st != CoreStatus.connecting) {
         connectedSince = null;
         _stopLoops();
+        // Off the tunnel again: where the device really is may have changed.
+        if (st == CoreStatus.stopped || st == CoreStatus.paused) {
+          Timer(const Duration(seconds: 2), () => unawaited(locateMe(force: true)));
+        }
       }
       if (st == CoreStatus.error) message = core.lastError;
       notifyListeners();
     });
     _armPause();
-    _routerTimer = Timer.periodic(const Duration(seconds: 20), (_) => scanRouter());
+    _routerTimer = Timer.periodic(const Duration(seconds: 20), (_) {
+      unawaited(scanRouter());
+      unawaited(locateMe());
+    });
     unawaited(scanRouter());
+    unawaited(locateMe());
+    notifyListeners();
+  }
+
+  /// Looks up [me] by a direct request, while the VPN is not carrying
+  /// this device's traffic. Without [force], at most every 15 minutes.
+  Future<void> locateMe({bool force = false}) async {
+    if (!locate || _locating || connected || status == CoreStatus.connecting) return;
+    if (!force && _meAt != null && DateTime.now().difference(_meAt!) < const Duration(minutes: 15)) return;
+    _locating = true;
+    try {
+      final s = await traceSpot();
+      _meAt = DateTime.now();
+      // The answer is only good if the VPN did not come up meanwhile.
+      if (s == null || connected || status == CoreStatus.connecting) return;
+      if (s != me) {
+        me = s;
+        notifyListeners();
+        final p = await SharedPreferences.getInstance();
+        await p.setString(_kMe, jsonEncode(s.toJson()));
+      }
+    } finally {
+      _locating = false;
+    }
+  }
+
+  /// For a hub that does not say where it is: asks, through the tunnel,
+  /// where the traffic comes out, and remembers it for the map.
+  Future<void> _locateServer() async {
+    final p = active;
+    if (!locate || p == null || (p.location?.known ?? false)) return;
+    final s = await traceSpot(proxyPort: settings.mixedPort);
+    if (s == null || !connected || active?.id != p.id || (p.location?.known ?? false)) return;
+    p.location = s;
+    await _save();
     notifyListeners();
   }
 

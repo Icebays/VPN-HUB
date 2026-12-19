@@ -54,15 +54,22 @@
 | OpenWrt LuCI | 伺服器和客戶端都有 LuCI 介面（服務 → VPN-HUB）；同一個安裝包適用 opkg（24.10 或更舊）和 apk（25.12 或更新） |
 | LuCI 主題 vhOS | 和管理面板同一套配色（海軍藍，跟隨系統深色 / 淺色），左側可摺疊選單、同款開場光束登入頁，手機可用；狀態總覽有雷達式「區域網絡裝置」掃描（在線數目、裝置類型、Wi-Fi / 有線）；OpenWrt 所有原有功能照用 |
 | 細容量路由器 | OpenWrt 用精簡版 sing-box（只含用到的協議，UPX 壓縮），約 10 MB，官方版約 90 MB；整套客戶端約 10–12 MB |
+| 世界地圖 | App 首頁地圖顯示所有主機和你的大約位置，可直接按地圖選主機；連接時弧線飛到主機並自動放大該地區 |
 | 暫停 VPN | App 可暫停 15 分鐘 / 30 分鐘 / 2 小時，時間到自動恢復 |
 | 路由器聯動 | App 自動發現區域網絡內的 VPN-HUB 路由器（包括子路由 / 旁路由之下），密碼或二維碼配對一次後可在 App 內查看線路、切換節點、改設定，逐部裝置揀全局 / 分流 / 直連，自訂網域規則；連上這部路由器的網絡時 App 自動暫停本機 VPN，避免重複翻牆（手動開啟則不會暫停） |
 | 訂閱 | 同一鏈接按 User-Agent 自動輸出 sing-box JSON / Clash (mihomo) YAML / V2Ray base64；另有 WireGuard `.conf` 與 OpenVPN `.ovpn` |
 | 分流 | 客戶端可選「國內網站直連」（geosite-cn / geoip-cn） |
 
+## v3.2.0 更新
+
+- **App 首頁世界地圖**：中間的花紋換成一張平面世界地圖（純色陸地、細線國界，跟隨深淺色）。未連接時地圖顯示所有主機和你目前的大約位置（按 IP 判斷，只到國家或城市），可以直接按地圖上的主機選擇，按正在用的主機就開啟線路選擇；原有的「主機」按鈕照用。按連接後，一條弧線從你的位置飛到主機，地圖自動放大到主機所在地區，連接成功後主機和所在國家變成綠色。可以用兩隻手指縮放、拖動地圖，雙擊回到自動視角。
+- **伺服器位置**：伺服器自動偵測自己所在的國家和城市，經訂閱告訴 App；如偵測不準（例如經 CDN），可在面板「設定 → 伺服器 → 伺服器位置」填國家代碼（如 `HK`）或機場代碼（如 `HKG`）。舊版伺服器沒有這項資料，App 在第一次連接後會自己記住出口位置。
+- **私隱**：位置只用 Cloudflare 公開的 `cdn-cgi/trace` 判斷國家和最近的機房，不使用 GPS，也不會上傳給伺服器。
+
 ## v3.1.1 更新
 
 - **修正自動斷線**：因封鎖回報換端口時，舊端口保留 3 小時（以前一分鐘後就關閉，同一端口的其他用戶會被踢斷）；智能選擇切換線路時不再中斷進行中的連接；App 和 OpenWrt 客戶端發現端口被封時立即更新訂閱；Android 更新訂閱後即時套用，核心被系統終止時自動重啟；iPhone 在 VPN 內直接重新載入設定，不再先關後開。
-- **App 首頁**：拿走磚牆動畫；連接框放在畫面最底，中間是跟隨狀態變色的防偽花紋；網絡狀況移到右上角；連接成功、失敗有震動回饋。
+- **App 首頁**：拿走磚牆動畫；連接框放在畫面最底，中間是跟隨狀態變色的防偽花紋（v3.2.0 改為世界地圖）；網絡狀況移到右上角；連接成功、失敗有震動回饋。
 - **iPhone（iOS 26 / 27）**：分頁列、按鈕、分段選擇和開關全部改用系統原生的 Liquid Glass 控制項（[cupertino_native_better](https://pub.dev/packages/cupertino_native_better)）；舊版 iOS 和 Android 不變。
 
 ## v3.0.1 更新
@@ -530,4 +537,5 @@ docs/                  反向代理設定、截圖
 
 - [sing-box](https://github.com/SagerNet/sing-box)（GPL-3.0）— 所有協議的核心
 - [hev-socks5-tunnel](https://github.com/heiher/hev-socks5-tunnel)（MIT）— 手機端 TUN ↔ SOCKS 轉發
+- 地圖：[Natural Earth](https://www.naturalearthdata.com/)（公有領域）國界和機場資料，由 `clients/flutter/tool/build_map.py` 轉換
 - 規則集：[SagerNet/sing-geosite](https://github.com/SagerNet/sing-geosite)、[SagerNet/sing-geoip](https://github.com/SagerNet/sing-geoip)

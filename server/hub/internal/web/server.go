@@ -24,6 +24,7 @@ import (
 
 	"github.com/icebays/vpn-hub/server/hub/internal/core"
 	"github.com/icebays/vpn-hub/server/hub/internal/ddns"
+	"github.com/icebays/vpn-hub/server/hub/internal/geo"
 	"github.com/icebays/vpn-hub/server/hub/internal/hub"
 	"github.com/icebays/vpn-hub/server/hub/internal/update"
 )
@@ -37,6 +38,7 @@ type Server struct {
 	Version string
 	Updater *update.Updater
 	DDNS    *ddns.Updater
+	Geo     *geo.Detector
 
 	limMu sync.Mutex
 	fails map[string]*failure
@@ -108,6 +110,7 @@ func (s *Server) registerAPI(api *http.ServeMux, wrap func(http.HandlerFunc) htt
 	api.HandleFunc("POST /api/update/check", wrap(s.handleUpdateCheck))
 	api.HandleFunc("POST /api/update/apply", wrap(s.handleUpdateApply))
 	api.HandleFunc("GET /api/ddns", wrap(s.handleDDNSGet))
+	api.HandleFunc("GET /api/location", wrap(s.handleLocationGet))
 	api.HandleFunc("POST /api/ddns/update", wrap(s.handleDDNSUpdate))
 }
 

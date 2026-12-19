@@ -659,6 +659,15 @@ async function loadSettings() {
   const eval0 = (k) => ({ vl_on: p.vless_reality.enabled, hy_on: p.hysteria2.enabled, ss_on: p.shadowsocks.enabled, vm_on: p.vmess_ws.enabled, wg_on: p.wireguard.enabled, ov_on: p.openvpn.enabled }[k]);
   const up = s.update || {};
   const dd = s.ddns || {};
+  api("GET", "location").then((l) => {
+    const d = l.detected || {};
+    const h = $("#loc-hint");
+    if (!h) return;
+    const where = [d.country, d.colo].filter(Boolean).join(" · ");
+    h.textContent = where
+      ? `自動偵測到：${where}。如不準確，可填國家代碼（例如 HK）或機場代碼（例如 HKG）。`
+      : `還未偵測到位置${d.error ? "（" + d.error + "）" : ""}。可填國家代碼（例如 HK）或機場代碼（例如 HKG）。`;
+  }).catch(() => {});
   $("#settings-form").innerHTML =
     group("軟件更新", "修正版（例如 1.2.3 → 1.2.4）一發佈就安裝；功能更新在晚上的維護時段安裝。更新時服務會中斷幾秒。",
       `<div id="update-box" class="update-box" aria-live="polite"><p class="muted">正在讀取更新狀態…</p></div>
@@ -667,7 +676,8 @@ async function loadSettings() {
         ${sw("up_major", up.auto_major, "在維護時段自動安裝功能更新")}
         ${inp("up_window", up.window || "03:00-05:00", "維護時段（伺服器時間）", "text", "例如 03:00-05:00")}</div>`) +
     group("伺服器", "客戶端連接時使用的名稱和地址。更換 IP 後在這裏修改，訂閱會自動更新。",
-      inp("name", s.name, "名稱（顯示在客戶端）") + inp("public_host", s.public_host, "公開 IP 或域名"), "grid-2") +
+      inp("name", s.name, "名稱（顯示在客戶端）") + inp("public_host", s.public_host, "公開 IP 或域名") +
+      `<label class="field">伺服器位置（App 地圖）<input name="location" value="${esc(s.location || "")}" maxlength="3" placeholder="留空自動偵測" autocapitalize="characters"><small id="loc-hint">國家代碼（例如 HK、JP）或機場代碼（例如 HKG、NRT）；留空自動偵測。</small></label>`, "grid-2") +
     group("DDNS 動態域名", "家用寬頻或雲伺服器換 IP 後自動更新域名，客戶端用域名連接就不怕 IP 變。",
       `<div id="ddns-box" class="update-box" aria-live="polite"><p class="muted">正在讀取 DDNS 狀態…</p></div>
       <div class="grid-2" style="display:grid;gap:16px">
@@ -765,7 +775,7 @@ $("#settings-form").addEventListener("submit", async (e) => {
   const g = (k) => f.get(k);
   const on = (k) => f.get(k) === "on";
   const s = structuredClone(settings);
-  s.name = g("name"); s.public_host = g("public_host").trim();
+  s.name = g("name"); s.public_host = g("public_host").trim(); s.location = g("location").trim().toUpperCase();
   Object.assign(s.rotation, {
     enabled: on("rot_enabled"), interval: g("rot_interval"), grace: g("rot_grace"),
     ports_per_protocol: num(g("rot_ppp")), port_min: num(g("rot_min")), port_max: num(g("rot_max")),
