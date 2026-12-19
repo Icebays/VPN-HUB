@@ -2,7 +2,7 @@
 # Builds the SwiftUI demo for the iOS simulator and macOS and takes
 # screenshots of every screen into $1 (default: out). Needs Xcode 26 and
 # xcodegen (brew install xcodegen). ONLY=duo: just the iPhone Duo shots
-# (needs Xcode 27.1 or later).
+# (needs Xcode 27.1 or later, and hinge or duoctl to open it).
 set -euo pipefail
 cd "$(dirname "$0")"
 out=$(mkdir -p "${1:-out}" && cd "${1:-out}" && pwd)
@@ -64,6 +64,24 @@ use() { # udid: boot it, set the status bar, install the app
   w 600 xcrun simctl install "$udid" "$app" || { step "install failed"; return 1; }
 }
 
+fold() { # posture (open, close or an angle) orientation: fold the iPhone Duo
+  if command -v hinge >/dev/null; then
+    w 180 hinge "$1" || { step "hinge $1 failed"; return 1; }
+    w 120 hinge orient "$2" || step "hinge orient $2 failed"
+    sleep 10
+    w 60 hinge posture || true
+  elif command -v duoctl >/dev/null && [ "$1" != "${1#[oc]}" ]; then
+    w 180 duoctl "$1" || { step "duoctl $1 failed"; return 1; }
+    w 120 duoctl rotate "$2" || step "duoctl rotate $2 failed"
+    sleep 10
+    w 60 duoctl state || true
+  else
+    step "no fold tool for $1"
+    return 1
+  fi
+  w 120 xcrun simctl io "$udid" enumerate 2>&1 | grep -E "Port:|Power state|Display class|Default width|Default height" || true
+}
+
 done_with() {
   w 300 xcrun simctl shutdown "$udid" || true
 }
@@ -100,17 +118,28 @@ if [ -n "$duo" ] && use "$duo"; then
   shoot duo-closed-connected-dark dark connected home small
   shoot duo-closed-manage-light light stopped manage medium
 
-  # Open: the inner display on, the outer one off.
+  # Open: simctl has no fold command, so hinge (or duoctl) sends Device
+  # Hub's hinge-angle event: 180 open, 110 partly open (a book), 0 closed.
+  # The inner display is a quarter turn from the outer one: landscape-left
+  # shows it upright (portrait), portrait shows it on its side (landscape).
   if [ -n "$inner" ] && [ "$inner" != "$outer" ]; then
-    w 120 xcrun simctl io "$udid" screenConfig --display="$inner" power on || step "inner power on failed"
-    w 120 xcrun simctl io "$udid" screenConfig --display="$outer" power off || step "outer power off failed"
-    sleep 10
-    w 120 xcrun simctl io "$udid" enumerate 2>&1 | grep -E "UUID|Power state|Display class" || true
     snap_args=(--display="$inner")
-    shoot duo-open-home-light light stopped home medium
-    shoot duo-open-connected-dark dark connected home small
-    shoot duo-open-manage-light light stopped manage medium
-    shoot duo-open-server-light light stopped manage medium -server s1
+    if fold open landscape-left; then
+      shoot duo-open-home-light light stopped home medium
+      shoot duo-open-connected-dark dark connected home small
+      shoot duo-open-manage-light light stopped manage medium
+      shoot duo-open-server-light light stopped manage medium -server s1
+    fi
+    if fold open portrait; then
+      shoot duo-open-landscape-light light connected home medium
+    fi
+    if fold 110 landscape-left; then
+      shoot duo-half-home-light light connected home medium
+    fi
+    if fold 110 portrait; then
+      shoot duo-half-landscape-dark dark stopped home medium
+    fi
+    fold close portrait || true
   fi
   snap_args=()
   done_with

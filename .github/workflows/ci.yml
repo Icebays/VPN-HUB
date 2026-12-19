@@ -164,6 +164,11 @@ jobs:
         timeout-minutes: 5
       - run: brew install xcodegen
         timeout-minutes: 10
+      # simctl cannot fold the iPhone Duo; hinge sends the same hinge-angle
+      # event as Device Hub's Closed / Partially Open / Open buttons.
+      - name: Install hinge (folds the iPhone Duo simulator)
+        timeout-minutes: 10
+        run: brew install artemnovichkov/tap/hinge || brew install skarol/tap/duoctl || true
       - run: clients/flutter/apple/Demo/screenshots.sh "$PWD/duo-shots"
         env:
           ONLY: duo
