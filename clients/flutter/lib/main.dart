@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:ui' show DisplayFeatureState, DisplayFeatureType;
 
 import 'package:app_links/app_links.dart';
 import 'package:cupertino_native_better/cupertino_native_better.dart';
@@ -231,10 +232,15 @@ class _VpnHubAppState extends State<VpnHubApp> with WidgetsBindingObserver {
           }
 
           if (wide) {
+            // A foldable open like a book, half-folded (or with a hinge):
+            // the sidebar takes the near side and the page the far side,
+            // so nothing sits across the fold.
+            final fold = _fold(context, box.maxWidth);
             return Scaffold(
               body: Row(
                 children: [
-                  SideBar(dests: _dest, index: _tab, onSelect: go),
+                  SideBar(dests: _dest, index: _tab, onSelect: go, width: fold?.left ?? 212),
+                  if (fold != null) SizedBox(width: fold.width),
                   Expanded(child: body),
                 ],
               ),
@@ -254,4 +260,16 @@ class _VpnHubAppState extends State<VpnHubApp> with WidgetsBindingObserver {
       ),
     );
   }
+}
+
+/// A fold or hinge running down the screen that content should keep off:
+/// a hinge always, a fold while half open. Only when both sides have room
+/// (the sidebar on one, a page on the other).
+Rect? _fold(BuildContext context, double width) {
+  for (final f in MediaQuery.displayFeaturesOf(context)) {
+    final b = f.bounds;
+    final across = f.type == DisplayFeatureType.hinge || (f.type == DisplayFeatureType.fold && f.state == DisplayFeatureState.postureHalfOpened);
+    if (across && b.height > b.width && b.left >= 200 && width - b.right >= 360) return b;
+  }
+  return null;
 }
