@@ -153,7 +153,7 @@ macshot() { # name style status tab [extra args]
   rm -f /tmp/vpnhub-window
   args=(-status "$3" -tab "$4" -windowFile /tmp/vpnhub-window)
   [ "$2" = dark ] && args+=(-dark YES)
-  args+=("${@:5}")
+  if [ $# -gt 4 ]; then args+=("${@:5}"); fi
   "$mac" "${args[@]}" &
   pid=$!
   for _ in $(seq 30); do [ -s /tmp/vpnhub-window ] && break; sleep 0.5; done
