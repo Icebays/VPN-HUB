@@ -315,7 +315,10 @@ struct FlatMapView: View {
         ctx.fill(Path(CGRect(origin: .zero, size: size)), with: .color(col.water))
         guard let world, let cam = camera(at: date) else { return }
         let on = phase == .on
-        let targetCountry = on ? target.flatMap { world.country(at: Mercator.point($0.at)) } : nil
+        // Tint the server's country, unless it is also yours (or the map
+        // has it inside a bigger one, e.g. Hong Kong in China).
+        let mine = me.flatMap { world.country(at: Mercator.point($0)) }
+        let targetCountry = on ? target.flatMap { world.country(at: Mercator.point($0.at)) }.flatMap { $0 == mine ? nil : $0 } : nil
 
         // Land: one colour, hairline borders the same width at any zoom.
         var land = ctx

@@ -117,15 +117,13 @@ struct ProfilesView: View {
     }
 
     private func detail(_ p: ProfileItem) -> String {
-        var parts = [String]()
-        if let place = p.place { parts.append(place) }
-        if !p.host.isEmpty { parts.append(p.host) }
-        parts.append("\(p.nodes.count) 條線路")
-        let updated = p.updatedAt.map { date(ms: $0).formatted(.relative(presentation: .named)) } ?? "從未"
-        parts.append("更新於 \(updated)")
-        var s = parts.joined(separator: "　")
-        if p.pinned { s += "\n伺服器證書已鎖定" }
-        return s
+        let place = [p.place, p.host.isEmpty ? nil : p.host].compactMap { $0 }.joined(separator: "　")
+        let updated = p.updatedAt.map {
+            date(ms: $0).formatted(Date.RelativeFormatStyle(presentation: .named, locale: appLocale))
+        } ?? "從未"
+        var lines = [place, "\(p.nodes.count) 條線路 · 更新於\(updated)"].filter { !$0.isEmpty }
+        if p.pinned { lines.append("伺服器證書已鎖定") }
+        return lines.joined(separator: "\n")
     }
 
     private func update(_ p: ProfileItem) {

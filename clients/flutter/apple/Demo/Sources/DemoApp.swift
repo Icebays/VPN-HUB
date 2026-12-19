@@ -8,6 +8,7 @@ import AppKit
 ///   -status stopped|connecting|connected  -tab home|profiles|settings
 ///   -VPNHubDetent small|medium|large  (iPhone sheet)
 ///   -windowFile /path  (macOS: writes the window number, for screencapture)
+///   -dark YES  (macOS: dark appearance)
 @main
 struct DemoApp: App {
     @StateObject private var model: AppModel
@@ -38,6 +39,9 @@ private struct WindowNumber: NSViewRepresentable {
         let v = NSView()
         DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
             guard let w = v.window, let path = UserDefaults.standard.string(forKey: "windowFile") else { return }
+            if UserDefaults.standard.bool(forKey: "dark") { NSApp.appearance = NSAppearance(named: .darkAqua) }
+            NSApp.activate(ignoringOtherApps: true)
+            w.makeKeyAndOrderFront(nil)
             w.setContentSize(NSSize(width: 1240, height: 820))
             w.center()
             try? "\(w.windowNumber)".write(toFile: path, atomically: true, encoding: .utf8)

@@ -44,7 +44,7 @@ mac=build/Build/Products/Debug/DemoMac.app/Contents/MacOS/DemoMac
 macshot() { # name style status tab
   rm -f /tmp/vpnhub-window
   args=(-status "$3" -tab "$4" -windowFile /tmp/vpnhub-window)
-  [ "$2" = dark ] && args+=(-AppleInterfaceStyle Dark)
+  [ "$2" = dark ] && args+=(-dark YES)
   "$mac" "${args[@]}" &
   pid=$!
   for _ in $(seq 30); do [ -s /tmp/vpnhub-window ] && break; sleep 0.5; done
@@ -57,3 +57,4 @@ macshot() { # name style status tab
 macshot home-light light connected home
 macshot home-dark dark stopped home
 macshot settings-light light connected settings
+macshot profiles-dark dark connected profiles

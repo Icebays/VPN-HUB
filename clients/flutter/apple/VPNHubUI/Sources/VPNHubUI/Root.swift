@@ -13,6 +13,7 @@ public struct VPNHubRoot: View {
     public var body: some View {
         content
             .tint(Color.brand)
+            .environment(\.locale, appLocale)
             .environmentObject(model)
             .overlay(alignment: .top) { ToastView().environmentObject(model) }
             .onOpenURL { model.open($0) }
