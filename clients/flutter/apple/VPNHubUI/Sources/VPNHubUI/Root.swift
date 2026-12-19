@@ -70,51 +70,69 @@ extension AppModel {
 /// page on top, the four sections and a menu (quit) at the bottom.
 struct MacMenu: View {
     @EnvironmentObject var model: AppModel
+    @Namespace private var tabs
 
     var body: some View {
-        VStack(spacing: 0) {
-            Group {
-                switch model.tab {
-                case .home: HomeView()
-                case .profiles: page(.profiles) { ProfilesView() }
-                case .manage: page(.manage) { NavigationStack { ManageTab() } }
-                case .settings: page(.settings) { SettingsView() }
-                }
+        Group {
+            switch model.tab {
+            case .home: HomeView()
+            case .profiles: page(.profiles) { ProfilesView() }
+            case .manage: page(.manage) { NavigationStack { ManageTab() } }
+            case .settings: page(.settings) { SettingsView() }
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            Divider()
-            HStack(spacing: 2) {
-                ForEach(AppTab.allCases) { t in
-                    Button {
-                        model.tab = t
-                    } label: {
-                        VStack(spacing: 3) {
-                            Image(systemName: t.symbol).font(.system(size: 15, weight: .medium))
-                            Text(t.title).font(.caption2)
-                        }
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 6)
-                        .foregroundStyle(model.tab == t ? Color.brand : Color.secondary)
-                        .background(model.tab == t ? Color.brand.opacity(0.12) : .clear, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                }
-                Menu {
-                    Button("結束 VPN-HUB") { NSApp.terminate(nil) }
-                } label: {
-                    Image(systemName: "ellipsis.circle").font(.system(size: 15))
-                }
-                .menuStyle(.borderlessButton)
-                .menuIndicator(.hidden)
-                .fixedSize()
-                .padding(.horizontal, 6)
-                .help("更多")
-            }
-            .padding(.horizontal, 8)
-            .padding(.vertical, 6)
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        // The tab bar floats on the page, in glass, as on iOS 26; pages
+        // scroll under it.
+        .safeAreaInset(edge: .bottom, spacing: 0) { tabBar }
         .frame(width: 380, height: 640)
+    }
+
+    private var tabBar: some View {
+        HStack(spacing: 2) {
+            ForEach(AppTab.allCases) { t in
+                let on = model.tab == t
+                Button {
+                    withAnimation(.spring(response: 0.35, dampingFraction: 0.82)) { model.tab = t }
+                } label: {
+                    VStack(spacing: 2) {
+                        Image(systemName: t.symbol).font(.system(size: 15, weight: .semibold))
+                        Text(t.title).font(.system(size: 10, weight: .medium))
+                    }
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 6)
+                    .foregroundStyle(on ? Color.brand : Color.primary)
+                    .background {
+                        if on {
+                            Capsule()
+                                .fill(Color.brand.opacity(0.16))
+                                .matchedGeometryEffect(id: "selected", in: tabs)
+                        }
+                    }
+                    .contentShape(Capsule())
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(on ? .isSelected : [])
+            }
+            Menu {
+                Button("結束 VPN-HUB") { NSApp.terminate(nil) }
+            } label: {
+                Image(systemName: "ellipsis").font(.system(size: 14, weight: .semibold))
+                    .frame(width: 30, height: 30)
+                    .contentShape(Circle())
+            }
+            .menuStyle(.borderlessButton)
+            .menuIndicator(.hidden)
+            .fixedSize()
+            .padding(.trailing, 4)
+            .help("更多")
+        }
+        .padding(4)
+        .glassBackground(Capsule())
+        .shadow(color: .black.opacity(0.12), radius: 14, y: 4)
+        .padding(.horizontal, 12)
+        .padding(.bottom, 10)
+        .padding(.top, 4)
     }
 
     private func page<V: View>(_ t: AppTab, @ViewBuilder _ content: () -> V) -> some View {
