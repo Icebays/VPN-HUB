@@ -56,7 +56,9 @@ sh VPN-HUB-Client-OpenWrt-arm64/install.sh 'vpnhub://import?...'
 - 連接按鈕是有顏色的 Liquid Glass，跟隨狀態：未連接深藍、已受保護綠色、暫停中橙色。
 - Mac 住在選單列（好像 Surfshark，用 AppKit 寫）：按盾牌圖示彈出細小視窗，上面小地圖，最底連接按鈕和浮動的 Liquid Glass 分頁列；不佔 Dock，按「⋯」或右鍵按圖示結束。
 - 新增「管理」分頁（所有 App）：用管理面板的用戶名和密碼登入任何 VPN-HUB 伺服器（Linux、Docker、OpenWrt），查看狀態、管理用戶、開關協議、換端口、看封鎖回報、更新伺服器和改管理員密碼；App 只保存 90 日有效的登入憑證，不保存密碼。已配對的路由器也在這裏；未配對時提醒先配對。
-- iPhone Duo、iPad 和橫向：按 Apple 指引用 size class 排版。iPhone Duo 合上時跟一般 iPhone 一樣，打開時變成左邊面板、右邊地圖。
+- iPhone Duo、iPad 和橫向：完全按 Apple 的 iPhone Duo 指引排版。合上時，狀態列和分頁移到右邊直向側欄；打開時，左邊是面板、右邊是地圖；半開時，畫面避開摺痕。工具列按鈕都有文字和圖示。用 Xcode 27 編譯，iPhone Duo 內屏原生全螢幕。
+- Android 摺疊手機：半開而摺痕直落時，側欄放在摺痕左邊，內容放在右邊；側欄不再被狀態列遮住。
+- 地圖：在 iPhone Duo 外屏等高而窄的畫面，你的位置和伺服器不會再被連接框遮住。
 - 連接、防封、智能選擇等邏輯照舊（跟 Android 版同一套）。需要 iOS 16 / macOS 13 或以上。
 
 **地圖佔滿整個畫面**
