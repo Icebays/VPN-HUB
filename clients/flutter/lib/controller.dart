@@ -14,6 +14,7 @@ import 'geo.dart';
 import 'hub_client.dart';
 import 'models.dart';
 import 'router_client.dart';
+import 'server_admin.dart';
 
 /// App state: profiles, settings, the running core and the anti-blocking
 /// loop (subscription refresh after port rotation, health checks, reports).
@@ -87,6 +88,11 @@ class AppController extends ChangeNotifier {
   Timer? _routerTimer;
   bool _scanning = false;
 
+  // ---- VPN-HUB servers managed from the app ----
+
+  /// Servers the admin signed in to (the token is kept, not the password).
+  final List<AdminServer> servers = [];
+
   PairedRouter? get currentRouter => lanRouter == null ? null : routers.where((r) => r.id == lanRouter!.id).firstOrNull;
 
   CoreStatus get status => core.status;
@@ -105,6 +111,7 @@ class AppController extends ChangeNotifier {
   static const _kPausedUntil = 'paused_until';
   static const _kAutoPaused = 'auto_paused';
   static const _kRouters = 'routers';
+  static const _kServers = 'admin_servers';
   static const _kMe = 'my_location';
 
   /// Roughly where this device is (by its own IP, not the tunnel's), for
@@ -134,6 +141,12 @@ class AppController extends ChangeNotifier {
       routers
         ..clear()
         ..addAll((jsonDecode(rs) as List).map((e) => PairedRouter.fromJson(e as Map<String, dynamic>)));
+    }
+    final ss = p.getString(_kServers);
+    if (ss != null) {
+      servers
+        ..clear()
+        ..addAll((jsonDecode(ss) as List).map((e) => AdminServer.fromJson(e as Map<String, dynamic>)));
     }
     final pu = p.getInt(_kPausedUntil);
     pausedUntil = pu == null ? null : DateTime.fromMillisecondsSinceEpoch(pu);
@@ -479,6 +492,72 @@ class AppController extends ChangeNotifier {
     routers.removeWhere((e) => e.id == r.id);
     await _saveRouters();
     notifyListeners();
+  }
+
+  // ---- servers ----
+
+  AdminClient admin(AdminServer s) => AdminClient(s, proxyPort: connected ? settings.mixedPort : null);
+
+  /// The certificate pinned by an imported subscription from the same
+  /// server (the panel and subscriptions share one listener).
+  String? _knownPin(String url) {
+    final u = Uri.tryParse(url);
+    if (u == null) return null;
+    for (final p in profiles) {
+      final s = Uri.tryParse(p.subUrl);
+      if (s != null && p.certSha256 != null && s.host == u.host && s.port == u.port) return p.certSha256;
+    }
+    return null;
+  }
+
+  /// Signs in to a server (again, when [url] is one already added).
+  /// [trust]: a certificate fingerprint the user confirmed.
+  Future<AdminServer> signIn(String url, String username, String password, {String? trust}) async {
+    final base = AdminClient.normalize(url);
+    final old = servers.where((e) => e.url == base).firstOrNull;
+    final s = await AdminClient.login(
+      base,
+      username,
+      password,
+      pin: trust ?? old?.certSha256 ?? _knownPin(base),
+      proxyPort: connected ? settings.mixedPort : null,
+    );
+    final i = servers.indexWhere((e) => e.id == s.id);
+    if (i >= 0) {
+      servers[i] = s;
+    } else {
+      servers.add(s);
+    }
+    await _saveServers();
+    _log('已登入伺服器「${s.name}」');
+    notifyListeners();
+    return s;
+  }
+
+  Future<void> forgetServer(AdminServer s) async {
+    servers.removeWhere((e) => e.id == s.id);
+    await _saveServers();
+    notifyListeners();
+  }
+
+  /// Calls a server's panel API. An expired sign-in clears the token,
+  /// so the app asks for the password.
+  Future<Object?> serverCall(AdminServer s, String method, String path, [Object? body]) async {
+    try {
+      return await admin(s).call(method, path, body);
+    } on AdminException catch (e) {
+      if (e.code == 'expired' && s.token.isNotEmpty) {
+        s.token = '';
+        await _saveServers();
+        notifyListeners();
+      }
+      rethrow;
+    }
+  }
+
+  Future<void> _saveServers() async {
+    final p = await SharedPreferences.getInstance();
+    await p.setString(_kServers, jsonEncode(servers.map((e) => e.toJson()).toList()));
   }
 
   Future<void> _saveRouters() async {

@@ -202,6 +202,20 @@ S "$VPNHUB" api --dir "$DATA" GET /api/reports | jq -e '.[0].kind=="server" and 
 C curl -sf -m 5 "$BASE/info" | jq -e '[.nodes[] | select(.proto=="hysteria2")][0].network=="udp" and [.nodes[] | select(.proto=="vless-reality")][0].network=="tcp"' >/dev/null \
   && ok "info exposes node network" || bad "info network"
 
+# The app signs in to the panel and keeps a long-lived token.
+PANEL="http://10.200.0.1:8443$(jq -r '.panel.path' "$DATA/config.json" | sed 's#/$##')"
+ADMIN=$(jq -r '.admin_user' "$DATA/state.json")
+login=$(C curl -s -m 5 -X POST -H 'Content-Type: application/json' \
+  -d "{\"username\":\"$ADMIN\",\"password\":\"e2e-password\",\"app\":true}" "$PANEL/api/login")
+APPTOK=$(echo "$login" | jq -r '.token // empty')
+expires=$(date -d "$(echo "$login" | jq -r '.expires')" +%s 2>/dev/null || echo 0)
+if [ -n "$APPTOK" ] && [ "$expires" -gt $(( $(date +%s) + 30 * 86400 )) ]; then ok "app sign-in lasts longer than a panel session"; else bad "app login: $login"; fi
+C curl -sf -m 5 -H "Authorization: Bearer $APPTOK" "$PANEL/api/users" | jq -e 'map(.name) | index("alice")' >/dev/null \
+  && ok "app token reads the users" || bad "app token users"
+code=$(C curl -s -o /dev/null -w '%{http_code}' -m 5 -X POST -H 'Content-Type: application/json' \
+  -d "{\"username\":\"$ADMIN\",\"password\":\"wrong\",\"app\":true}" "$PANEL/api/login")
+[ "$code" = 401 ] && ok "wrong admin password refused" || bad "wrong password: $code"
+
 echo
 echo "RESULT: $PASS passed, $FAIL failed"
 if [ "$FAIL" -ne 0 ]; then

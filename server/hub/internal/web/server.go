@@ -282,6 +282,9 @@ func writeErr(w http.ResponseWriter, code int, err error) {
 
 const cookieName = "vh_session"
 
+// appSessionDays is how long an app sign-in lasts.
+const appSessionDays = 90
+
 func (s *Server) sessionToken(user string, exp time.Time) string {
 	var secret string
 	s.Hub.Store.Read(func(_ *core.Settings, st *core.State) { secret = st.SessionSecret + st.AdminPassHash })
@@ -369,7 +372,13 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusTooManyRequests, errors.New("too many attempts, try later"))
 		return
 	}
-	var req struct{ Username, Password string }
+	var req struct {
+		Username, Password string
+		// App: a sign-in from the VPN-HUB app, which keeps the token
+		// (never the password) and so gets a longer one. Changing the
+		// admin password ends it, like any session.
+		App bool
+	}
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&req); err != nil {
 		writeErr(w, http.StatusBadRequest, err)
 		return
@@ -385,6 +394,9 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	delete(s.fails, ip)
 	s.limMu.Unlock()
 	exp := time.Now().Add(12 * time.Hour)
+	if req.App {
+		exp = time.Now().Add(appSessionDays * 24 * time.Hour)
+	}
 	tok := s.sessionToken(user, exp)
 	set := s.settings()
 	http.SetCookie(w, &http.Cookie{

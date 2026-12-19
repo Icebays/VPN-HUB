@@ -5,6 +5,7 @@
 library;
 
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
@@ -14,6 +15,7 @@ import 'core/diagnosis.dart';
 import 'geo.dart';
 import 'models.dart';
 import 'router_client.dart';
+import 'server_admin.dart';
 
 const _channel = MethodChannel('vpnhub/app');
 
@@ -120,6 +122,9 @@ class NativeBridge {
       'routers': [
         for (final r in c.routers) {'id': r.id, 'name': r.name, 'host': r.host},
       ],
+      'servers': [
+        for (final s in c.servers) {'id': s.id, 'name': s.name, 'url': s.url, 'username': s.username, 'signedIn': s.token.isNotEmpty && !s.expired},
+      ],
       'lanRouter': lan == null ? null : {'id': lan.id, 'name': lan.name, 'host': lan.host, 'paired': c.currentRouter != null},
       'events': [
         for (final e in c.events.take(20)) {'time': _ms(e.time), 'text': e.text, 'warn': e.warn},
@@ -129,6 +134,8 @@ class NativeBridge {
   }
 
   Profile _profile(Object? id) => c.profiles.firstWhere((p) => p.id == id, orElse: () => throw const _Fail('找不到這個訂閱'));
+
+  AdminServer _server(Object? id) => c.servers.firstWhere((s) => s.id == id, orElse: () => throw const _Fail('找不到這部伺服器'));
 
   PairedRouter _router(Object? id) => c.routers.firstWhere((r) => r.id == id, orElse: () => throw const _Fail('找不到這部路由器'));
 
@@ -213,6 +220,27 @@ class NativeBridge {
         return {'id': r.id, 'name': r.name};
       case 'forgetRouter':
         await c.forgetRouter(_router(a['id']));
+      case 'signIn':
+        try {
+          final s = await c.signIn(a['url'] as String, a['username'] as String, a['password'] as String, trust: a['trust'] as String?);
+          return {'id': s.id, 'name': s.name};
+        } on AdminException catch (e) {
+          throw PlatformException(code: e.code ?? 'failed', message: e.message, details: e.fingerprint);
+        }
+      case 'forgetServer':
+        await c.forgetServer(_server(a['id']));
+      case 'server':
+        // The panel API: {id, method, path, body}; QR codes as bytes.
+        final s = _server(a['id']);
+        final path = a['path'] as String;
+        if (!path.startsWith('/api/')) throw const _Fail('不支援的操作');
+        try {
+          if (a['bytes'] == true) return await c.admin(s).bytes(path);
+          final r = await c.serverCall(s, a['method'] as String? ?? 'GET', path, a['body']);
+          return r == null ? null : jsonEncode(r);
+        } on AdminException catch (e) {
+          throw PlatformException(code: e.code ?? 'failed', message: e.message, details: e.fingerprint);
+        }
       case 'router':
         return _routerOp(RouterClient(_router(a['id'])), a['op'] as String, (a['args'] as Map?)?.cast<String, Object?>() ?? const {});
       default:
