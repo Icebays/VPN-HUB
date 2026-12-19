@@ -30,6 +30,9 @@ snap() {
   [ -s "$f" ]
 }
 step start
+# Trace every command with the time, to see what is slow on CI.
+PS4='+[$(date +%H:%M:%S)] '
+set -x
 xcrun simctl list runtimes || true
 xcodegen generate --quiet
 

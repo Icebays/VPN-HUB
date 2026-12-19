@@ -131,6 +131,8 @@ jobs:
       - run: clients/flutter/apple/select-xcode.sh
       - run: brew install xcodegen
       - run: clients/flutter/apple/Demo/screenshots.sh "$PWD/apple-shots"
+        # Stop this step, not the job, so the shots and log still upload.
+        timeout-minutes: 40
       - uses: actions/upload-artifact@v4
         if: always()
         with:
