@@ -13,7 +13,9 @@ public struct VPNHubRoot: View {
 
     public var body: some View {
         content
+            #if os(iOS)
             .tint(Color.brand)
+            #endif
             .environment(\.locale, appLocale)
             .environmentObject(model)
             .overlay(alignment: .top) { ToastView().environmentObject(model) }
@@ -82,6 +84,10 @@ struct MacMenu: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        // macOS 26 draws large controls (segments, buttons, switches) as
+        // Liquid Glass capsules; the small default ones stay flat. The
+        // system accent colours them, as in Apple's own apps.
+        .controlSize(.large)
         // The tab bar floats on the page, in glass, as on iOS 26; pages
         // scroll under it.
         .safeAreaInset(edge: .bottom, spacing: 0) { tabBar }

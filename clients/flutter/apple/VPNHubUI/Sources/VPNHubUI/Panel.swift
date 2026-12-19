@@ -79,8 +79,12 @@ struct VpnActions: View {
                     } label: {
                         Label("暫停", systemImage: "pause.fill").frame(maxWidth: .infinity)
                     }
+                    #if os(macOS)
+                    .glassMenu()
+                    #else
                     .menuStyle(.button)
                     .glassButton()
+                    #endif
                 }
             case .paused, .routerPaused:
                 HStack(spacing: 12) {

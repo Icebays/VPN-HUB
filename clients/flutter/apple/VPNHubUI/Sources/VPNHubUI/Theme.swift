@@ -42,6 +42,24 @@ extension View {
         }
     }
 
+    #if os(macOS)
+    /// A menu that looks like a Liquid Glass button: macOS draws menus as
+    /// pop-up buttons, which ignore button styles.
+    @ViewBuilder
+    func glassMenu() -> some View {
+        if #available(macOS 26.0, *) {
+            menuStyle(.borderlessButton)
+                .menuIndicator(.hidden)
+                .frame(maxWidth: .infinity)
+                .frame(height: 38)
+                .contentShape(Capsule())
+                .glassEffect(.regular.interactive(), in: Capsule())
+        } else {
+            menuStyle(.button).buttonStyle(.bordered)
+        }
+    }
+    #endif
+
     /// Capsule-shaped buttons (macOS 14+ and iOS).
     @ViewBuilder
     func capsuleButtons() -> some View {
