@@ -343,6 +343,16 @@ class _MapState extends State<_Map> {
       pins.add(MapPin(id: lead.id, at: at[key]!, label: value.length == 1 ? lead.name : '${lead.name} +${value.length - 1}'));
     }
     final me = w == null || c.me == null ? null : w.locate(c.me!);
+    // Multi Hop: the exit traffic goes on to from the server.
+    MapPin? exitPin;
+    final ex = c.hopping ? c.active?.hopExit : null;
+    if (w != null && ex != null) {
+      final spot = Spot(country: ex.country);
+      final where = ex.lat != null && ex.lon != null ? LatLon(ex.lon!, ex.lat!) : w.locate(spot);
+      if (where != null) {
+        exitPin = MapPin(id: 'exit:${ex.id}', at: where, label: '出口 ${hopExitLabel(ex, ex.country == null ? null : w.countryName(spot))}');
+      }
+    }
     final phase = switch (widget.state) {
       _State.on => MapPhase.on,
       _State.connecting => MapPhase.connecting,
@@ -364,6 +374,7 @@ class _MapState extends State<_Map> {
           pins: pins,
           selected: c.activeId,
           me: me,
+          exit: exitPin,
           phase: phase,
           semanticLabel: '${_title(widget.state)}${where == null ? '' : '，$where'}',
           // The caption sits at the top of the free part.

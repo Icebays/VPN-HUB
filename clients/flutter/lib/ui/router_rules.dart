@@ -8,23 +8,30 @@ Color modeColor(DeviceMode m) => switch (m) {
   DeviceMode.global => Hue.accent,
   DeviceMode.split => Hue.muted,
   DeviceMode.direct => Hue.amber,
+  DeviceMode.hop => hopColour,
 };
+
+/// Multi Hop's colour (the exit line on the map too).
+const hopColour = Color(0xFF7C6CF2);
+
+/// Where a domain rule sends traffic.
+enum DomainTarget { proxy, hop, direct }
 
 /// Picks how the router treats one device, and its name. Returns the new
 /// mode and name, or null when cancelled.
-Future<(DeviceMode, String)?> showDeviceSheet(BuildContext context, LanDevice d, {required bool bypassCn, bool mine = false}) {
+Future<(DeviceMode, String)?> showDeviceSheet(BuildContext context, LanDevice d, {required bool bypassCn, bool mine = false, bool multiHop = false}) {
   return showModalBottomSheet<(DeviceMode, String)>(
     context: context,
     isScrollControlled: true,
     showDragHandle: true,
-    builder: (_) => _DeviceSheet(device: d, bypassCn: bypassCn, mine: mine),
+    builder: (_) => _DeviceSheet(device: d, bypassCn: bypassCn, mine: mine, multiHop: multiHop),
   );
 }
 
 class _DeviceSheet extends StatefulWidget {
-  const _DeviceSheet({required this.device, required this.bypassCn, required this.mine});
+  const _DeviceSheet({required this.device, required this.bypassCn, required this.mine, required this.multiHop});
   final LanDevice device;
-  final bool bypassCn, mine;
+  final bool bypassCn, mine, multiHop;
 
   @override
   State<_DeviceSheet> createState() => _DeviceSheetState();
@@ -43,6 +50,7 @@ class _DeviceSheetState extends State<_DeviceSheet> {
   String _help(DeviceMode m) => switch (m) {
     DeviceMode.split when !widget.bypassCn => '跟路由器的分流規則。「國內網站直連」已關閉，目前等同全局',
     DeviceMode.split => '國內網站直連，其他經 VPN（跟路由器設定）',
+    DeviceMode.hop when !widget.multiHop => '管理員未為這部路由器的訂閱開啟多跳，暫時等同全局',
     _ => m.help,
   };
 
@@ -68,10 +76,11 @@ class _DeviceSheetState extends State<_DeviceSheet> {
               decoration: const InputDecoration(labelText: '名稱', counterText: ''),
             ),
             const SizedBox(height: 16),
-            for (final m in DeviceMode.values) ...[
-              _ModeOption(mode: m, help: _help(m), selected: _mode == m, onTap: () => setState(() => _mode = m)),
-              const SizedBox(height: 8),
-            ],
+            for (final m in DeviceMode.values)
+              if (m != DeviceMode.hop || widget.multiHop || widget.device.mode == DeviceMode.hop) ...[
+                _ModeOption(mode: m, help: _help(m), selected: _mode == m, onTap: () => setState(() => _mode = m)),
+                const SizedBox(height: 8),
+              ],
             const SizedBox(height: 8),
             SizedBox(
               width: double.infinity,
@@ -111,6 +120,7 @@ class _ModeOption extends StatelessWidget {
                 DeviceMode.global => Icons.public,
                 DeviceMode.split => Icons.call_split,
                 DeviceMode.direct => Icons.wifi,
+                DeviceMode.hop => Icons.alt_route,
               }, color: selected ? Hue.accent : Hue.muted),
               const SizedBox(width: 12),
               Expanded(
@@ -145,13 +155,17 @@ String normaliseDomain(String s) {
 
 bool validDomain(String v) => _domainRe.hasMatch(v) || _ipRe.hasMatch(v);
 
-/// Asks for a domain and which list it goes on: (domain, viaVpn).
-Future<(String, bool)?> showAddDomainDialog(BuildContext context) {
-  return showDialog<(String, bool)>(context: context, builder: (_) => const _AddDomainDialog());
+/// Asks for a domain and which list it goes on.
+Future<(String, DomainTarget)?> showAddDomainDialog(BuildContext context, {bool multiHop = false}) {
+  return showDialog<(String, DomainTarget)>(
+    context: context,
+    builder: (_) => _AddDomainDialog(multiHop: multiHop),
+  );
 }
 
 class _AddDomainDialog extends StatefulWidget {
-  const _AddDomainDialog();
+  const _AddDomainDialog({required this.multiHop});
+  final bool multiHop;
 
   @override
   State<_AddDomainDialog> createState() => _AddDomainDialogState();
@@ -159,7 +173,7 @@ class _AddDomainDialog extends StatefulWidget {
 
 class _AddDomainDialogState extends State<_AddDomainDialog> {
   final _text = TextEditingController();
-  bool _vpn = true;
+  DomainTarget _to = DomainTarget.proxy;
   String? _error;
 
   @override
@@ -174,7 +188,7 @@ class _AddDomainDialogState extends State<_AddDomainDialog> {
       setState(() => _error = '請輸入網域（如 netflix.com）或 IP');
       return;
     }
-    Navigator.of(context).pop((v, _vpn));
+    Navigator.of(context).pop((v, _to));
   }
 
   @override
@@ -201,14 +215,15 @@ class _AddDomainDialogState extends State<_AddDomainDialog> {
             const SizedBox(height: 16),
             SizedBox(
               width: double.infinity,
-              child: SegmentedButton<bool>(
+              child: SegmentedButton<DomainTarget>(
                 showSelectedIcon: false,
-                segments: const [
-                  ButtonSegment(value: true, label: Text('經 VPN')),
-                  ButtonSegment(value: false, label: Text('不經 VPN')),
+                segments: [
+                  const ButtonSegment(value: DomainTarget.proxy, label: Text('經 VPN')),
+                  if (widget.multiHop) const ButtonSegment(value: DomainTarget.hop, label: Text('多跳')),
+                  const ButtonSegment(value: DomainTarget.direct, label: Text('不經 VPN')),
                 ],
-                selected: {_vpn},
-                onSelectionChanged: (v) => setState(() => _vpn = v.first),
+                selected: {_to},
+                onSelectionChanged: (v) => setState(() => _to = v.first),
               ),
             ),
           ],

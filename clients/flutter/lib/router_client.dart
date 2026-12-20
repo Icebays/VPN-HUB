@@ -70,7 +70,10 @@ enum DeviceMode {
   split('分流', '跟路由器的分流規則'),
 
   /// Never through the VPN: the normal network.
-  direct('直連', '不經 VPN，走普通網絡');
+  direct('直連', '不經 VPN，走普通網絡'),
+
+  /// Through the VPN and on to the Multi Hop exit (when the admin allows it).
+  hop('多跳', '經主機再到多跳出口國家');
 
   const DeviceMode(this.label, this.help);
   final String label, help;
@@ -99,15 +102,29 @@ class LanDevice {
   );
 }
 
-/// Custom rules: domains (and IPs / CIDRs) always or never through the VPN.
+/// Custom rules: domains (and IPs / CIDRs) always or never through the
+/// VPN, or on to the Multi Hop exit.
 class DomainRules {
-  const DomainRules({this.proxy = const [], this.direct = const []});
-  final List<String> proxy, direct;
+  const DomainRules({this.proxy = const [], this.direct = const [], this.hop = const [], this.multiHop = false});
+  final List<String> proxy, direct, hop;
+
+  /// The router's subscription allows Multi Hop.
+  final bool multiHop;
+
+  static List<String> _list(Object? v) => [...((v as List?) ?? const []).cast<String>()];
 
   factory DomainRules.fromJson(Map<String, dynamic>? j) =>
-      DomainRules(proxy: [...((j?['proxy'] as List?) ?? const []).cast<String>()], direct: [...((j?['direct'] as List?) ?? const []).cast<String>()]);
+      DomainRules(proxy: _list(j?['proxy']), direct: _list(j?['direct']), hop: _list(j?['hop']), multiHop: j?['multi_hop'] == true);
 
-  Map<String, dynamic> toJson() => {'proxy': proxy, 'direct': direct};
+  /// Without [d] on any list.
+  DomainRules without(String d) => DomainRules(
+    proxy: proxy.where((x) => x != d).toList(),
+    direct: direct.where((x) => x != d).toList(),
+    hop: hop.where((x) => x != d).toList(),
+    multiHop: multiHop,
+  );
+
+  Map<String, dynamic> toJson() => {'proxy': proxy, 'direct': direct, 'hop': hop};
 }
 
 class RouterException implements Exception {

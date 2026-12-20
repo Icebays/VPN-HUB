@@ -183,7 +183,7 @@ class _RouterPageState extends State<RouterPage> {
   Future<void> _set(String key, Object value, String done) => _do(() => _api.settings({key: value}), done);
 
   Future<void> _editDevice(LanDevice d) async {
-    final r = await showDeviceSheet(context, d, bypassCn: _s?['bypass_cn'] != false, mine: _myIps.contains(d.ip));
+    final r = await showDeviceSheet(context, d, bypassCn: _s?['bypass_cn'] != false, mine: _myIps.contains(d.ip), multiHop: _rules.multiHop);
     if (r == null) return;
     final (mode, name) = r;
     final renamed = name != (d.name.isNotEmpty ? d.name : d.hostname);
@@ -198,16 +198,26 @@ class _RouterPageState extends State<RouterPage> {
   }, done);
 
   Future<void> _addDomain() async {
-    final r = await showAddDomainDialog(context);
+    final r = await showAddDomainDialog(context, multiHop: _rules.multiHop);
     if (r == null) return;
-    final (d, vpn) = r;
-    final proxy = [..._rules.proxy.where((x) => x != d), if (vpn) d];
-    final direct = [..._rules.direct.where((x) => x != d), if (!vpn) d];
-    await _saveRules(DomainRules(proxy: proxy, direct: direct), '$d ${vpn ? '一定經 VPN' : '一定不經 VPN'}');
+    final (d, to) = r;
+    final rest = _rules.without(d);
+    await _saveRules(
+      DomainRules(
+        proxy: [...rest.proxy, if (to == DomainTarget.proxy) d],
+        direct: [...rest.direct, if (to == DomainTarget.direct) d],
+        hop: [...rest.hop, if (to == DomainTarget.hop) d],
+        multiHop: rest.multiHop,
+      ),
+      '$d ${switch (to) {
+        DomainTarget.proxy => '一定經 VPN',
+        DomainTarget.hop => '經多跳出口',
+        DomainTarget.direct => '一定不經 VPN',
+      }}',
+    );
   }
 
-  Future<void> _removeDomain(String d) =>
-      _saveRules(DomainRules(proxy: _rules.proxy.where((x) => x != d).toList(), direct: _rules.direct.where((x) => x != d).toList()), '已刪除 $d');
+  Future<void> _removeDomain(String d) => _saveRules(_rules.without(d), '已刪除 $d');
 
   Future<void> _forget() async {
     final ok = await showDialog<bool>(
@@ -462,7 +472,10 @@ class _RouterPageState extends State<RouterPage> {
       ),
       Padding(
         padding: const EdgeInsets.fromLTRB(4, 8, 4, 0),
-        child: Text('點選裝置可設定：全局（全部經 VPN）、分流（跟路由器規則）或直連（不用 VPN）。', style: t.bodySmall?.copyWith(color: Hue.muted, height: 1.5)),
+        child: Text(
+          '點選裝置可設定：全局（全部經 VPN）、分流（跟路由器規則）、直連（不用 VPN）${_rules.multiHop ? '或多跳（經主機再到出口國家）' : ''}。',
+          style: t.bodySmall?.copyWith(color: Hue.muted, height: 1.5),
+        ),
       ),
       SectionTitle(
         '網域規則',
@@ -481,6 +494,12 @@ class _RouterPageState extends State<RouterPage> {
               Text('一定不經 VPN', style: t.titleSmall),
               const SizedBox(height: 10),
               chips(_rules.direct),
+              if (_rules.multiHop || _rules.hop.isNotEmpty) ...[
+                const Padding(padding: EdgeInsets.symmetric(vertical: 14), child: Divider(height: 1)),
+                Text('經多跳出口', style: t.titleSmall),
+                const SizedBox(height: 10),
+                chips(_rules.hop),
+              ],
             ],
           ),
         ),
