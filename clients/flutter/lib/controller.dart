@@ -8,6 +8,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'dart:io';
 
 import 'core/clash_api.dart';
+import 'core/hop.dart';
 import 'core/profile_fix.dart';
 import 'core/diagnosis.dart';
 import 'core/vpn_core.dart';
@@ -309,7 +310,50 @@ class AppController extends ChangeNotifier {
       await hub.refreshInfo();
       await _save();
     } catch (_) {}
-    return fixProfile(cfg);
+    return applyHop(fixProfile(cfg), p.hopEnabled ? settings.hopMode : HopMode.off, settings.hopDomains);
+  }
+
+  // ---- Multi Hop ----
+
+  /// Whether this device's traffic (some or all) goes on to the exit now.
+  bool get hopping {
+    final p = active;
+    return p != null &&
+        p.hopEnabled &&
+        (p.hopExit?.ready ?? false) &&
+        settings.hopMode != HopMode.off &&
+        !(settings.hopMode == HopMode.only && settings.hopDomains.isEmpty);
+  }
+
+  /// Every exit the active profile's user may pick.
+  Future<List<HopExit>> hopExits() async {
+    final p = active;
+    if (p == null) return [];
+    final list = await _hub(p).hopExits();
+    await _save();
+    notifyListeners();
+    return list;
+  }
+
+  /// Picks the exit. The hub reroutes at once; this device reconnects
+  /// only when it was not hopping before.
+  Future<void> setHopExit(String id) async {
+    final p = active;
+    if (p == null) return;
+    final was = hopping;
+    await _hub(p).setHopExit(id);
+    await _save();
+    _log(id.isEmpty ? '已取消多跳出口' : '多跳出口：${hopExitLabel(p.hopExit)}');
+    notifyListeners();
+    if (connected && was != hopping) await reconnect();
+  }
+
+  /// What hops on this device.
+  Future<void> setHopMode(HopMode mode, List<String> domains) async {
+    settings
+      ..hopMode = mode
+      ..hopDomains = {for (final d in domains) ?cleanDomain(d)}.toList();
+    await saveSettings();
   }
 
   /// [user]: the user asked for it (rather than an automatic resume), so a
