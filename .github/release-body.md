@@ -49,6 +49,14 @@ sh VPN-HUB-Client-OpenWrt-arm64/install.sh 'vpnhub://import?...'
 
 ## @TAG@ 有甚麼新東西
 
+**新功能（v3.3.0）**
+
+- **管理員通行密鑰（二步驗證，可選）**：在面板「設定 → 通行密鑰（二步驗證）」或 App「管理 → 伺服器 → 通行密鑰」加入通行密鑰（Face ID、Touch ID、指紋、Windows Hello 或實體鎖匙），再開啟「登入時需要通行密鑰」。之後登入要先輸入密碼，再用通行密鑰確認。手機 App 確認一次就記住登入（90 日，經常使用會自動續期），不用每次再登入。開啟時，其他已登入的瀏覽器和 App 會被登出。通行密鑰只支援有網域和有效憑證的伺服器：先在「DDNS 動態域名」設好網域，再把面板 TLS 設為 Let's Encrypt（`acme`）或自己的憑證。用自簽憑證或 IP 地址的伺服器不能開啟。萬一遺失所有通行密鑰，在伺服器執行 `vpnhub passkey off` 關閉。
+- **一鍵把伺服器加到手機 App**：面板「總覽」按「加到手機 App」，用手機掃二維碼，或在手機上直接按「在 App 打開」，App 會自動把這部伺服器加入「管理」；如已開啟通行密鑰，App 會請你確認一次。連結 10 分鐘內有效，只可以用一次。
+- **分享連結一按就開 App**：每位用戶有一條 `https://<伺服器>/s/open#…` 分享連結，用 WhatsApp、Telegram、WeChat 或電郵傳給用戶，用戶一按就打開 App 並加入主機。未安裝 App 的話，Android 會轉到 GitHub 下載頁，iPhone 會轉到 App Store（上架之前先轉到 GitHub，網址可以在「設定 → 面板與防火牆 → iPhone / Android App 下載網址」更改）。在 WeChat 內打開會提示改用瀏覽器。面板和 App 的用戶頁都有「分享」「複製分享連結」「在 App 打開」。
+- **NFC 傳送訂閱**：管理員在 Android App 的用戶頁按「NFC 傳送」，手機就變成一張 NFC 卡；用戶在 App「訂閱」頁按「NFC 獲取」，兩部手機背對背貼近，就會加入主機。用戶用 Android 或 iPhone 都可以讀取。iPhone 不能當作 NFC 卡（Apple 只開放付款、門匙等指定用途），所以 iPhone 管理員可以「寫入 NFC 貼紙」：把分享連結寫入一張普通的 NTAG 貼紙或卡，用戶的手機一貼就打開 App（未安裝的話會打開下載頁）。Android 也可以寫貼紙。
+- 伺服器和 App 都要更新：伺服器在面板按「更新」。
+
 **修正（v3.2.2）**
 
 - Android 開 VPN 後 Chrome 打唔開網站（`ERR_CONNECTION_CLOSED`、`ERR_QUIC_PROTOCOL_ERROR`），但係部分 App 正常：手機有 IPv6，但好多伺服器（包括 Docker）冇。App 拎到 IPv6 地址就經 VPN 連去，伺服器連唔到，連線即刻斷。而家經 VPN 查 DNS 只會返 IPv4 地址，所有 App 都用 IPv4 連線。新 App 連舊伺服器都有效。
