@@ -217,8 +217,11 @@ def setup(out):
         with open(os.path.join(out, info["UUID"] + ".mobileprovision"), "wb") as f:
             f.write(content)
         outputs[f"{part}_profile"] = pname
+        outputs["team"] = info["TeamIdentifier"][0]
         print(f"Made profile {pname!r} ({info['UUID']})")
 
+    if os.environ.get("TEAM_ID", "").strip() not in ("", outputs["team"]):
+        print("::warning::The APPLE_TEAM_ID secret is not the team of this API key; using the key's team.")
     with open(os.environ.get("GITHUB_OUTPUT", os.devnull), "a") as f:
         for k, v in outputs.items():
             f.write(f"{k}={v}\n")

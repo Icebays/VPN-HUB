@@ -114,19 +114,28 @@ jobs:
           for d in "$HOME/Library/MobileDevice/Provisioning Profiles" "$HOME/Library/Developer/Xcode/UserData/Provisioning Profiles"; do
             mkdir -p "$d" && cp "$RUNNER_TEMP"/signing/*.mobileprovision "$d"/
           done
+          for f in "$RUNNER_TEMP"/signing/*.mobileprovision; do
+            security cms -D -i "$f" | plutil -extract Name raw -o - - ; security cms -D -i "$f" | plutil -extract TeamIdentifier.0 raw -o - -
+          done
           echo "KEYCHAIN=$kc" >> "$GITHUB_ENV"
       - name: Archive
         run: |
           flutter build ios --release --config-only --no-codesign \
             --build-name "${{ steps.version.outputs.name }}" --build-number "${{ steps.version.outputs.number }}"
+          # In a file, so the per-SDK identity setting is read as one setting.
+          cat > "$RUNNER_TEMP/signing.xcconfig" <<EOF
+          CODE_SIGN_STYLE = Manual
+          DEVELOPMENT_TEAM = ${{ steps.signing.outputs.team }}
+          CODE_SIGN_IDENTITY = Apple Distribution
+          CODE_SIGN_IDENTITY[sdk=iphoneos*] = Apple Distribution
+          VPNHUB_PROFILE_APP = ${{ steps.signing.outputs.app_profile }}
+          VPNHUB_PROFILE_TUNNEL = ${{ steps.signing.outputs.tunnel_profile }}
+          OTHER_CODE_SIGN_FLAGS = --keychain $KEYCHAIN
+          EOF
+          cat "$RUNNER_TEMP/signing.xcconfig"
           xcodebuild -workspace ios/Runner.xcworkspace -scheme Runner -configuration Release \
             -sdk iphoneos -destination 'generic/platform=iOS' \
-            -archivePath "$RUNNER_TEMP/Runner.xcarchive" archive \
-            CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM="$TEAM_ID" \
-            CODE_SIGN_IDENTITY="Apple Distribution" "CODE_SIGN_IDENTITY[sdk=iphoneos*]=Apple Distribution" \
-            VPNHUB_PROFILE_APP="${{ steps.signing.outputs.app_profile }}" \
-            VPNHUB_PROFILE_TUNNEL="${{ steps.signing.outputs.tunnel_profile }}" \
-            OTHER_CODE_SIGN_FLAGS="--keychain $KEYCHAIN" | tail -150
+            -archivePath "$RUNNER_TEMP/Runner.xcarchive" -xcconfig "$RUNNER_TEMP/signing.xcconfig" archive | tail -150
           test "${PIPESTATUS[0]}" = 0
       - name: Export the IPA
         run: |
@@ -137,7 +146,7 @@ jobs:
           <dict>
             <key>method</key><string>app-store-connect</string>
             <key>destination</key><string>export</string>
-            <key>teamID</key><string>${TEAM_ID}</string>
+            <key>teamID</key><string>${{ steps.signing.outputs.team }}</string>
             <key>signingStyle</key><string>manual</string>
             <key>signingCertificate</key><string>Apple Distribution</string>
             <key>provisioningProfiles</key>
