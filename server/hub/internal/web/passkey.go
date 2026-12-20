@@ -44,6 +44,8 @@ type pending struct {
 	app  bool
 	exp  time.Time
 	sess *webauthn.SessionData
+	done bool   // ticket: passkey checked, waiting for the app
+	ref  string // ticket <-> its "auth" code, so either ends both
 }
 
 type pendingStore struct {
@@ -261,7 +263,7 @@ func (s *Server) handlePasskeyLoginFinish(w http.ResponseWriter, r *http.Request
 		return
 	}
 	t := s.pend.get(req.Ticket, "ticket")
-	if t == nil || t.sess == nil {
+	if t == nil || t.sess == nil || t.done {
 		writeErr(w, http.StatusUnauthorized, errors.New("sign-in expired, enter the password again"))
 		return
 	}
@@ -282,13 +284,20 @@ func (s *Server) handlePasskeyLoginFinish(w http.ResponseWriter, r *http.Request
 		writeErr(w, http.StatusUnauthorized, errors.New("passkey not accepted"))
 		return
 	}
-	s.pend.take(req.Ticket, "ticket")
 	s.savePasskeyUse(cred)
 	if t.app {
-		// The browser page hands this to the app, which signs in with it.
-		writeJSON(w, http.StatusOK, map[string]string{"code": s.pend.put("auth", t.user, true, authCodeTTL)})
+		// The app gets the sign-in either way: the page returns this code
+		// through vpnhub://admin-auth, and the app, which holds the
+		// ticket, also asks /api/login/poll.
+		code := s.pend.put("auth", t.user, true, authCodeTTL)
+		s.pend.mu.Lock()
+		t.done, t.ref, t.exp = true, code, time.Now().Add(authCodeTTL)
+		s.pend.m[code].ref = req.Ticket
+		s.pend.mu.Unlock()
+		writeJSON(w, http.StatusOK, map[string]string{"code": code})
 		return
 	}
+	s.pend.take(req.Ticket, "ticket")
 	s.signIn(w, r, t.user, false)
 }
 
@@ -323,6 +332,9 @@ func (s *Server) handleCodeLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	c := s.pend.take(req.Code, "pair", "auth")
+	if c != nil && c.ref != "" {
+		s.pend.take(c.ref, "ticket")
+	}
 	if c == nil {
 		s.recordFail(ip)
 		writeErr(w, http.StatusUnauthorized, errors.New("link expired, make a new one in the panel"))
@@ -333,6 +345,29 @@ func (s *Server) handleCodeLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.signIn(w, r, c.user, true)
+}
+
+// handlePasskeyPoll: the app waiting on its ticket while the browser does
+// the passkey step. {"pending": true} until then.
+func (s *Server) handlePasskeyPoll(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Ticket string `json:"ticket"`
+	}
+	if !decode(w, r, &req) {
+		return
+	}
+	t := s.pend.get(req.Ticket, "ticket")
+	if t == nil || !t.app {
+		writeErr(w, http.StatusUnauthorized, errors.New("sign-in expired, enter the password again"))
+		return
+	}
+	if !t.done {
+		writeJSON(w, http.StatusOK, map[string]bool{"pending": true})
+		return
+	}
+	s.pend.take(req.Ticket, "ticket")
+	s.pend.take(t.ref, "auth")
+	s.signIn(w, r, t.user, true)
 }
 
 // ---- managing passkeys (signed in) ----

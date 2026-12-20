@@ -80,6 +80,7 @@ func (s *Server) Handler() http.Handler {
 	api.HandleFunc("POST /api/login/passkey/begin", s.handlePasskeyLoginBegin)
 	api.HandleFunc("POST /api/login/passkey/finish", s.handlePasskeyLoginFinish)
 	api.HandleFunc("POST /api/login/code", s.handleCodeLogin)
+	api.HandleFunc("POST /api/login/poll", s.handlePasskeyPoll)
 	s.registerAPI(api, s.auth)
 
 	sub, _ := fs.Sub(staticFS, "static")
@@ -472,7 +473,7 @@ func (s *Server) signIn(w http.ResponseWriter, r *http.Request, user string, app
 			HttpOnly: true, SameSite: http.SameSiteStrictMode, Secure: s.secureRequest(r),
 		})
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"token": tok, "expires": exp})
+	writeJSON(w, http.StatusOK, map[string]any{"token": tok, "expires": exp, "user": user})
 }
 
 func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request) {
