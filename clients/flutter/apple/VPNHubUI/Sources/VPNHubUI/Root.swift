@@ -80,7 +80,7 @@ struct MacMenu: View {
             case .home: HomeView()
             case .profiles: page(.profiles) { ProfilesView() }
             case .manage: page(.manage) { NavigationStack { ManageTab() } }
-            case .settings: page(.settings) { SettingsView() }
+            case .settings: page(.settings) { NavigationStack { SettingsView() } }
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)

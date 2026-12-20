@@ -33,11 +33,15 @@ public final class DemoBackend: Backend {
     /// when the app asks Cloudflare.
     private var meKnown = true
     private let late: Bool
+    /// Multi Hop: the admin allows it and an exit is picked.
+    private let hop: Bool
+    private var hopExit = "surfshark:jp-tok"
 
     /// [status]: stopped, connecting or connected. [map]: world.bin.
-    public init(status: String = "stopped", map: URL? = nil, lateMe: Bool = false) {
+    public init(status: String = "stopped", map: URL? = nil, lateMe: Bool = false, hop: Bool = false) {
         self.status = status
         late = lateMe
+        self.hop = hop
         meKnown = !lateMe
         mapData = map.flatMap { try? Data(contentsOf: $0) }
         let now = Date().timeIntervalSince1970 * 1000
@@ -81,10 +85,35 @@ public final class DemoBackend: Backend {
         profile("lhr", "倫敦", -0.45, 51.47, "英國"),
     ]
 
+    private static let exits: [[String: Any]] = [
+        ["id": "surfshark:jp-tok", "provider": "surfshark", "providerLabel": "Surfshark", "label": "日本 東京", "country": "JP",
+         "load": 23, "ready": true, "server": "jp-tok.prod.surfshark.com", "at": ["lon": 139.69, "lat": 35.69]],
+        ["id": "nordvpn:8971", "provider": "nordvpn", "providerLabel": "NordVPN", "label": "美國 洛杉磯", "country": "US",
+         "load": 41, "ready": true, "at": ["lon": -118.24, "lat": 34.05]],
+        ["id": "surfshark:uk-lon", "provider": "surfshark", "providerLabel": "Surfshark", "label": "英國 倫敦", "country": "GB",
+         "load": 35, "ready": true, "at": ["lon": -0.13, "lat": 51.51]],
+        ["id": "surfshark:de-fra", "provider": "surfshark", "providerLabel": "Surfshark", "label": "德國 法蘭克福", "country": "DE",
+         "load": 18, "ready": true, "at": ["lon": 8.68, "lat": 50.11]],
+        ["id": "wireguard:a1", "provider": "wireguard", "providerLabel": "WireGuard", "label": "Proton 瑞士", "country": "CH",
+         "ready": true, "at": ["lon": 8.54, "lat": 47.37]],
+    ]
+
+    private var profiles: [[String: Any]] {
+        guard hop else { return Self.profiles }
+        return Self.profiles.map { p in
+            guard p["id"] as? String == "hk" else { return p }
+            var q = p
+            q["hopEnabled"] = true
+            q["hopExit"] = Self.exits.first { $0["id"] as? String == hopExit }
+            return q
+        }
+    }
+
     private var state: [String: Any] {
         var s: [String: Any] = [
             "status": status, "paused": false, "autoPaused": false, "busy": status == "connecting",
-            "activeId": activeId, "profiles": Self.profiles,
+            "activeId": activeId, "profiles": profiles,
+            "hopping": hop && !hopExit.isEmpty && settings["hop_mode"] as? String != "off" && activeId == "hk",
             "settings": settings, "selectedNode": selectedNode, "autoNode": "vless",
             "delays": ["vless": 52, "hy2": -1, "ss": 61, "wg": 48],
             "diagnosis": ["condition": "udpRestricted", "best": "vless", "suspect": ["hy2"], "suspectProtos": []],
@@ -138,6 +167,16 @@ public final class DemoBackend: Backend {
             push()
         case "setSettings":
             for (k, v) in a["values"] as? [String: Any] ?? [:] { settings[k] = v }
+            push()
+        case "hopExits":
+            try await Task.sleep(nanoseconds: 300_000_000)
+            return Self.exits
+        case "setHopExit":
+            hopExit = a["id"] as? String ?? ""
+            push()
+        case "setHopMode":
+            settings["hop_mode"] = a["mode"] as? String ?? "all"
+            settings["hop_domains"] = a["domains"] as? [String] ?? []
             push()
         case "importLink":
             return ["name": "香港 HKT", "nodes": Self.lines.count]

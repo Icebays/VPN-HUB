@@ -56,8 +56,48 @@ struct ProfileItem: Decodable, Identifiable, Equatable {
     var nodes: [NodeItem]
     var at: Coord?
     var place: String?
+    var hopEnabled: Bool?
+    var hopExit: HopExitItem?
+
+    var canHop: Bool { hopEnabled == true }
 
     func node(_ tag: String?) -> NodeItem? { nodes.first { $0.tag == tag } }
+}
+
+/// A Multi Hop exit: a NordVPN, Surfshark or WireGuard server abroad.
+struct HopExitItem: Decodable, Identifiable, Equatable {
+    var id: String
+    var provider: String
+    var providerLabel: String
+    var label: String
+    var country: String?
+    var load: Int?
+    var ready: Bool
+    var server: String?
+    var error: String?
+    var at: Coord?
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: K.self)
+        id = try c.decode(String.self, forKey: .id)
+        provider = (try? c.decode(String.self, forKey: .provider)) ?? ""
+        providerLabel = (try? c.decode(String.self, forKey: .providerLabel)) ?? provider
+        label = (try? c.decode(String.self, forKey: .label)) ?? id
+        country = try? c.decodeIfPresent(String.self, forKey: .country)
+        load = try? c.decodeIfPresent(Int.self, forKey: .load)
+        ready = (try? c.decode(Bool.self, forKey: .ready)) ?? false
+        server = try? c.decodeIfPresent(String.self, forKey: .server)
+        error = try? c.decodeIfPresent(String.self, forKey: .error)
+        at = try? c.decodeIfPresent(Coord.self, forKey: .at)
+    }
+
+    enum K: String, CodingKey { case id, provider, providerLabel, label, country, load, ready, server, error, at }
+
+    /// The flag of [country], if there is one.
+    var flag: String {
+        guard let cc = country?.uppercased(), cc.count == 2 else { return "🌐" }
+        return String(String.UnicodeScalarView(cc.unicodeScalars.compactMap { UnicodeScalar(127397 + $0.value) }))
+    }
 }
 
 struct SettingsItem: Codable, Equatable {
@@ -68,6 +108,8 @@ struct SettingsItem: Codable, Equatable {
     var selection = "smart"
     var preference = "balanced"
     var autoPauseOnRouter = true
+    var hopMode = "all"
+    var hopDomains: [String] = []
 
     enum CodingKeys: String, CodingKey {
         case desktopMode = "desktop_mode"
@@ -76,6 +118,8 @@ struct SettingsItem: Codable, Equatable {
         case mixedPort = "mixed_port"
         case selection, preference
         case autoPauseOnRouter = "auto_pause_on_router"
+        case hopMode = "hop_mode"
+        case hopDomains = "hop_domains"
     }
 }
 
@@ -142,6 +186,8 @@ struct AppState: Decodable, Equatable {
     var lanRouter: LanRouterItem?
     var events: [EventItem] = []
     var platform = "ios"
+    /// Traffic goes on through the Multi Hop exit now.
+    var hopping = false
 
     var active: ProfileItem? { profiles.first { $0.id == activeId } }
     var connected: Bool { status == "connected" }
@@ -198,11 +244,12 @@ struct AppState: Decodable, Equatable {
         lanRouter = v(.lanRouter, nil)
         events = v(.events, [])
         platform = v(.platform, "ios")
+        hopping = v(.hopping, false)
     }
 
     enum Key: String, CodingKey {
         case status, paused, autoPaused, pausedUntil, connectedSince, busy, message, activeId, profiles, me, mePlace, settings
-        case selectedNode, autoNode, delays, diagnosis, lastEvaluated, evaluating, networkType, routers, servers, lanRouter, events, platform
+        case selectedNode, autoNode, delays, diagnosis, lastEvaluated, evaluating, networkType, routers, servers, lanRouter, events, platform, hopping
     }
 }
 
@@ -216,6 +263,8 @@ extension SettingsItem {
         selection = (try? c.decode(String.self, forKey: .selection)) ?? "smart"
         preference = (try? c.decode(String.self, forKey: .preference)) ?? "balanced"
         autoPauseOnRouter = (try? c.decode(Bool.self, forKey: .autoPauseOnRouter)) ?? true
+        hopMode = (try? c.decode(String.self, forKey: .hopMode)) ?? "all"
+        hopDomains = (try? c.decode([String].self, forKey: .hopDomains)) ?? []
     }
 }
 
@@ -411,6 +460,24 @@ public final class AppModel: ObservableObject {
                 say(text)
             }
         }
+    }
+
+    /// The exits this user may pick, from the hub.
+    func hopExits() async throws -> [HopExitItem] {
+        let r = try await backend.call("hopExits", nil)
+        guard let list = r, JSONSerialization.isValidJSONObject(list),
+              let data = try? JSONSerialization.data(withJSONObject: list)
+        else { return [] }
+        return (try? JSONDecoder().decode([HopExitItem].self, from: data)) ?? []
+    }
+
+    /// Picks the exit; an empty id turns Multi Hop off.
+    func setHopExit(_ id: String) async -> Bool {
+        await run("setHopExit", ["id": id], done: id.isEmpty ? "已取消多跳" : "已換多跳出口", failure: "未能設定出口").succeeded
+    }
+
+    func setHopMode(_ mode: String, domains: [String]) {
+        fire("setHopMode", ["mode": mode, "domains": domains])
     }
 
     /// One call to a paired router's LAN API.

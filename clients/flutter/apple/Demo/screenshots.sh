@@ -165,6 +165,10 @@ if use "$iphone"; then
   shoot server-light light stopped manage medium -server s1
   # The location arrives after the map is up: the map must move to it.
   shoot late-location light stopped home medium -lateMe YES
+  # Multi Hop: the second line from the host on to the exit.
+  shoot hop-light light connected home small -hop YES
+  shoot hop-dark dark connected home small -hop YES
+  shoot hop-settings-light light connected settings medium -hop YES
   done_with
 fi
 
@@ -208,3 +212,4 @@ macshot home-dark dark stopped home
 macshot settings-light light connected settings
 macshot manage-dark dark stopped manage
 macshot server-light light stopped manage -server s1
+macshot hop-dark dark connected home -hop YES

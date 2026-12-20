@@ -31,12 +31,16 @@ struct FlatMapView: View {
     var selected: String?
     var me: Coord?
     var phase: MapPhase
+    /// Multi Hop: where traffic goes on to from the server. While
+    /// connected a second line runs from the server to it.
+    var exit: MapPin? = nil
     /// Edges covered by the header and the sheet: the map frames what
     /// matters in the rest and keeps labels out from under them.
     var insets = EdgeInsets()
     var onPinTap: (String) -> Void = { _ in }
 
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private struct Move {
         let from: MapCamera
@@ -63,6 +67,7 @@ struct FlatMapView: View {
         var selected: String?
         var me: Coord?
         var phase: MapPhase = .idle
+        var exit: MapPin?
         var insets = EdgeInsets()
     }
 
@@ -73,21 +78,27 @@ struct FlatMapView: View {
         latest.selected = selected
         latest.me = me
         latest.phase = phase
+        latest.exit = exit
         latest.insets = insets
     }
 
-    private static let moveTime = 1.1, arcTime = 1.3
+    private static let moveTime = 1.1, flowTime = 2.8
+    /// The line flies longer when it goes on to an exit.
+    private var arcTime: Double { exit == nil ? 1.3 : 2.0 }
+    /// Small dots drift along the lines while connected.
+    private var flowing: Bool { phase == .on && !reduceMotion }
 
     var body: some View {
         let _ = keep()
         GeometryReader { geo in
             let now = Date()
             let running = animating(now)
-            TimelineView(.animation(minimumInterval: nil, paused: !running)) { tl in
+            // Only the dots moving: 30 frames a second is plenty.
+            TimelineView(.animation(minimumInterval: running ? nil : 1.0 / 30, paused: !(running || flowing))) { tl in
                 // Paused, the timeline keeps the date of its last frame,
                 // which can be from before the last move (e.g. when the
                 // window was in the background): draw now instead.
-                Canvas { ctx, sz in draw(ctx, sz, at: running ? max(tl.date, now) : now) }
+                Canvas { ctx, sz in draw(ctx, sz, at: running || flowing ? max(tl.date, now) : now) }
             }
             .contentShape(Rectangle())
             .gesture(
@@ -116,13 +127,14 @@ struct FlatMapView: View {
                 arcStart = nil
             } else if lastPhase == .idle || lastPhase == nil {
                 arcStart = Date()
-                later(Self.arcTime)
+                later(arcTime)
             }
             lastPhase = p
             aim()
         }
         .onChange(of: selected) { _ in aim() }
         .onChange(of: me) { _ in aim() }
+        .onChange(of: exit) { _ in aim() }
         .onChange(of: pins) { _ in aim() }
         .onChange(of: insets) { _ in aim() }
         .accessibilityElement(children: .ignore)
@@ -134,7 +146,7 @@ struct FlatMapView: View {
     private func animating(_ now: Date) -> Bool {
         _ = tick
         if let m = move, now.timeIntervalSince(m.start) < Self.moveTime { return true }
-        if let a = arcStart, now.timeIntervalSince(a) < Self.arcTime { return true }
+        if let a = arcStart, now.timeIntervalSince(a) < arcTime { return true }
         return false
     }
 
@@ -208,6 +220,13 @@ struct FlatMapView: View {
         if let t { pair.append(at(t.at)) }
         if let me { pair.append(at(me)) }
         switch phase {
+        case .on where t != nil && exit != nil:
+            // Server and exit, with the device when it is near.
+            var pts = [at(t!.at), at(exit!.at)]
+            if let me, span(size, pts + [at(me)]) < 1.15 * span(size, pts) + 20.0 / 360 { pts.append(at(me)) }
+            return fit(size, pts, minSpan: 30.0 / 360)
+        case .connecting where t != nil && exit != nil:
+            return fit(size, pair + [at(exit!.at)])
         case .on where t != nil:
             // The server's area; with the device too when it is near.
             if let me, let t, hypot(at(me).x - at(t.at).x, at(me).y - at(t.at).y) < 50.0 / 360 {
@@ -250,6 +269,7 @@ struct FlatMapView: View {
         v.selected = latest.selected
         v.me = latest.me
         v.phase = latest.phase
+        v.exit = latest.exit
         v.insets = latest.insets
         v.aimNow(now)
     }
@@ -382,31 +402,73 @@ struct FlatMapView: View {
         let tgt = pinPoints.first { $0.0.id == selected }
         let mePoint = me.map { screen(Mercator.point($0), cam, size) }
 
-        // The line from the device to the server, drawn as it flies.
-        if let a = mePoint, let b = tgt?.1, phase != .idle, let start = arcStart {
-            let t = min(1, max(0, date.timeIntervalSince(start) / Self.arcTime))
-            let k = ease(t)
-            let mid = CGPoint(x: (a.x + b.x) / 2, y: (a.y + b.y) / 2)
-            let d = CGPoint(x: b.x - a.x, y: b.y - a.y)
-            let len = max(hypot(d.x, d.y), 1)
-            var n = CGPoint(x: -d.y / len * len * 0.28, y: d.x / len * len * 0.28)
-            if n.y > 0 { n = CGPoint(x: -n.x, y: -n.y) }
-            let ctl = CGPoint(x: mid.x + n.x, y: mid.y + n.y)
-            func bez(_ u: CGFloat) -> CGPoint {
-                let v = 1 - u
-                return CGPoint(x: v * v * a.x + 2 * v * u * ctl.x + u * u * b.x, y: v * v * a.y + 2 * v * u * ctl.y + u * u * b.y)
+        // The exit, on the copy of the map nearest to the server so the
+        // line between them is the short one.
+        var exitPoint: CGPoint?
+        if let ex = exit, let tg = target, phase != .idle {
+            let tw = near(Mercator.point(tg.at), cam.c.x)
+            let ew = near(Mercator.point(ex.at), tw.x)
+            exitPoint = CGPoint(x: (ew.x - cam.c.x) * cam.s + size.width / 2, y: (ew.y - cam.c.y) * cam.s + size.height / 2)
+        }
+        let exitColour = Color(red: 0.49, green: 0.42, blue: 0.95)
+
+        // The lines from the device to the server and on to the exit,
+        // drawn as they fly; once connected, small dots drift along them.
+        var lines: [(CGPoint, CGPoint, Color)] = []
+        if let a = mePoint, let b = tgt?.1 { lines.append((a, b, on ? Color.green : col.accent)) }
+        if let b = tgt?.1, let e = exitPoint { lines.append((b, e, on ? exitColour : col.accent)) }
+        if phase != .idle, let start = arcStart {
+            let t = min(1, max(0, date.timeIntervalSince(start) / arcTime))
+            let flow = date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: Self.flowTime) / Self.flowTime
+            for (i, (a, b, colour)) in lines.enumerated() {
+                // With an exit, the first line takes the first half.
+                let part = lines.count == 1 ? t : min(1, max(0, t * Double(lines.count) - Double(i)))
+                guard part > 0 else { continue }
+                let k = ease(part)
+                let mid = CGPoint(x: (a.x + b.x) / 2, y: (a.y + b.y) / 2)
+                let d = CGPoint(x: b.x - a.x, y: b.y - a.y)
+                let len = max(hypot(d.x, d.y), 1)
+                var n = CGPoint(x: -d.y / len * len * 0.28, y: d.x / len * len * 0.28)
+                if n.y > 0 { n = CGPoint(x: -n.x, y: -n.y) }
+                let ctl = CGPoint(x: mid.x + n.x, y: mid.y + n.y)
+                func bez(_ u: CGFloat) -> CGPoint {
+                    let v = 1 - u
+                    return CGPoint(x: v * v * a.x + 2 * v * u * ctl.x + u * u * b.x, y: v * v * a.y + 2 * v * u * ctl.y + u * u * b.y)
+                }
+                var path = Path()
+                path.move(to: a)
+                let steps = 48
+                for s in 1 ... steps { path.addLine(to: bez(CGFloat(k) * CGFloat(s) / CGFloat(steps))) }
+                ctx.stroke(path, with: .color(colour), style: StrokeStyle(lineWidth: 2.4, lineCap: .round, lineJoin: .round))
+                if part < 1 {
+                    let tip = bez(CGFloat(k))
+                    ctx.fill(Path(ellipseIn: CGRect(x: tip.x - 7, y: tip.y - 7, width: 14, height: 14)), with: .color(colour.opacity(0.25)))
+                    ctx.fill(Path(ellipseIn: CGRect(x: tip.x - 3.5, y: tip.y - 3.5, width: 7, height: 7)), with: .color(colour))
+                } else if on, len > 24 {
+                    // Three dots, fading in and out at the ends. Evenly
+                    // spaced in the curve's parameter: close enough to
+                    // even along a gentle bend.
+                    for j in 0 ..< 3 {
+                        let u = (flow + Double(i) * 0.17 + Double(j) / 3).truncatingRemainder(dividingBy: 1)
+                        let p = bez(CGFloat(u))
+                        let fade = sin(Double.pi * u)
+                        let still = reduceMotion ? 1.0 : fade
+                        ctx.fill(Path(ellipseIn: CGRect(x: p.x - 4.6, y: p.y - 4.6, width: 9.2, height: 9.2)), with: .color(colour.opacity(0.22 * still)))
+                        ctx.fill(Path(ellipseIn: CGRect(x: p.x - 2.3, y: p.y - 2.3, width: 4.6, height: 4.6)), with: .color(Color.white.opacity(0.55 * still)))
+                        ctx.fill(Path(ellipseIn: CGRect(x: p.x - 1.6, y: p.y - 1.6, width: 3.2, height: 3.2)), with: .color(colour.opacity(still)))
+                    }
+                }
             }
-            var path = Path()
-            path.move(to: a)
-            let steps = 48
-            for i in 1 ... steps { path.addLine(to: bez(CGFloat(k) * CGFloat(i) / CGFloat(steps))) }
-            let colour = on ? Color.green : col.accent
-            ctx.stroke(path, with: .color(colour), style: StrokeStyle(lineWidth: 2.4, lineCap: .round, lineJoin: .round))
-            if t < 1 {
-                let tip = bez(CGFloat(k))
-                ctx.fill(Path(ellipseIn: CGRect(x: tip.x - 7, y: tip.y - 7, width: 14, height: 14)), with: .color(colour.opacity(0.25)))
-                ctx.fill(Path(ellipseIn: CGRect(x: tip.x - 3.5, y: tip.y - 3.5, width: 7, height: 7)), with: .color(colour))
-            }
+        }
+
+        // The exit: a rounded square, so it reads as a different kind of place.
+        let exitShown = exitPoint != nil && (lines.count == 1 || arcStart.map { date.timeIntervalSince($0) >= arcTime / 2 } ?? false)
+        if let e = exitPoint, exitShown {
+            let c = on ? exitColour : col.accent
+            let h: CGFloat = on ? 16 : 12
+            ctx.fill(Path(ellipseIn: CGRect(x: e.x - h, y: e.y - h, width: h * 2, height: h * 2)), with: .color(c.opacity(0.18)))
+            ctx.fill(Path(roundedRect: CGRect(x: e.x - 8.5, y: e.y - 8.5, width: 17, height: 17), cornerRadius: 5), with: .color(scheme == .dark ? .black : .white))
+            ctx.fill(Path(roundedRect: CGRect(x: e.x - 6.5, y: e.y - 6.5, width: 13, height: 13), cornerRadius: 3.5), with: .color(c))
         }
 
         // The device: a ring, red while unprotected.
@@ -433,8 +495,10 @@ struct FlatMapView: View {
         // others where there is room.
         var taken = pinPoints.map { CGRect(x: $0.1.x - 7, y: $0.1.y - 7, width: 14, height: 14) }
         if let m = mePoint { taken.append(CGRect(x: m.x - 9, y: m.y - 9, width: 18, height: 18)) }
+        if let e = exitPoint, exitShown { taken.append(CGRect(x: e.x - 9, y: e.y - 9, width: 18, height: 18)) }
         let area = visible(size).insetBy(dx: 4, dy: 4)
         if let tgt { label(ctx, area, &taken, tgt.1, tgt.0.label, strong: true, force: true, col) }
+        if let e = exitPoint, let ex = exit, exitShown { label(ctx, area, &taken, e, ex.label, strong: true, force: true, col) }
         if let m = mePoint, !on { label(ctx, area, &taken, m, "你的位置", strong: false, force: tgt == nil, col) }
         if pinPoints.count <= 8 {
             for (p, o) in pinPoints where p.id != selected { label(ctx, area, &taken, o, p.label, strong: false, force: false, col) }

@@ -60,6 +60,21 @@ class NativeBridge {
     return l == null ? null : {'lon': l.lon, 'lat': l.lat};
   }
 
+  String _exitLabel(HopExit e) => hopExitLabel(e, e.country == null ? null : _world?.countryName(Spot(country: e.country)));
+
+  Map<String, Object?> _exit(HopExit e) => {
+    'id': e.id,
+    'provider': e.provider,
+    'providerLabel': e.providerLabel,
+    'label': _exitLabel(e),
+    'country': e.country,
+    'load': e.load,
+    'ready': e.ready,
+    'server': e.server,
+    'error': e.error,
+    'at': e.lat != null && e.lon != null ? {'lon': e.lon, 'lat': e.lat} : _at(Spot(country: e.country)),
+  };
+
   Map<String, Object?> snapshot() {
     final d = c.diagnosis;
     final findings = d?.findings ?? const <Finding>[];
@@ -96,8 +111,11 @@ class NativeBridge {
             ],
             'at': _at(p.location),
             'place': p.location == null ? null : _world?.countryName(p.location!),
+            'hopEnabled': p.hopEnabled,
+            'hopExit': p.hopExit == null ? null : _exit(p.hopExit!),
           },
       ],
+      'hopping': c.hopping,
       'me': _at(c.me),
       'mePlace': c.me == null ? null : _world?.countryName(c.me!),
       'settings': c.settings.toJson(),
@@ -205,6 +223,15 @@ class NativeBridge {
         return '已導入：${p.name}';
       case 'selectNode':
         await c.selectNode(a['tag'] as String);
+      case 'hopExits':
+        return [for (final e in await c.hopExits()) _exit(e)];
+      case 'setHopExit':
+        await c.setHopExit(a['id'] as String? ?? '');
+        return c.active?.hopExit == null ? null : _exit(c.active!.hopExit!);
+      case 'setHopMode':
+        await c.setHopMode(HopMode.values.firstWhere((m) => m.name == a['mode'], orElse: () => HopMode.all), [
+          for (final d in (a['domains'] as List?) ?? const []) '$d',
+        ]);
       case 'setSettings':
         final s = c.settings;
         final j = {...s.toJson(), ...((a['values'] as Map?)?.cast<String, Object?>() ?? const {})};

@@ -124,7 +124,7 @@ class DomainRules {
     multiHop: multiHop,
   );
 
-  Map<String, dynamic> toJson() => {'proxy': proxy, 'direct': direct, 'hop': hop};
+  Map<String, dynamic> toJson() => {'proxy': proxy, 'direct': direct, 'hop': hop, 'multi_hop': multiHop};
 }
 
 class RouterException implements Exception {
