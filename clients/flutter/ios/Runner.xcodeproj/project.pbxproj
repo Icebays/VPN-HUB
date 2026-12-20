@@ -462,6 +462,7 @@
 					"-framework",
 					UIKit,
 				);
+				PROVISIONING_PROFILE_SPECIFIER = "$(VPNHUB_PROFILE_TUNNEL)";
 				PRODUCT_BUNDLE_IDENTIFIER = com.icebays.vpnhub.PacketTunnel;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SDKROOT = iphoneos;
@@ -810,6 +811,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
+				PROVISIONING_PROFILE_SPECIFIER = "$(VPNHUB_PROFILE_APP)";
 				PRODUCT_BUNDLE_IDENTIFIER = com.icebays.vpnhub;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_OBJC_BRIDGING_HEADER = "Runner/Runner-Bridging-Header.h";
