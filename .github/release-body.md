@@ -49,6 +49,11 @@ sh VPN-HUB-Client-OpenWrt-arm64/install.sh 'vpnhub://import?...'
 
 ## @TAG@ 有甚麼新東西
 
+**修正（v3.2.2）**
+
+- Android 開 VPN 後 Chrome 打唔開網站（`ERR_CONNECTION_CLOSED`、`ERR_QUIC_PROTOCOL_ERROR`），但係部分 App 正常：手機有 IPv6，但好多伺服器（包括 Docker）冇。App 拎到 IPv6 地址就經 VPN 連去，伺服器連唔到，連線即刻斷。而家經 VPN 查 DNS 只會返 IPv4 地址，所有 App 都用 IPv4 連線。新 App 連舊伺服器都有效。
+- 系統自己開 VPN（永久連線 VPN、暫停後自動恢復）用嘅舊設定，都會自動補上以上修正。
+
 **修正（v3.2.1）**
 
 - Android：「已連接」計時器每秒更新，唔使再轉頁先郁。

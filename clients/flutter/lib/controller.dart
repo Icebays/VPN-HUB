@@ -309,7 +309,7 @@ class AppController extends ChangeNotifier {
       await hub.refreshInfo();
       await _save();
     } catch (_) {}
-    return withoutProxiedQuic(cfg);
+    return fixProfile(cfg);
   }
 
   /// [user]: the user asked for it (rather than an automatic resume), so a
