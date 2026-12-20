@@ -11,7 +11,7 @@ require 'xcodeproj'
 
 ios_dir = File.expand_path('..', __dir__)
 project = Xcodeproj::Project.open(File.join(ios_dir, 'Runner.xcodeproj'))
-bundle_id = ENV.fetch('BUNDLE_ID', 'com.vpnhub.vpnhub')
+bundle_id = ENV.fetch('BUNDLE_ID', 'com.icebays.vpnhub')
 app_group = ENV.fetch('APP_GROUP', "group.#{bundle_id}")
 team_id = ENV['TEAM_ID']
 

@@ -1,0 +1,171 @@
+name: TestFlight
+
+# Signs the iPhone app and uploads it to TestFlight. Runs for every
+# release tag, or by hand (Actions > TestFlight > Run workflow).
+#
+# Needs these repository secrets (Settings > Secrets and variables > Actions):
+#   APPSTORE_KEY_ID     App Store Connect API key ID (Admin role)
+#   APPSTORE_ISSUER_ID  its Issuer ID
+#   APPSTORE_KEY_P8     the text of the .p8 file
+#   APPLE_TEAM_ID       the 10-character team ID
+# The certificate and profiles are made for each build and removed after
+# it (ios/scripts/asc_signing.py), so nothing else has to be stored.
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  FLUTTER_VERSION: "3.50.3"
+  APP_ID: com.icebays.vpnhub
+  APP_GROUP: group.com.icebays.vpnhub
+
+concurrency:
+  group: testflight
+  cancel-in-progress: false
+
+jobs:
+  testflight:
+    name: iPhone app to TestFlight
+    runs-on: xcode-27
+    timeout-minutes: 90
+    defaults:
+      run:
+        working-directory: clients/flutter
+    env:
+      ASC_KEY_ID: ${{ secrets.APPSTORE_KEY_ID }}
+      ASC_ISSUER_ID: ${{ secrets.APPSTORE_ISSUER_ID }}
+      ASC_KEY: ${{ secrets.APPSTORE_KEY_P8 }}
+      TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+    steps:
+      - name: Check the secrets
+        working-directory: .
+        run: |
+          missing=
+          for v in ASC_KEY_ID ASC_ISSUER_ID ASC_KEY TEAM_ID; do [ -n "${!v}" ] || missing="$missing $v"; done
+          if [ -n "$missing" ]; then
+            echo "::error::Missing repository secrets (APPSTORE_KEY_ID, APPSTORE_ISSUER_ID, APPSTORE_KEY_P8, APPLE_TEAM_ID):$missing"
+            exit 1
+          fi
+      # This repository uses SHA-256 object IDs, which actions/checkout
+      # does not support yet, so check out with plain git.
+      - name: Checkout
+        shell: bash
+        working-directory: .
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          git init -q --object-format=sha256 .
+          git remote add origin "https://github.com/${GITHUB_REPOSITORY}.git"
+          auth="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$TOKEN" | base64 | tr -d '\n')"
+          git -c http.extraheader="$auth" fetch -q --depth 1 origin "${GITHUB_SHA}"
+          git checkout -q --detach FETCH_HEAD
+      # First, so a missing App ID, App Group or app record shows up in a minute.
+      - name: Certificate and profiles
+        id: signing
+        run: |
+          python3 -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/pip" install -q pyjwt cryptography
+          P12_PASSWORD=$(openssl rand -hex 16)
+          echo "::add-mask::$P12_PASSWORD"
+          echo "P12_PASSWORD=$P12_PASSWORD" >> "$GITHUB_ENV"
+          export P12_PASSWORD NAME="VPN-HUB CI ${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          "$RUNNER_TEMP/venv/bin/python" ios/scripts/asc_signing.py setup "$RUNNER_TEMP/signing"
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: clients/mobile-core/go.mod
+          cache-dependency-path: clients/mobile-core/go.sum
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          cache: true
+      # Version from the tag (or the latest release for a manual run); the
+      # build number only has to be new, so it counts this workflow's runs.
+      - name: Version
+        id: version
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag=${GITHUB_REF_NAME}
+          [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || tag=$(gh api "repos/${GITHUB_REPOSITORY}/releases/latest" --jq .tag_name)
+          echo "name=${tag#v}" >> "$GITHUB_OUTPUT"
+          echo "number=$(( GITHUB_RUN_NUMBER * 10 + GITHUB_RUN_ATTEMPT ))" >> "$GITHUB_OUTPUT"
+          echo "version ${tag#v}, build $(( GITHUB_RUN_NUMBER * 10 + GITHUB_RUN_ATTEMPT ))"
+      - run: apple/select-xcode.sh
+      - name: Build Vpnhubcore + HevSocks5Tunnel frameworks
+        run: ios/scripts/build-frameworks.sh
+      - name: Keychain
+        run: |
+          kc="$RUNNER_TEMP/signing.keychain-db"
+          pw=$(openssl rand -hex 16)
+          security create-keychain -p "$pw" "$kc"
+          security set-keychain-settings -lut 21600 "$kc"
+          security unlock-keychain -p "$pw" "$kc"
+          curl -fsSL -o "$RUNNER_TEMP/wwdr.cer" https://www.apple.com/certificateauthority/AppleWWDRCAG3.cer
+          security import "$RUNNER_TEMP/wwdr.cer" -k "$kc" -T /usr/bin/codesign || true
+          security import "$RUNNER_TEMP/signing/dist.p12" -P "$P12_PASSWORD" -f pkcs12 -k "$kc" -T /usr/bin/codesign -T /usr/bin/security
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$pw" "$kc" > /dev/null
+          security list-keychains -d user -s "$kc" $(security list-keychains -d user | tr -d '"')
+          security find-identity -v -p codesigning "$kc"
+          for d in "$HOME/Library/MobileDevice/Provisioning Profiles" "$HOME/Library/Developer/Xcode/UserData/Provisioning Profiles"; do
+            mkdir -p "$d" && cp "$RUNNER_TEMP"/signing/*.mobileprovision "$d"/
+          done
+          echo "KEYCHAIN=$kc" >> "$GITHUB_ENV"
+      - name: Archive
+        run: |
+          flutter build ios --release --config-only --no-codesign \
+            --build-name "${{ steps.version.outputs.name }}" --build-number "${{ steps.version.outputs.number }}"
+          xcodebuild -workspace ios/Runner.xcworkspace -scheme Runner -configuration Release \
+            -sdk iphoneos -destination 'generic/platform=iOS' \
+            -archivePath "$RUNNER_TEMP/Runner.xcarchive" archive \
+            CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM="$TEAM_ID" \
+            CODE_SIGN_IDENTITY="Apple Distribution" "CODE_SIGN_IDENTITY[sdk=iphoneos*]=Apple Distribution" \
+            VPNHUB_PROFILE_APP="${{ steps.signing.outputs.app_profile }}" \
+            VPNHUB_PROFILE_TUNNEL="${{ steps.signing.outputs.tunnel_profile }}" \
+            OTHER_CODE_SIGN_FLAGS="--keychain $KEYCHAIN" | tail -150
+          test "${PIPESTATUS[0]}" = 0
+      - name: Export the IPA
+        run: |
+          cat > "$RUNNER_TEMP/ExportOptions.plist" <<EOF
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+            <key>method</key><string>app-store-connect</string>
+            <key>destination</key><string>export</string>
+            <key>teamID</key><string>${TEAM_ID}</string>
+            <key>signingStyle</key><string>manual</string>
+            <key>signingCertificate</key><string>Apple Distribution</string>
+            <key>provisioningProfiles</key>
+            <dict>
+              <key>${APP_ID}</key><string>${{ steps.signing.outputs.app_profile }}</string>
+              <key>${APP_ID}.PacketTunnel</key><string>${{ steps.signing.outputs.tunnel_profile }}</string>
+            </dict>
+            <key>manageAppVersionAndBuildNumber</key><false/>
+            <key>uploadSymbols</key><true/>
+          </dict>
+          </plist>
+          EOF
+          xcodebuild -exportArchive -archivePath "$RUNNER_TEMP/Runner.xcarchive" \
+            -exportOptionsPlist "$RUNNER_TEMP/ExportOptions.plist" -exportPath "$RUNNER_TEMP/export"
+          ls -l "$RUNNER_TEMP/export"
+      - name: Upload to TestFlight
+        run: |
+          mkdir -p "$HOME/.appstoreconnect/private_keys"
+          key="$HOME/.appstoreconnect/private_keys/AuthKey_${ASC_KEY_ID}.p8"
+          if printf '%s' "$ASC_KEY" | grep -q BEGIN; then printf '%s\n' "$ASC_KEY" > "$key"; else printf '%s' "$ASC_KEY" | base64 -D > "$key"; fi
+          ipa=$(ls "$RUNNER_TEMP"/export/*.ipa | head -1)
+          xcrun altool --upload-app -f "$ipa" -t ios --apiKey "$ASC_KEY_ID" --apiIssuer "$ASC_ISSUER_ID" --output-format normal
+          rm -f "$key"
+          echo "### Uploaded ${{ steps.version.outputs.name }} (${{ steps.version.outputs.number }}) to TestFlight" >> "$GITHUB_STEP_SUMMARY"
+          echo "App Store Connect processes it for a few minutes; it then shows under TestFlight." >> "$GITHUB_STEP_SUMMARY"
+      - name: Remove the certificate and profiles
+        if: always()
+        run: |
+          [ -x "$RUNNER_TEMP/venv/bin/python" ] && "$RUNNER_TEMP/venv/bin/python" ios/scripts/asc_signing.py cleanup "$RUNNER_TEMP/signing" || true
+          [ -n "$KEYCHAIN" ] && security delete-keychain "$KEYCHAIN" || true
+          rm -rf "$RUNNER_TEMP/signing" "$HOME/.appstoreconnect/private_keys"

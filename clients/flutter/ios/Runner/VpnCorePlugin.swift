@@ -7,11 +7,11 @@ import UIKit
 /// PacketTunnel extension reads it (also on on-demand restarts).
 final class VpnCorePlugin: NSObject, FlutterPlugin, FlutterStreamHandler {
   static var appGroup: String {
-    Bundle.main.object(forInfoDictionaryKey: "VPNHubAppGroup") as? String ?? "group.com.vpnhub.vpnhub"
+    Bundle.main.object(forInfoDictionaryKey: "VPNHubAppGroup") as? String ?? "group.com.icebays.vpnhub"
   }
 
   static var tunnelBundleId: String {
-    (Bundle.main.bundleIdentifier ?? "com.vpnhub.vpnhub") + ".PacketTunnel"
+    (Bundle.main.bundleIdentifier ?? "com.icebays.vpnhub") + ".PacketTunnel"
   }
 
   private var manager: NETunnelProviderManager?

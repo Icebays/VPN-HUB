@@ -10,7 +10,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
   private let mtu = 1500
 
   private var appGroup: String {
-    Bundle.main.object(forInfoDictionaryKey: "VPNHubAppGroup") as? String ?? "group.com.vpnhub.vpnhub"
+    Bundle.main.object(forInfoDictionaryKey: "VPNHubAppGroup") as? String ?? "group.com.icebays.vpnhub"
   }
 
   override func startTunnel(options: [String: NSObject]?, completionHandler: @escaping (Error?) -> Void) {
