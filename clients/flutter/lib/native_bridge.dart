@@ -60,6 +60,21 @@ class NativeBridge {
     return l == null ? null : {'lon': l.lon, 'lat': l.lat};
   }
 
+  String _exitLabel(HopExit e) => hopExitLabel(e, e.country == null ? null : _world?.countryName(Spot(country: e.country)));
+
+  Map<String, Object?> _exit(HopExit e) => {
+    'id': e.id,
+    'provider': e.provider,
+    'providerLabel': e.providerLabel,
+    'label': _exitLabel(e),
+    'country': e.country,
+    'load': e.load,
+    'ready': e.ready,
+    'server': e.server,
+    'error': e.error,
+    'at': e.lat != null && e.lon != null ? {'lon': e.lon, 'lat': e.lat} : _at(Spot(country: e.country)),
+  };
+
   Map<String, Object?> snapshot() {
     final d = c.diagnosis;
     final findings = d?.findings ?? const <Finding>[];
@@ -96,8 +111,11 @@ class NativeBridge {
             ],
             'at': _at(p.location),
             'place': p.location == null ? null : _world?.countryName(p.location!),
+            'hopEnabled': p.hopEnabled,
+            'hopExit': p.hopExit == null ? null : _exit(p.hopExit!),
           },
       ],
+      'hopping': c.hopping,
       'me': _at(c.me),
       'mePlace': c.me == null ? null : _world?.countryName(c.me!),
       'settings': c.settings.toJson(),
@@ -185,14 +203,35 @@ class NativeBridge {
       case 'openLink':
         // vpnhub:// links opened from outside (QR codes, the panel).
         final link = a['link'] as String;
-        if (Uri.tryParse(link)?.host == 'router') {
+        final host = Uri.tryParse(link)?.host;
+        if (host == 'router') {
           final r = await c.pairRouterLink(link);
           return '已和路由器「${r.name}」配對';
+        }
+        // The passkey page returning: the sign-in finishes through
+        // adminPasskeyWait, which is already waiting.
+        if (host == 'admin-auth') return null;
+        if (host == 'admin') {
+          try {
+            final s = await c.addServerLink(link);
+            return '已加入管理：${s.name}';
+          } on AdminException catch (e) {
+            throw PlatformException(code: e.code ?? 'failed', message: e.message, details: e.details);
+          }
         }
         final p = await c.importLink(link);
         return '已導入：${p.name}';
       case 'selectNode':
         await c.selectNode(a['tag'] as String);
+      case 'hopExits':
+        return [for (final e in await c.hopExits()) _exit(e)];
+      case 'setHopExit':
+        await c.setHopExit(a['id'] as String? ?? '');
+        return c.active?.hopExit == null ? null : _exit(c.active!.hopExit!);
+      case 'setHopMode':
+        await c.setHopMode(HopMode.values.firstWhere((m) => m.name == a['mode'], orElse: () => HopMode.all), [
+          for (final d in (a['domains'] as List?) ?? const []) '$d',
+        ]);
       case 'setSettings':
         final s = c.settings;
         final j = {...s.toJson(), ...((a['values'] as Map?)?.cast<String, Object?>() ?? const {})};
@@ -225,7 +264,15 @@ class NativeBridge {
           final s = await c.signIn(a['url'] as String, a['username'] as String, a['password'] as String, trust: a['trust'] as String?);
           return {'id': s.id, 'name': s.name};
         } on AdminException catch (e) {
-          throw PlatformException(code: e.code ?? 'failed', message: e.message, details: e.fingerprint);
+          throw PlatformException(code: e.code ?? 'failed', message: e.message, details: e.details);
+        }
+      case 'adminPasskeyWait':
+        // After `passkey`: the app shows the page in the browser meanwhile.
+        try {
+          final s = await c.waitPasskey(a['ticket'] as String);
+          return {'id': s.id, 'name': s.name};
+        } on AdminException catch (e) {
+          throw PlatformException(code: e.code ?? 'failed', message: e.message, details: e.details);
         }
       case 'forgetServer':
         await c.forgetServer(_server(a['id']));
@@ -240,7 +287,7 @@ class NativeBridge {
           final r = await c.serverCall(s, a['method'] as String? ?? 'GET', path, body);
           return r == null ? null : jsonEncode(r);
         } on AdminException catch (e) {
-          throw PlatformException(code: e.code ?? 'failed', message: e.message, details: e.fingerprint);
+          throw PlatformException(code: e.code ?? 'failed', message: e.message, details: e.details);
         }
       case 'router':
         return _routerOp(RouterClient(_router(a['id'])), a['op'] as String, (a['args'] as Map?)?.cast<String, Object?>() ?? const {});

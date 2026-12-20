@@ -12,8 +12,8 @@
 #   vpnhub-client pair-code        one-time code + link for pairing the app (QR in LuCI)
 #   vpnhub-client devices | unpair <all|id>   paired apps
 #   vpnhub-client lan [--json]     LAN devices and their mode (global|split|direct)
-#   vpnhub-client device <mac> <global|split|direct> [name]
-#   vpnhub-client domain <add|del> <proxy|direct> <domain or IP/CIDR>
+#   vpnhub-client device <mac> <global|split|direct|hop> [name]
+#   vpnhub-client domain <add|del> <proxy|direct|hop> <domain or IP/CIDR>
 #   vpnhub-client apply            rebuild the running config from the local rules
 #   vpnhub-client ddns [status [--json]|update [force]]   keep a domain on the WAN IP
 #
@@ -544,13 +544,13 @@ cmd_apply() {
 mac_ok() { echo "$1" | grep -qE '^[0-9a-f]{2}(:[0-9a-f]{2}){5}$'; }
 mac_sec() { echo "d_$(echo "$1" | tr -d ':')"; }
 
-cmd_device() { # <mac> <global|split|direct> [name]
+cmd_device() { # <mac> <global|split|direct|hop> [name]
 	mac=$(echo "$1" | tr 'A-F-' 'a-f:')
-	mac_ok "$mac" || { echo "usage: vpnhub-client device <mac> <global|split|direct> [name]"; exit 1; }
+	mac_ok "$mac" || { echo "usage: vpnhub-client device <mac> <global|split|direct|hop> [name]"; exit 1; }
 	s=$(mac_sec "$mac")
 	name=$(printf '%s' "$3" | tr -d '\t\n\r"\\' | cut -c1-40)
 	case "$2" in
-		global|direct)
+		global|direct|hop)
 			uci -q set "vpnhub_client.$s=device"
 			uci -q set "vpnhub_client.$s.mac=$mac"
 			uci -q set "vpnhub_client.$s.mode=$2"
@@ -564,12 +564,12 @@ cmd_device() { # <mac> <global|split|direct> [name]
 				uci -q delete "vpnhub_client.$s"
 			fi
 			;;
-		*) echo "mode must be global, split or direct"; exit 1 ;;
+		*) echo "mode must be global, split, direct or hop"; exit 1 ;;
 	esac
 	[ -n "$name" ] && uci -q set "vpnhub_client.$s.name=$name"
 	uci -q commit vpnhub_client
 	who=${name:-$(uci -q get "vpnhub_client.$s.name")}; who=${who:-$mac}
-	case "$2" in global) m=全局 ;; direct) m=直連 ;; *) m=分流 ;; esac
+	case "$2" in global) m=全局 ;; direct) m=直連 ;; hop) m=多跳 ;; *) m=分流 ;; esac
 	event info "$who 改為$m"
 	cmd_apply
 }
@@ -579,8 +579,8 @@ domain_ok() {
 }
 norm_domain() { echo "$1" | tr 'A-Z' 'a-z' | sed 's/^[[:space:]]*//; s/[[:space:]]*$//; s/^\*\{0,1\}\.//'; }
 
-cmd_domain() { # <add|del> <proxy|direct> <domain>
-	case "$2" in proxy|direct) ;; *) echo "usage: vpnhub-client domain <add|del> <proxy|direct> <domain or IP/CIDR>"; exit 1 ;; esac
+cmd_domain() { # <add|del> <proxy|direct|hop> <domain>
+	case "$2" in proxy|direct|hop) ;; *) echo "usage: vpnhub-client domain <add|del> <proxy|direct|hop> <domain or IP/CIDR>"; exit 1 ;; esac
 	d=$(norm_domain "$3")
 	domain_ok "$d" || { echo "invalid domain: $3"; exit 1; }
 	case "$1" in
@@ -588,6 +588,7 @@ cmd_domain() { # <add|del> <proxy|direct> <domain>
 			# A domain sits on one list only.
 			uci -q del_list "vpnhub_client.main.proxy_domain=$d"
 			uci -q del_list "vpnhub_client.main.direct_domain=$d"
+			uci -q del_list "vpnhub_client.main.hop_domain=$d"
 			uci -q add_list "vpnhub_client.main.$2_domain=$d"
 			;;
 		del) uci -q del_list "vpnhub_client.main.$2_domain=$d" ;;
@@ -626,11 +627,12 @@ cmd_lan() {
 		}'
 }
 
-# rules_json: the custom domain lists as {"proxy":[...],"direct":[...]}
+# rules_json: the custom domain lists as {"proxy":[...],"direct":[...],"hop":[...]}
+# and whether the hub profile offers Multi Hop.
 rules_json() {
-	printf '{'
+	printf '{"multi_hop":%s,' "$(grep -q '"tag": *"hop"' "$PROFILE" 2>/dev/null && echo true || echo false)"
 	sep=""
-	for k in proxy direct; do
+	for k in proxy direct hop; do
 		printf '%s"%s":[' "$sep" "$k"
 		s2=""
 		for d in $(uci -q get "vpnhub_client.main.${k}_domain"); do printf '%s%s' "$s2" "$(jstr "$d")"; s2=","; done

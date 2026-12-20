@@ -140,6 +140,8 @@ func (s *Server) handleSubInfo(w http.ResponseWriter, r *http.Request) {
 		OpenVPN      bool       `json:"openvpn"`
 		// Location puts the server on the app's map.
 		Location *geo.Location `json:"location,omitempty"`
+		// Hop is the user's Multi Hop state, when the admin allows it.
+		Hop *userHop `json:"hop,omitempty"`
 	}
 	s.Hub.Store.Read(func(set *core.Settings, st *core.State) {
 		out.Name, out.User, out.ExpiresAt = set.Name, u.Name, u.ExpiresAt
@@ -153,6 +155,9 @@ func (s *Server) handleSubInfo(w http.ResponseWriter, r *http.Request) {
 			out.Location = &geo.Location{Country: l.Country, Colo: l.Colo, Source: l.Source}
 		}
 	})
+	if h := s.userHop(u, false); h.Enabled {
+		out.Hop = &h
+	}
 	writeJSON(w, http.StatusOK, out)
 }
 

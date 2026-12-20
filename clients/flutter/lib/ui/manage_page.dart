@@ -5,7 +5,10 @@ import 'package:material_ui/material_ui.dart';
 
 import '../controller.dart';
 import '../server_admin.dart';
+import '../core/nfc.dart';
 import 'glass.dart';
+import 'nfc_sheet.dart';
+import 'passkey_flow.dart';
 import 'router_page.dart';
 import 'theme.dart';
 
@@ -142,7 +145,15 @@ class _SignInDialogState extends State<_SignInDialog> {
       if (mounted) Navigator.of(context).pop(s);
       return;
     } on AdminException catch (e) {
-      if (e.code == 'untrusted' && e.fingerprint != null && mounted) {
+      if (e.code == 'passkey' && mounted) {
+        try {
+          final s = await finishWithPasskey(context, widget.controller, e);
+          if (s != null && mounted) Navigator.of(context).pop(s);
+          if (s != null) return;
+        } on AdminException catch (e2) {
+          if (mounted) setState(() => _error = e2.message);
+        }
+      } else if (e.code == 'untrusted' && e.fingerprint != null && mounted) {
         final ok = await showDialog<bool>(
           context: context,
           builder: (ctx) => AlertDialog(
@@ -703,12 +714,27 @@ class _ServerPageState extends State<ServerPage> with _Calls<ServerPage> {
       ),
       const SectionTitle('管理員'),
       Card(
-        child: ListTile(
-          leading: const Icon(Icons.key),
-          title: const Text('更改管理員密碼'),
-          subtitle: Text('登入帳號：${server.username}'),
-          trailing: const Icon(Icons.chevron_right),
-          onTap: _changePassword,
+        child: Column(
+          children: [
+            ListTile(
+              leading: const Icon(Icons.key),
+              title: const Text('更改管理員密碼'),
+              subtitle: Text('登入帳號：${server.username}'),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: _changePassword,
+            ),
+            ListTile(
+              leading: const Icon(Icons.fingerprint),
+              title: const Text('通行密鑰（二步驗證）'),
+              subtitle: const Text('登入時在密碼之後用通行密鑰確認'),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () => Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (_) => _PasskeysPage(controller: c, server: server),
+                ),
+              ),
+            ),
+          ],
         ),
       ),
     ];
@@ -918,6 +944,7 @@ class _UserPageState extends State<UserPage> with _Calls<UserPage> {
 
   Map<String, dynamic>? _user;
   Uint8List? _qr;
+  final _nfc = Nfc.status();
 
   String get _path => '/api/users/${Uri.encodeComponent(widget.userId)}';
 
@@ -979,6 +1006,15 @@ class _UserPageState extends State<UserPage> with _Calls<UserPage> {
                           runSpacing: 8,
                           alignment: WrapAlignment.center,
                           children: [
+                            if (u['open_url'] != null)
+                              FilledButton.icon(
+                                onPressed: () async {
+                                  await Clipboard.setData(ClipboardData(text: '${u['open_url']}'));
+                                  _say('已複製分享連結：用戶一按就會打開 App（未安裝會先去下載）');
+                                },
+                                icon: const Icon(Icons.share, size: 18),
+                                label: const Text('複製分享連結'),
+                              ),
                             OutlinedButton.icon(
                               onPressed: () async {
                                 await Clipboard.setData(ClipboardData(text: '${u['app_link']}'));
@@ -1000,6 +1036,38 @@ class _UserPageState extends State<UserPage> with _Calls<UserPage> {
                       ],
                     ),
                   ),
+                ),
+                FutureBuilder<NfcStatus>(
+                  future: _nfc,
+                  builder: (context, snap) {
+                    final st = snap.data;
+                    if (st == null || !st.available) return const SizedBox.shrink();
+                    void off() => _say('請先在系統設定開啟 NFC', error: true);
+                    return Card(
+                      margin: const EdgeInsets.only(top: 10),
+                      child: Column(
+                        children: [
+                          if (st.canSend)
+                            ListTile(
+                              leading: const Icon(Icons.nfc),
+                              title: const Text('NFC 傳送'),
+                              subtitle: const Text('用戶在 App 按「NFC 獲取」，兩部手機背對背就收到'),
+                              onTap: () => st.enabled ? nfcSend(context, '${u['app_link']}', '${u['name']}') : off(),
+                            ),
+                          ListTile(
+                            leading: const Icon(Icons.edit_note),
+                            title: const Text('寫入 NFC 貼紙'),
+                            subtitle: const Text('用戶的手機碰一碰貼紙就會導入'),
+                            onTap: () async {
+                              if (!st.enabled) return off();
+                              final link = stickerLink(appLink: '${u['app_link']}', openUrl: u['open_url'] as String?);
+                              if (await nfcWriteSticker(context, link)) _say('已寫入 NFC 貼紙');
+                            },
+                          ),
+                        ],
+                      ),
+                    );
+                  },
                 ),
                 const SectionTitle('狀態'),
                 Card(
@@ -1134,6 +1202,144 @@ class _ReportsPageState extends State<_ReportsPage> with _Calls<_ReportsPage> {
                   ),
                 ),
               ],
+            ),
+    );
+  }
+}
+
+/// The server's admin passkeys: list, add (in the browser), delete, and
+/// whether signing in needs one.
+class _PasskeysPage extends StatefulWidget {
+  const _PasskeysPage({required this.controller, required this.server});
+  final AppController controller;
+  final AdminServer server;
+
+  @override
+  State<_PasskeysPage> createState() => _PasskeysPageState();
+}
+
+class _PasskeysPageState extends State<_PasskeysPage> with _Calls<_PasskeysPage>, WidgetsBindingObserver {
+  @override
+  AppController get c => widget.controller;
+  @override
+  AdminServer get server => widget.server;
+
+  Map<String, dynamic>? _info;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _load();
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  // Back from the browser after adding one.
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) _load();
+  }
+
+  Future<void> _load() async {
+    try {
+      final j = await api('GET', '/api/passkeys') as Map<String, dynamic>;
+      if (mounted) {
+        setState(() {
+          _info = j;
+          _error = null;
+        });
+      }
+    } on AdminException catch (e) {
+      if (mounted) setState(() => _error = e.message.contains('404') ? '這部伺服器的版本未支援通行密鑰，請先更新伺服器' : e.message);
+    } catch (e) {
+      if (mounted) setState(() => _error = '$e');
+    }
+  }
+
+  Future<void> _add() => act(() async {
+    final j = await api('POST', '/api/passkeys/browser', const {}) as Map<String, dynamic>;
+    if (!await openPanelPage(j['url'] as String)) throw const AdminException('無法打開瀏覽器');
+  });
+
+  Future<void> _setRequired(bool on) async {
+    final ok = on ? await confirm('登入時需要通行密鑰？', '其他已登入的瀏覽器和 App 會被登出，要用密碼加通行密鑰再登入。這部手機會保持登入。', '開啟') : await confirm('關閉通行密鑰？', '之後只用密碼就可以登入。', '關閉');
+    if (!ok) return;
+    await act(() => api('PUT', '/api/passkeys/required', {'required': on}), on ? '已開啟通行密鑰' : '已關閉通行密鑰');
+    await _load();
+  }
+
+  Future<void> _delete(Map<String, dynamic> p) async {
+    if (!await confirm('刪除「${p['name']}」？', '之後不能再用它登入。', '刪除')) return;
+    await act(() => api('DELETE', '/api/passkeys/${Uri.encodeComponent('${p['id']}')}'), '已刪除');
+    await _load();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final t = Theme.of(context).textTheme;
+    final k = _info;
+    final list = ((k?['passkeys'] as List?) ?? const []).cast<Map<String, dynamic>>();
+    final eligible = k?['eligible'] == true;
+    final usable = list.any((p) => p['usable'] == true);
+    return Scaffold(
+      appBar: AppBar(title: const Text('通行密鑰')),
+      body: k == null
+          ? Center(
+              child: _error == null ? const CircularProgressIndicator() : Padding(padding: const EdgeInsets.all(24), child: Text(_error!)),
+            )
+          : RefreshIndicator(
+              onRefresh: _load,
+              child: ListView(
+                padding: const EdgeInsets.fromLTRB(18, 8, 18, 32),
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(4, 4, 4, 14),
+                    child: Text(
+                      eligible ? '開啟後，在面板或 App 登入時，輸入密碼後要用通行密鑰確認（指紋、面容或螢幕鎖）。這部手機確認一次之後不用再登入。' : '${k['reason'] ?? '需要網域和有效憑證'}',
+                      style: t.bodyMedium?.copyWith(color: eligible ? null : Hue.amber),
+                    ),
+                  ),
+                  Card(
+                    child: GlassSwitchTile(
+                      value: k['required'] == true,
+                      onChanged: eligible && (usable || k['required'] == true) ? _setRequired : null,
+                      title: const Text('登入時需要通行密鑰'),
+                      subtitle: k['required'] == true && k['active'] != true ? const Text('這個網域沒有可用的通行密鑰，暫時只需要密碼') : null,
+                    ),
+                  ),
+                  const SectionTitle('已登記'),
+                  Card(
+                    child: Column(
+                      children: [
+                        for (final p in list)
+                          ListTile(
+                            leading: Icon(Icons.fingerprint, color: p['usable'] == true ? Hue.accent : null),
+                            title: Text('${p['name']}'),
+                            subtitle: Text(p['usable'] == true ? '${p['rp_id']}' : '為 ${p['rp_id']} 建立，現在的網域用不到'),
+                            trailing: IconButton(
+                              icon: Icon(Icons.delete_outline, color: Hue.coral),
+                              tooltip: '刪除',
+                              onPressed: () => _delete(p),
+                            ),
+                          ),
+                        ListTile(
+                          enabled: eligible,
+                          leading: const Icon(Icons.add),
+                          title: const Text('新增通行密鑰'),
+                          subtitle: const Text('在瀏覽器建立，存在這部手機（或 Google 密碼管理工具）'),
+                          onTap: eligible ? _add : null,
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
             ),
     );
   }

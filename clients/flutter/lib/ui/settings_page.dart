@@ -4,6 +4,7 @@ import '../controller.dart';
 import '../models.dart';
 import 'plat.dart';
 import 'glass.dart';
+import 'hop_page.dart';
 import 'theme.dart';
 
 class SettingsPage extends StatelessWidget {
@@ -68,6 +69,24 @@ class SettingsPage extends StatelessWidget {
                 ],
               ),
             ),
+            if (controller.active?.hopEnabled ?? false) ...[
+              const SectionTitle('高級'),
+              Card(
+                child: ListTile(
+                  leading: const Icon(Icons.alt_route),
+                  title: const Text('多跳'),
+                  subtitle: Text(switch (s.hopMode) {
+                    _ when controller.active?.hopExit == null => '經主機再去其他國家；未選擇出口',
+                    HopMode.off => '這部裝置不使用',
+                    HopMode.all => '全部經 ${hopExitLabel(controller.active?.hopExit)}',
+                    HopMode.only => '只限 ${s.hopDomains.length} 個網域',
+                    HopMode.except => '${s.hopDomains.length} 個網域以外',
+                  }),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => HopPage(controller: controller))),
+                ),
+              ),
+            ],
             const SectionTitle('VPN-HUB 路由器'),
             Card(
               child: Column(

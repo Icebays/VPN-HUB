@@ -1,6 +1,7 @@
 package web
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -83,12 +84,13 @@ type userView struct {
 	Active  bool     `json:"active"`
 	SubURL  string   `json:"sub_url"`
 	AppLink string   `json:"app_link"`
+	OpenURL string   `json:"open_url"` // https link to send: opens the app
 	Live    hub.Live `json:"live"`
 }
 
 func (s *Server) view(set core.Settings, st *core.State, u *core.User) userView {
 	sub := BaseURL(set) + "/s/" + u.Token
-	return userView{User: u, Active: u.Active(time.Now()), SubURL: sub, AppLink: AppImportLink(set, st, sub), Live: s.Hub.Stats.Snapshot(u)}
+	return userView{User: u, Active: u.Active(time.Now()), SubURL: sub, AppLink: AppImportLink(set, st, sub), OpenURL: ShareURL(set, u.Token), Live: s.Hub.Stats.Snapshot(u)}
 }
 
 // AppImportLink is the deep link understood by the VPN-HUB client. It
@@ -126,6 +128,8 @@ type userReq struct {
 	Enabled   *bool   `json:"enabled"`
 	ExpiresAt *string `json:"expires_at"` // RFC3339 or "" to clear
 	Days      *int    `json:"days"`       // alternative to expires_at
+	MultiHop  *bool   `json:"multi_hop"`
+	HopExit   *string `json:"hop_exit"`
 }
 
 func (q userReq) expiry() (*time.Time, bool, error) {
@@ -231,6 +235,17 @@ func (s *Server) handleUserPatch(w http.ResponseWriter, r *http.Request) {
 		if setExp {
 			u.ExpiresAt = exp
 		}
+		if req.MultiHop != nil {
+			u.MultiHop = *req.MultiHop
+		}
+		if req.HopExit != nil {
+			if *req.HopExit != "" {
+				if _, ok := st.Hop.Location(*req.HopExit); !ok {
+					return errors.New("沒有這個出口")
+				}
+			}
+			u.HopExit = *req.HopExit
+		}
 		return nil
 	})
 	if errors.Is(err, core.ErrNotFound) {
@@ -240,7 +255,15 @@ func (s *Server) handleUserPatch(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, err)
 		return
 	}
-	s.applyOrWarn(w)
+	if req.MultiHop != nil || req.HopExit != nil {
+		ctx, cancel := context.WithTimeout(r.Context(), 40*time.Second)
+		defer cancel()
+		if err := s.refreshHop(ctx, false); err != nil {
+			w.Header().Set("X-Apply-Error", strings.ReplaceAll(err.Error(), "\n", " "))
+		}
+	} else {
+		s.applyOrWarn(w)
+	}
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
 
@@ -282,6 +305,7 @@ func (s *Server) handleUserLinks(w http.ResponseWriter, r *http.Request) {
 	var out struct {
 		SubURL  string     `json:"sub_url"`
 		AppLink string     `json:"app_link"`
+		OpenURL string     `json:"open_url"`
 		Links   []linkView `json:"links"`
 	}
 	found := false
@@ -292,7 +316,7 @@ func (s *Server) handleUserLinks(w http.ResponseWriter, r *http.Request) {
 		}
 		found = true
 		v := s.view(*set, st, u)
-		out.SubURL, out.AppLink = v.SubURL, v.AppLink
+		out.SubURL, out.AppLink, out.OpenURL = v.SubURL, v.AppLink, v.OpenURL
 		for _, n := range gen.Nodes(set, st) {
 			if l := gen.ShareLink(set, st, u, n); l != "" {
 				out.Links = append(out.Links, linkView{n.Tag, string(n.Proto), l})
@@ -317,6 +341,8 @@ func (s *Server) handleUserQR(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Query().Get("kind") {
 		case "app":
 			text = v.AppLink
+		case "share":
+			text = v.OpenURL
 		case "wireguard":
 			text, _ = gen.WireGuardConf(set, st, u)
 		case "link":

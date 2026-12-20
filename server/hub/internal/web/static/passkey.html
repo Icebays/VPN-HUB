@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="robots" content="noindex">
+<meta name="color-scheme" content="dark light">
+<title>通行密鑰 · VPN-HUB</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<section class="login pk-page">
+  <form id="pk" class="login-card" onsubmit="return false">
+    <div class="brand"><span>VPN-HUB</span></div>
+    <h1 id="pk-title">用通行密鑰確認身份</h1>
+    <p class="sub" id="pk-what">密碼正確。最後一步：用這部裝置的 Face ID、指紋或螢幕鎖確認。</p>
+    <label class="field" id="pk-name-row" hidden>名稱<input id="pk-name" maxlength="40" autocomplete="off"></label>
+    <button class="btn primary wide" type="button" id="pk-go">使用通行密鑰</button>
+    <a class="btn wide" id="pk-back" hidden>返回 App</a>
+    <p id="pk-error" class="form-error" role="alert"></p>
+  </form>
+</section>
+<script src="webauthn.js"></script>
+<script src="passkey.js"></script>
+</body>
+</html>

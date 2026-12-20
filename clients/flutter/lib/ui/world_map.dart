@@ -33,8 +33,13 @@ class WorldMap extends StatefulWidget {
     required this.onPinTap,
     this.semanticLabel,
     this.insets = EdgeInsets.zero,
+    this.exit,
   });
   final List<MapPin> pins;
+
+  /// Multi Hop: where traffic goes on to from the server. While
+  /// connected a second line runs from the server to it.
+  final MapPin? exit;
 
   /// The server the next connection uses (the active host).
   final String? selected;
@@ -65,6 +70,9 @@ class _WorldMapState extends State<WorldMap> with TickerProviderStateMixin {
   late final AnimationController _move = AnimationController(vsync: this, duration: const Duration(milliseconds: 1100))..addListener(_tick);
   late final AnimationController _arc = AnimationController(vsync: this, duration: const Duration(milliseconds: 1300));
 
+  /// Small dots drift along the lines while connected, showing traffic.
+  late final AnimationController _flow = AnimationController(vsync: this, duration: const Duration(milliseconds: 2800));
+
   /// The user moved the map: keep it until the state changes.
   bool _held = false;
   _Camera? _gestureStart;
@@ -80,6 +88,23 @@ class _WorldMapState extends State<WorldMap> with TickerProviderStateMixin {
       });
     });
     if (widget.phase != MapPhase.idle) _arc.value = 1;
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _runFlow();
+  }
+
+  void _runFlow() {
+    final still = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
+    if (widget.phase == MapPhase.on && !still) {
+      if (!_flow.isAnimating) _flow.repeat();
+    } else {
+      _flow
+        ..stop()
+        ..value = .35;
+    }
   }
 
   static ui.Path _ringPath(List<Float32List> rings) {
@@ -104,11 +129,18 @@ class _WorldMapState extends State<WorldMap> with TickerProviderStateMixin {
       if (widget.phase == MapPhase.idle) {
         _arc.value = 0;
       } else if (old.phase == MapPhase.idle) {
-        // The line flies once, from the phone to the server.
+        // The line flies once, from the phone to the server (and on to
+        // the exit).
+        _arc.duration = Duration(milliseconds: widget.exit == null ? 1300 : 2000);
         _arc.forward(from: 0);
       }
+      _runFlow();
     }
-    if (old.phase != widget.phase ||
+    if (old.exit?.id != widget.exit?.id && widget.phase != MapPhase.idle && _arc.value == 1) {
+      _held = false;
+    }
+    if (old.exit?.id != widget.exit?.id ||
+        old.phase != widget.phase ||
         old.selected != widget.selected ||
         old.me != widget.me ||
         old.pins.length != widget.pins.length ||
@@ -121,6 +153,7 @@ class _WorldMapState extends State<WorldMap> with TickerProviderStateMixin {
   void dispose() {
     _move.dispose();
     _arc.dispose();
+    _flow.dispose();
     super.dispose();
   }
 
@@ -156,7 +189,15 @@ class _WorldMapState extends State<WorldMap> with TickerProviderStateMixin {
     final ref = _project((idle ? me ?? t?.at : t?.at ?? me) ?? widget.pins.firstOrNull?.at ?? const LatLon(110, 25)).dx;
     Offset at(LatLon l) => _near(_project(l), ref);
     final pair = [if (t != null) at(t.at), if (me != null) at(me)];
+    final ex = widget.exit;
     switch (widget.phase) {
+      case MapPhase.on when t != null && ex != null:
+        // Server and exit, with the phone when it is near.
+        final pts = [at(t.at), at(ex.at)];
+        if (me != null && _span(size, [...pts, at(me)]) < 1.15 * _span(size, pts) + 20 / 360) pts.add(at(me));
+        return _fit(size, pts, minSpan: 30 / 360);
+      case MapPhase.connecting when t != null && ex != null:
+        return _fit(size, [...pair, at(ex.at)]);
       case MapPhase.on when t != null:
         // The server's area, about 30 degrees across; with the phone too
         // when it is near enough to fit.
@@ -310,7 +351,7 @@ class _WorldMapState extends State<WorldMap> with TickerProviderStateMixin {
             // the map): keep it inside.
             child: ClipRect(
               child: AnimatedBuilder(
-                animation: _arc,
+                animation: Listenable.merge([_arc, _flow]),
                 builder: (context, _) => CustomPaint(
                   size: size,
                   painter: cam == null || _paths == null
@@ -324,6 +365,8 @@ class _WorldMapState extends State<WorldMap> with TickerProviderStateMixin {
                           me: widget.me == null ? null : _screenOf(widget.me!, cam, size),
                           phase: widget.phase,
                           arc: _arc.value,
+                          flow: _flow.value,
+                          exit: _exitScreen(cam, size),
                           targetCountry: widget.phase == MapPhase.on ? _countryAt(_target?.at) : null,
                           textStyle: Theme.of(context).textTheme.labelMedium ?? const TextStyle(fontSize: 12),
                           visible: _visible(size),
@@ -335,6 +378,15 @@ class _WorldMapState extends State<WorldMap> with TickerProviderStateMixin {
         );
       },
     );
+  }
+
+  /// The exit on screen, on the copy of the map nearest to the server so
+  /// the line between them is the short one.
+  (MapPin, Offset)? _exitScreen(_Camera cam, Size size) {
+    final ex = widget.exit, t = _target;
+    if (ex == null || t == null || widget.phase == MapPhase.idle) return null;
+    final ref = _near(_project(t.at), cam.c.dx).dx;
+    return (ex, _toScreen(_near(_project(ex.at), ref), cam, size));
   }
 
   /// The country a point is in, to tint it while connected there.
@@ -373,6 +425,8 @@ class _MapPainter extends CustomPainter {
     required this.me,
     required this.phase,
     required this.arc,
+    required this.flow,
+    required this.exit,
     required this.targetCountry,
     required this.textStyle,
     required this.visible,
@@ -385,6 +439,8 @@ class _MapPainter extends CustomPainter {
   final Offset? me;
   final MapPhase phase;
   final double arc;
+  final double flow;
+  final (MapPin, Offset)? exit;
   final String? targetCountry;
   final TextStyle textStyle;
 
@@ -426,21 +482,22 @@ class _MapPainter extends CustomPainter {
     final target = pins.where((p) => p.$1.id == selected).firstOrNull;
     final on = phase == MapPhase.on;
 
-    // The line from the phone to the server, drawn as it flies.
-    if (me != null && target != null && phase != MapPhase.idle && arc > 0) {
-      final a = me!, b = target.$2;
-      final mid = Offset.lerp(a, b, .5)!;
-      final d = b - a;
-      // Bend it upwards, like a flight path.
-      var normal = Offset(-d.dy, d.dx) / math.max(d.distance, 1) * (d.distance * .28);
-      if (normal.dy > 0) normal = -normal;
-      final path = Path()
-        ..moveTo(a.dx, a.dy)
-        ..quadraticBezierTo(mid.dx + normal.dx, mid.dy + normal.dy, b.dx, b.dy);
-      final metric = path.computeMetrics().firstOrNull;
-      if (metric != null) {
-        final len = metric.length * Curves.easeInOutCubic.transform(arc);
-        final colour = on ? Hue.ok : Hue.accent;
+    // The lines from the phone to the server and on to the exit, drawn
+    // as they fly; once connected, small dots drift along them.
+    final ex = exit;
+    final lines = <(Offset, Offset, Color)>[
+      if (me != null && target != null) (me!, target.$2, on ? Hue.ok : Hue.accent),
+      if (target != null && ex != null) (target.$2, ex.$2, on ? _exitColour : Hue.accent),
+    ];
+    if (phase != MapPhase.idle && arc > 0) {
+      for (var i = 0; i < lines.length; i++) {
+        final (a, b, colour) = lines[i];
+        // With an exit, the first line takes the first half of the flight.
+        final k = lines.length == 1 ? arc : (arc * lines.length - i).clamp(0.0, 1.0);
+        if (k <= 0) continue;
+        final metric = _bend(a, b).computeMetrics().firstOrNull;
+        if (metric == null) continue;
+        final len = metric.length * Curves.easeInOutCubic.transform(k);
         canvas.drawPath(
           metric.extractPath(0, len),
           Paint()
@@ -449,14 +506,26 @@ class _MapPainter extends CustomPainter {
             ..strokeCap = StrokeCap.round
             ..color = colour,
         );
-        if (arc < 1) {
+        if (k < 1) {
           final tip = metric.getTangentForOffset(len)?.position;
           if (tip != null) {
             canvas.drawCircle(tip, 7, Paint()..color = colour.withValues(alpha: .25));
             canvas.drawCircle(tip, 3.5, Paint()..color = colour);
           }
+        } else if (on) {
+          _dots(canvas, metric, colour, i * .17);
         }
       }
+    }
+
+    // The exit: a square-ish marker, so it reads as a different kind of place.
+    if (ex != null && phase != MapPhase.idle && arc >= (lines.length == 1 ? 0 : .5)) {
+      final o = ex.$2;
+      final c = on ? _exitColour : Hue.accent;
+      canvas.drawCircle(o, on ? 16 : 12, Paint()..color = c.withValues(alpha: .18));
+      final r = RRect.fromRectAndRadius(Rect.fromCenter(center: o, width: 13, height: 13), const Radius.circular(3.5));
+      canvas.drawRRect(r.inflate(2), Paint()..color = dark ? const Color(0xFF070C18) : Colors.white);
+      canvas.drawRRect(r, Paint()..color = c);
     }
 
     // The phone: a ring, red while unprotected.
@@ -486,11 +555,45 @@ class _MapPainter extends CustomPainter {
 
     // Labels last, so none is covered by a dot; the server in use first,
     // then the phone, then the others where there is room.
-    final taken = <Rect>[for (final (_, o) in pins) Rect.fromCircle(center: o, radius: 7), if (me != null) Rect.fromCircle(center: me!, radius: 9)];
+    final taken = <Rect>[
+      for (final (_, o) in pins) Rect.fromCircle(center: o, radius: 7),
+      if (me != null) Rect.fromCircle(center: me!, radius: 9),
+      if (ex != null) Rect.fromCircle(center: ex.$2, radius: 9),
+    ];
     if (target != null) _label(canvas, size, taken, target.$2, target.$1.label, force: true);
+    if (ex != null && phase != MapPhase.idle && arc >= .5) _label(canvas, size, taken, ex.$2, ex.$1.label, force: true);
     if (me != null && !on) _label(canvas, size, taken, me!, '你的位置', muted: true, force: target == null);
     for (final (p, o) in pins) {
       if (p.id != selected && pins.length <= 8) _label(canvas, size, taken, o, p.label, muted: true);
+    }
+  }
+
+  static const _exitColour = Color(0xFF7C6CF2);
+
+  /// A line bent upwards, like a flight path.
+  static Path _bend(Offset a, Offset b) {
+    final mid = Offset.lerp(a, b, .5)!;
+    final d = b - a;
+    var normal = Offset(-d.dy, d.dx) / math.max(d.distance, 1) * (d.distance * .28);
+    if (normal.dy > 0) normal = -normal;
+    return Path()
+      ..moveTo(a.dx, a.dy)
+      ..quadraticBezierTo(mid.dx + normal.dx, mid.dy + normal.dy, b.dx, b.dy);
+  }
+
+  /// Three small dots drifting from start to end, fading in and out at
+  /// the ends; about one trip per [flow] cycle on a long line, the same
+  /// pace on a short one.
+  void _dots(Canvas canvas, ui.PathMetric m, Color colour, double phase) {
+    if (m.length < 24) return;
+    const n = 3;
+    for (var i = 0; i < n; i++) {
+      final t = (flow + phase + i / n) % 1;
+      final at = m.getTangentForOffset(m.length * t)?.position;
+      if (at == null) continue;
+      final fade = math.sin(math.pi * t);
+      canvas.drawCircle(at, 4.6, Paint()..color = colour.withValues(alpha: .22 * fade));
+      canvas.drawCircle(at, 2.3, Paint()..color = Color.lerp(colour, Colors.white, .45)!.withValues(alpha: fade));
     }
   }
 

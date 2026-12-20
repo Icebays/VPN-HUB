@@ -74,7 +74,10 @@
           <h1 id="h-dash">總覽</h1>
           <p class="lede" id="dash-lede">正在讀取伺服器狀態…</p>
         </div>
-        <button class="btn" id="rotate-all" type="button"><svg><use href="#i-rotate"/></svg>立即輪換全部端口</button>
+        <div class="head-actions">
+          <button class="btn" id="add-to-app" type="button"><svg><use href="#i-plus"/></svg>加到手機 App</button>
+          <button class="btn" id="rotate-all" type="button"><svg><use href="#i-rotate"/></svg>立即輪換全部端口</button>
+        </div>
       </header>
 
       <div class="dash-top">
@@ -142,6 +145,8 @@
           <div class="group-actions"><button class="btn" type="submit">更新密碼</button></div>
         </section>
       </form>
+      <div id="security" class="settings pw"></div>
+      <div id="hop" class="settings pw"></div>
     </section>
   </main>
 </div>
@@ -166,6 +171,7 @@
   </form>
 </dialog>
 <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+<script src="webauthn.js" data-cfasync="false"></script>
 <script src="app.js" data-cfasync="false"></script>
 </body>
 </html>

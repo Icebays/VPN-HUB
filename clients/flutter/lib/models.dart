@@ -1,7 +1,10 @@
 /// Data model of the VPN-HUB client.
 library;
 
+import 'core/hop.dart';
 import 'geo.dart';
+
+export 'core/hop.dart' show HopExit, HopMode, hopExitLabel, cleanDomain;
 
 /// One connectable node, as reported by the hub's `/s/<token>/info`.
 class NodeInfo {
@@ -60,6 +63,8 @@ class Profile {
     this.nextRotation,
     this.updateHours = 1,
     this.location,
+    this.hopEnabled = false,
+    this.hopExit,
   });
 
   final String id;
@@ -81,6 +86,10 @@ class Profile {
   /// out last time this profile was connected.
   Spot? location;
 
+  /// The admin allows Multi Hop for this user; [hopExit] is the exit picked.
+  bool hopEnabled;
+  HopExit? hopExit;
+
   /// Parses `vpnhub://import?url=...&fp=...&name=...` or a plain https URL.
   static Profile? fromLink(String link) {
     link = link.trim();
@@ -94,7 +103,14 @@ class Profile {
       fp = u.queryParameters['fp'];
       name = u.queryParameters['name'] ?? name;
     } else if (u.scheme == 'http' || u.scheme == 'https') {
-      sub = link.split('?').first;
+      // The panel's share page: https://host/s/open#<vpnhub link>.
+      if (u.path == '/s/open' && u.fragment.isNotEmpty) {
+        final inner = Uri.decodeComponent(u.fragment);
+        return inner.startsWith('vpnhub://') ? fromLink(inner) : null;
+      }
+      sub = link.split('?').first.split('#').first;
+      // A user's share link, https://host/s/<token>/open.
+      if (RegExp(r'/s/[^/]+/open/?$').hasMatch(sub)) sub = sub.replaceFirst(RegExp(r'/open/?$'), '');
       name = u.host;
     }
     if (sub == null || !sub.contains('/s/')) return null;
@@ -124,6 +140,8 @@ class Profile {
     nextRotation: DateTime.tryParse(j['next_rotation'] as String? ?? ''),
     updateHours: (j['update_hours'] as num?)?.toInt() ?? 1,
     location: j['location'] == null ? null : Spot.fromJson(j['location'] as Map<String, dynamic>),
+    hopEnabled: j['hop_enabled'] as bool? ?? false,
+    hopExit: j['hop_exit'] is Map<String, dynamic> ? HopExit.fromJson(j['hop_exit'] as Map<String, dynamic>) : null,
   );
 
   Map<String, dynamic> toJson() => {
@@ -137,6 +155,8 @@ class Profile {
     'next_rotation': nextRotation?.toIso8601String(),
     'update_hours': updateHours,
     'location': ?location?.toJson(),
+    if (hopEnabled) 'hop_enabled': true,
+    'hop_exit': ?hopExit?.toJson(),
   };
 }
 
@@ -174,7 +194,9 @@ class AppSettings {
     this.selection = SelectionMode.smart,
     this.preference = Preference.balanced,
     this.autoPauseOnRouter = true,
-  });
+    this.hopMode = HopMode.all,
+    List<String>? hopDomains,
+  }) : hopDomains = hopDomains ?? [];
 
   DesktopMode desktopMode;
   SelectionMode selection;
@@ -189,6 +211,11 @@ class AppSettings {
   /// (the whole LAN is already proxied there).
   bool autoPauseOnRouter;
 
+  /// Multi Hop on this device (when the profile allows it), and the
+  /// domains [HopMode.only] / [HopMode.except] name.
+  HopMode hopMode;
+  List<String> hopDomains;
+
   factory AppSettings.fromJson(Map<String, dynamic> j) => AppSettings(
     desktopMode: j['desktop_mode'] == 'tun' ? DesktopMode.tun : DesktopMode.proxy,
     bypassCN: j['bypass_cn'] as bool? ?? true,
@@ -197,6 +224,8 @@ class AppSettings {
     selection: SelectionMode.values.firstWhere((v) => v.name == j['selection'], orElse: () => SelectionMode.smart),
     preference: Preference.values.firstWhere((v) => v.name == j['preference'], orElse: () => Preference.balanced),
     autoPauseOnRouter: j['auto_pause_on_router'] as bool? ?? true,
+    hopMode: HopMode.values.firstWhere((v) => v.name == j['hop_mode'], orElse: () => HopMode.all),
+    hopDomains: [for (final d in (j['hop_domains'] as List?) ?? const []) d as String],
   );
 
   Map<String, dynamic> toJson() => {
@@ -207,6 +236,8 @@ class AppSettings {
     'selection': selection.name,
     'preference': preference.name,
     'auto_pause_on_router': autoPauseOnRouter,
+    'hop_mode': hopMode.name,
+    'hop_domains': hopDomains,
   };
 }
 

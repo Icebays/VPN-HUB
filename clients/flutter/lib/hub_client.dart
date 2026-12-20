@@ -53,6 +53,12 @@ class HubClient {
           throw const HubException('訂閱不存在或已停用（404）');
         }
         if (resp.statusCode >= 300) {
+          String? msg;
+          try {
+            final e = (jsonDecode(text) as Map)['error'];
+            if (e is String && e.isNotEmpty) msg = e;
+          } catch (_) {}
+          if (msg != null) throw HubException(msg);
           throw HubException('伺服器錯誤 ${resp.statusCode}: $text');
         }
         return text;
@@ -95,6 +101,32 @@ class HubClient {
       ..updateHours = (j['update_interval_hours'] as num?)?.toInt() ?? 1
       ..location = j['location'] is Map<String, dynamic> ? Spot.fromJson(j['location'] as Map<String, dynamic>) : profile.location
       ..updatedAt = DateTime.now();
+    _readHop(j['hop']);
+  }
+
+  void _readHop(Object? h) {
+    if (h is Map<String, dynamic> && h['enabled'] == true) {
+      profile
+        ..hopEnabled = true
+        ..hopExit = h['exit'] is Map<String, dynamic> ? HopExit.fromJson(h['exit'] as Map<String, dynamic>) : null;
+    } else {
+      profile
+        ..hopEnabled = false
+        ..hopExit = null;
+    }
+  }
+
+  /// Every exit this user may pick (Multi Hop).
+  Future<List<HopExit>> hopExits() async {
+    final j = jsonDecode(await _request('GET', Uri.parse('${profile.subUrl}/hop'))) as Map<String, dynamic>;
+    _readHop(j);
+    return [for (final e in (j['exits'] as List?) ?? const []) HopExit.fromJson(e as Map<String, dynamic>)];
+  }
+
+  /// Picks the exit ("" for none).
+  Future<void> setHopExit(String id) async {
+    final j = jsonDecode(await _request('PUT', Uri.parse('${profile.subUrl}/hop'), body: {'exit': id})) as Map<String, dynamic>;
+    _readHop(j);
   }
 
   /// Tells the hub a node's port looks blocked. Returns true if rotated.

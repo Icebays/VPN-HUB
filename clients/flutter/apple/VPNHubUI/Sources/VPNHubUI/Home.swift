@@ -18,6 +18,7 @@ struct MapLayer: View {
             selected: s.activeId,
             me: s.me,
             phase: s.phase == .on ? .on : s.phase == .connecting ? .connecting : .idle,
+            exit: Self.exitPin(s),
             insets: insets
         ) { id in
             tapFeedback()
@@ -30,6 +31,12 @@ struct MapLayer: View {
             }
         }
         .onAppear { if model.ready { model.loadMap() } }
+    }
+
+    /// The Multi Hop exit, drawn past the host while traffic goes there.
+    static func exitPin(_ s: AppState) -> MapPin? {
+        guard s.hopping, let e = s.active?.hopExit, let at = e.at else { return nil }
+        return MapPin(id: "exit:\(e.id)", at: at, label: "出口 \(e.label)")
     }
 
     /// Hosts at the same place share one pin, named after the one in use.

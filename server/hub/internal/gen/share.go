@@ -77,6 +77,13 @@ func V2RaySubscription(s *core.Settings, st *core.State, u *core.User) string {
 			lines = append(lines, l)
 		}
 	}
+	// Multi Hop: the same servers with the hop identity, named "多跳 …".
+	hid := core.HopIdentity(u)
+	for _, n := range HopNodes(s, st, u) {
+		if l := ShareLink(s, st, hid, n); l != "" {
+			lines = append(lines, l)
+		}
+	}
 	return base64.StdEncoding.EncodeToString([]byte(strings.Join(lines, "\n")))
 }
 
@@ -101,8 +108,21 @@ func ClashConfig(s *core.Settings, st *core.State, u *core.User) ([]byte, error)
 	p := s.Protocols
 	k := st.Keys
 	var proxies []map[string]any
-	var names, tunnels []string
+	var names, tunnels, hops []string
+	type entry struct {
+		n  Node
+		id *core.User
+	}
+	var list []entry
 	for _, n := range Nodes(s, st) {
+		list = append(list, entry{n, u})
+	}
+	hid := core.HopIdentity(u)
+	for _, n := range HopNodes(s, st, u) {
+		list = append(list, entry{n, hid})
+	}
+	for _, e := range list {
+		n, u := e.n, e.id
 		var px map[string]any
 		switch n.Proto {
 		case core.ProtoVLESS:
@@ -153,18 +173,26 @@ func ClashConfig(s *core.Settings, st *core.State, u *core.User) ([]byte, error)
 		}
 		px["name"] = n.Tag
 		proxies = append(proxies, px)
-		if IsTunnel(n.Proto) {
+		if e.id == hid {
+			hops = append(hops, n.Tag)
+		} else if IsTunnel(n.Proto) {
 			tunnels = append(tunnels, n.Tag)
 		} else {
 			names = append(names, n.Tag)
 		}
 	}
 	sel := append([]string{"♻️ 自動選擇"}, names...)
+	if len(hops) > 0 {
+		sel = append([]string{"♻️ 自動選擇", "🌍 多跳"}, names...)
+	}
 	sel = append(sel, tunnels...)
 	sel = append(sel, "DIRECT")
 	groups := []map[string]any{
 		{"name": "🚀 節點選擇", "type": "select", "proxies": sel},
 		{"name": "♻️ 自動選擇", "type": "url-test", "proxies": nonEmpty(names, tunnels), "url": s.Client.URLTestURL, "interval": 180, "tolerance": 100, "lazy": true},
+	}
+	if len(hops) > 0 {
+		groups = append(groups, map[string]any{"name": "🌍 多跳", "type": "url-test", "proxies": hops, "url": s.Client.URLTestURL, "interval": 300, "tolerance": 150, "lazy": true})
 	}
 	rules := []string{"GEOIP,private,DIRECT,no-resolve"}
 	if s.Client.BypassCN {

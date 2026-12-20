@@ -52,6 +52,8 @@
 	<string>$(APP_GROUP)</string>
 	<key>NSCameraUsageDescription</key>
 	<string>用於掃描訂閱二維碼</string>
+	<key>NFCReaderUsageDescription</key>
+	<string>用 NFC 從管理員的手機或貼紙取得訂閱，或把訂閱寫入 NFC 貼紙</string>
 	<key>FlutterDeepLinkingEnabled</key>
 	<false/>
 	<key>CFBundleURLTypes</key>

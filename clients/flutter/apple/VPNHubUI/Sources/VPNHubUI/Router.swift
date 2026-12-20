@@ -16,7 +16,7 @@ func protoLabel(_ p: String) -> String {
 
 /// How a LAN device goes out.
 enum DeviceMode: String, CaseIterable, Identifiable {
-    case global, split, direct
+    case global, split, direct, hop
     var id: String { rawValue }
 
     var label: String {
@@ -24,6 +24,7 @@ enum DeviceMode: String, CaseIterable, Identifiable {
         case .global: "全局"
         case .split: "分流"
         case .direct: "直連"
+        case .hop: "多跳"
         }
     }
 
@@ -32,6 +33,7 @@ enum DeviceMode: String, CaseIterable, Identifiable {
         case .global: "所有流量都經 VPN"
         case .split: "跟路由器的分流規則"
         case .direct: "不經 VPN，走普通網絡"
+        case .hop: "經主機再到多跳出口國家"
         }
     }
 
@@ -40,6 +42,7 @@ enum DeviceMode: String, CaseIterable, Identifiable {
         case .global: Color.brand
         case .split: .teal
         case .direct: .secondary
+        case .hop: .purple
         }
     }
 }
@@ -69,18 +72,41 @@ struct LanDevice: Identifiable, Equatable {
 struct DomainRules: Equatable {
     var proxy: [String] = []
     var direct: [String] = []
+    /// Through the Multi Hop exit; only when the router's profile has one.
+    var hop: [String] = []
+    var multiHop = false
 
-    init(proxy: [String] = [], direct: [String] = []) {
+    init(proxy: [String] = [], direct: [String] = [], hop: [String] = [], multiHop: Bool = false) {
         self.proxy = proxy
         self.direct = direct
+        self.hop = hop
+        self.multiHop = multiHop
     }
 
     init(_ d: [String: Any]?) {
         proxy = d?["proxy"] as? [String] ?? []
         direct = d?["direct"] as? [String] ?? []
+        hop = d?["hop"] as? [String] ?? []
+        multiHop = d?["multi_hop"] as? Bool ?? false
     }
 
-    var json: [String: Any] { ["proxy": proxy, "direct": direct] }
+    /// Without [d] on any list.
+    func without(_ d: String) -> DomainRules {
+        DomainRules(proxy: proxy.filter { $0 != d }, direct: direct.filter { $0 != d }, hop: hop.filter { $0 != d }, multiHop: multiHop)
+    }
+
+    /// With [d] on the list named [target] (proxy, direct or hop) only.
+    func with(_ d: String, _ target: String) -> DomainRules {
+        var r = without(d)
+        switch target {
+        case "direct": r.direct.append(d)
+        case "hop": r.hop.append(d)
+        default: r.proxy.append(d)
+        }
+        return r
+    }
+
+    var json: [String: Any] { ["proxy": proxy, "direct": direct, "hop": hop] }
 }
 
 // MARK: - Pairing
@@ -250,17 +276,16 @@ struct RouterView: View {
             }
         }
         .sheet(item: $editing) { d in
-            DeviceSheet(device: d, bypassCN: status?["bypass_cn"] as? Bool != false) { mode, name in
+            DeviceSheet(device: d, bypassCN: status?["bypass_cn"] as? Bool != false, multiHop: rules.multiHop) { mode, name in
                 editing = nil
                 save(d, mode, name)
             }
         }
         .sheet(isPresented: $adding) {
-            AddDomainSheet { domain, vpn in
+            AddDomainSheet(multiHop: rules.multiHop) { domain, target in
                 adding = false
-                let proxy = rules.proxy.filter { $0 != domain } + (vpn ? [domain] : [])
-                let direct = rules.direct.filter { $0 != domain } + (vpn ? [] : [domain])
-                saveRules(DomainRules(proxy: proxy, direct: direct), "\(domain) \(vpn ? "一定經 VPN" : "一定不經 VPN")")
+                let what = target == "hop" ? "經多跳出口" : target == "direct" ? "一定不經 VPN" : "一定經 VPN"
+                saveRules(rules.with(domain, target), "\(domain) \(what)")
             }
         }
         .confirmationDialog("取消配對？", isPresented: $forgetting, titleVisibility: .visible) {
@@ -386,12 +411,17 @@ struct RouterView: View {
                 Text("\(devices.filter(\.online).count) 部在線")
             }
         } footer: {
-            Text("點選裝置可設定：全局（全部經 VPN）、分流（跟路由器規則）或直連（不用 VPN）。")
+            Text(rules.multiHop
+                ? "點選裝置可設定：全局（全部經 VPN）、分流（跟路由器規則）、直連（不用 VPN）或多跳（經主機再到出口國家）。"
+                : "點選裝置可設定：全局（全部經 VPN）、分流（跟路由器規則）或直連（不用 VPN）。")
         }
 
         Section {
             ruleRows("一定經 VPN", rules.proxy)
             ruleRows("一定不經 VPN", rules.direct)
+            if rules.multiHop || !rules.hop.isEmpty {
+                ruleRows("經多跳出口", rules.hop)
+            }
         } header: {
             HStack {
                 Text("網域規則")
@@ -418,10 +448,7 @@ struct RouterView: View {
                 Text(d).font(.body.monospaced())
                 Spacer()
                 Button(role: .destructive) {
-                    saveRules(
-                        DomainRules(proxy: rules.proxy.filter { $0 != d }, direct: rules.direct.filter { $0 != d }),
-                        "已刪除 \(d)"
-                    )
+                    saveRules(rules.without(d), "已刪除 \(d)")
                 } label: {
                     Image(systemName: "minus.circle.fill")
                 }
@@ -545,14 +572,16 @@ struct DeviceSheet: View {
     @Environment(\.dismiss) private var dismiss
     let device: LanDevice
     let bypassCN: Bool
+    var multiHop = false
     let onSave: (DeviceMode, String) -> Void
 
     @State private var mode: DeviceMode
     @State private var name: String
 
-    init(device: LanDevice, bypassCN: Bool, onSave: @escaping (DeviceMode, String) -> Void) {
+    init(device: LanDevice, bypassCN: Bool, multiHop: Bool = false, onSave: @escaping (DeviceMode, String) -> Void) {
         self.device = device
         self.bypassCN = bypassCN
+        self.multiHop = multiHop
         self.onSave = onSave
         _mode = State(initialValue: device.mode)
         _name = State(initialValue: device.name.isEmpty ? device.hostname : device.name)
@@ -567,7 +596,7 @@ struct DeviceSheet: View {
                     Text([device.ip, device.mac.uppercased()].filter { !$0.isEmpty }.joined(separator: "　"))
                 }
                 Section("上網方式") {
-                    ForEach(DeviceMode.allCases) { m in
+                    ForEach(DeviceMode.allCases.filter { $0 != .hop || multiHop || device.mode == .hop }) { m in
                         Button {
                             mode = m
                         } label: {
@@ -609,10 +638,12 @@ struct DeviceSheet: View {
 
 struct AddDomainSheet: View {
     @Environment(\.dismiss) private var dismiss
-    let onAdd: (String, Bool) -> Void
+    var multiHop = false
+    /// The domain and its list: proxy, direct or hop.
+    let onAdd: (String, String) -> Void
 
     @State private var text = ""
-    @State private var vpn = true
+    @State private var target = "proxy"
     @State private var error: String?
 
     var body: some View {
@@ -631,9 +662,10 @@ struct AddDomainSheet: View {
                         .foregroundStyle(error == nil ? Color.secondary : Color.red)
                 }
                 Section {
-                    Picker("", selection: $vpn) {
-                        Text("經 VPN").tag(true)
-                        Text("不經 VPN").tag(false)
+                    Picker("", selection: $target) {
+                        Text("經 VPN").tag("proxy")
+                        Text("不經 VPN").tag("direct")
+                        if multiHop { Text("經多跳出口").tag("hop") }
                     }
                     .pickerStyle(.segmented)
                     .labelsHidden()
@@ -660,7 +692,7 @@ struct AddDomainSheet: View {
             error = "請輸入網域（例如 netflix.com）或 IP"
             return
         }
-        onAdd(d, vpn)
+        onAdd(d, target)
     }
 
     /// "https://www.Netflix.com/title" → "www.netflix.com"; IPs and

@@ -8,6 +8,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'dart:io';
 
 import 'core/clash_api.dart';
+import 'core/hop.dart';
 import 'core/profile_fix.dart';
 import 'core/diagnosis.dart';
 import 'core/vpn_core.dart';
@@ -309,7 +310,50 @@ class AppController extends ChangeNotifier {
       await hub.refreshInfo();
       await _save();
     } catch (_) {}
-    return fixProfile(cfg);
+    return applyHop(fixProfile(cfg), p.hopEnabled ? settings.hopMode : HopMode.off, settings.hopDomains);
+  }
+
+  // ---- Multi Hop ----
+
+  /// Whether this device's traffic (some or all) goes on to the exit now.
+  bool get hopping {
+    final p = active;
+    return p != null &&
+        p.hopEnabled &&
+        (p.hopExit?.ready ?? false) &&
+        settings.hopMode != HopMode.off &&
+        !(settings.hopMode == HopMode.only && settings.hopDomains.isEmpty);
+  }
+
+  /// Every exit the active profile's user may pick.
+  Future<List<HopExit>> hopExits() async {
+    final p = active;
+    if (p == null) return [];
+    final list = await _hub(p).hopExits();
+    await _save();
+    notifyListeners();
+    return list;
+  }
+
+  /// Picks the exit. The hub reroutes at once; this device reconnects
+  /// only when it was not hopping before.
+  Future<void> setHopExit(String id) async {
+    final p = active;
+    if (p == null) return;
+    final was = hopping;
+    await _hub(p).setHopExit(id);
+    await _save();
+    _log(id.isEmpty ? '已取消多跳出口' : '多跳出口：${hopExitLabel(p.hopExit)}');
+    notifyListeners();
+    if (connected && was != hopping) await reconnect();
+  }
+
+  /// What hops on this device.
+  Future<void> setHopMode(HopMode mode, List<String> domains) async {
+    settings
+      ..hopMode = mode
+      ..hopDomains = {for (final d in domains) ?cleanDomain(d)}.toList();
+    await saveSettings();
   }
 
   /// [user]: the user asked for it (rather than an automatic resume), so a
@@ -512,19 +556,57 @@ class AppController extends ChangeNotifier {
   }
 
   /// Signs in to a server (again, when [url] is one already added).
-  /// [trust]: a certificate fingerprint the user confirmed.
+  /// [trust]: a certificate fingerprint the user confirmed. Throws
+  /// `passkey` when the passkey comes next: open its page in the browser
+  /// and call [waitPasskey].
   Future<AdminServer> signIn(String url, String username, String password, {String? trust}) async {
     final base = AdminClient.normalize(url);
     final old = servers.where((e) => e.url == base).firstOrNull;
-    final s = await AdminClient.login(
-      base,
-      username,
-      password,
-      pin: trust ?? old?.certSha256 ?? _knownPin(base),
-      proxyPort: connected ? settings.mixedPort : null,
-    );
+    final pin = trust ?? old?.certSha256 ?? _knownPin(base);
+    return _keep(() => AdminClient.login(base, username, password, pin: pin, proxyPort: _proxy), base, pin);
+  }
+
+  /// `vpnhub://admin?u=<panel>&c=<one-time code>[&fp=&pin=]`: the panel's
+  /// "add to the phone app" link. Throws `passkey` like [signIn].
+  Future<AdminServer> addServerLink(String link) async {
+    final q = Uri.parse(link).queryParameters;
+    final u = q['u'], code = q['c'];
+    if (u == null || code == null) throw const AdminException('這個連結不完整，請在面板再產生一個');
+    final base = AdminClient.normalize(u);
+    final old = servers.where((e) => e.url == base).firstOrNull;
+    final pin = q['fp'] ?? old?.certSha256 ?? _knownPin(base);
+    return _keep(() => AdminClient.codeLogin(base, code, pin: pin, proxyPort: _proxy), base, pin);
+  }
+
+  /// Panels waiting on a passkey: ticket -> (panel, pinned certificate).
+  final _passkeyWaits = <String, (String, String?)>{};
+
+  /// Finishes a sign-in once the browser has checked the passkey.
+  Future<AdminServer> waitPasskey(String ticket) async {
+    final w = _passkeyWaits[ticket];
+    if (w == null) throw const AdminException('登入已逾時，請再輸入一次密碼');
+    final (base, pin) = w;
+    try {
+      return await _keep(() => AdminClient.waitPasskey(base, ticket, pin: pin, proxyPort: _proxy), base, pin);
+    } finally {
+      _passkeyWaits.remove(ticket);
+    }
+  }
+
+  int? get _proxy => connected ? settings.mixedPort : null;
+
+  Future<AdminServer> _keep(Future<AdminServer> Function() signIn, String base, String? pin) async {
+    final AdminServer s;
+    try {
+      s = await signIn();
+    } on AdminException catch (e) {
+      final t = e.ticket;
+      if (e.code == 'passkey' && t != null) _passkeyWaits[t] = (base, pin);
+      rethrow;
+    }
     final i = servers.indexWhere((e) => e.id == s.id);
     if (i >= 0) {
+      if (s.username.isEmpty) s.username = servers[i].username;
       servers[i] = s;
     } else {
       servers.add(s);
@@ -544,8 +626,9 @@ class AppController extends ChangeNotifier {
   /// Calls a server's panel API. An expired sign-in clears the token,
   /// so the app asks for the password.
   Future<Object?> serverCall(AdminServer s, String method, String path, [Object? body]) async {
+    final c = admin(s);
     try {
-      return await admin(s).call(method, path, body);
+      return await c.call(method, path, body);
     } on AdminException catch (e) {
       if (e.code == 'expired' && s.token.isNotEmpty) {
         s.token = '';
@@ -553,6 +636,8 @@ class AppController extends ChangeNotifier {
         notifyListeners();
       }
       rethrow;
+    } finally {
+      if (c.renewed) await _saveServers();
     }
   }
 

@@ -12,6 +12,9 @@ struct ProfilesView: View {
     @State private var link = ""
     @State private var scanning = false
     @State private var removing: ProfileItem?
+    #if os(iOS) && canImport(CoreNFC)
+    @State private var nfc = NFCSession()
+    #endif
 
     var body: some View {
         List {
@@ -50,6 +53,15 @@ struct ProfilesView: View {
                     Label("貼上鏈接", systemImage: "doc.on.clipboard")
                 }
             }
+            #if canImport(CoreNFC)
+            if NFCSession.available {
+                ToolbarItem(placement: .primaryAction) {
+                    Button(action: readNFC) {
+                        Label("NFC 獲取", systemImage: "wave.3.right")
+                    }
+                }
+            }
+            #endif
         }
         #else
         .safeAreaInset(edge: .bottom) {
@@ -140,6 +152,21 @@ struct ProfilesView: View {
     private func update(_ p: ProfileItem) {
         model.fire("updateProfile", ["id": p.id], done: "已更新", failure: "更新失敗")
     }
+
+    #if os(iOS) && canImport(CoreNFC)
+    /// From an admin's Android phone (NFC 傳送) or a VPN-HUB sticker.
+    private func readNFC() {
+        Task {
+            do {
+                let link = try await nfc.read()
+                await model.importLink(link)
+            } catch let e as BackendError where e.code == "cancelled" {
+            } catch {
+                model.say("NFC 讀取失敗：\(error.localizedDescription)", error: true)
+            }
+        }
+    }
+    #endif
 
     private func paste() {
         #if os(iOS)

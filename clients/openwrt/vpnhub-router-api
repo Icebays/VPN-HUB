@@ -10,7 +10,7 @@
 #   POST ?op=select   {node}     node tag, "smart" or "auto"
 #   POST ?op=settings {enabled, selection, preference, bypass_cn, auto_report}
 #   GET  ?op=lan                 LAN devices with their mode + custom domain lists
-#   POST ?op=device   {mac, mode: global|split|direct, name}
+#   POST ?op=device   {mac, mode: global|split|direct|hop, name}
 #   POST ?op=domains  {proxy: [...], direct: [...]}   replaces both lists
 #   POST ?op=unpair              forget the calling device
 #
@@ -186,10 +186,11 @@ device)
 	reply "200 OK" '{"ok":true}'
 	;;
 domains)
-	# {"proxy":[...],"direct":[...]}: replaces both lists.
+	# {"proxy":[...],"direct":[...],"hop":[...]}: replaces the lists sent
+	# (an app that knows no "hop" list leaves it as it is).
 	need_auth; need_post
-	new_proxy=""; new_direct=""
-	for k in proxy direct; do
+	new_proxy=""; new_direct=""; new_hop=""; got_hop=0
+	for k in proxy direct hop; do
 		json_select "$k" 2>/dev/null || continue
 		json_get_keys keys
 		for i in $keys; do
@@ -198,16 +199,24 @@ domains)
 			[ -n "$d" ] || continue
 			echo "$d" | grep -qE '^([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)+[a-z0-9]([a-z0-9-]*[a-z0-9])?$|^[0-9.]+(/[0-9]{1,2})?$|^[0-9a-f:]+:[0-9a-f:]*(/[0-9]{1,3})?$' ||
 				fail "400 Bad Request" "無效的網域：$d"
-			if [ "$k" = proxy ]; then new_proxy="$new_proxy $d"; else new_direct="$new_direct $d"; fi
+			case $k in proxy) new_proxy="$new_proxy $d" ;; direct) new_direct="$new_direct $d" ;; hop) new_hop="$new_hop $d" ;; esac
 		done
+		[ "$k" = hop ] && got_hop=1
 		json_select ..
 	done
 	uci -q delete vpnhub_client.main.proxy_domain
 	uci -q delete vpnhub_client.main.direct_domain
+	if [ $got_hop = 1 ]; then
+		uci -q delete vpnhub_client.main.hop_domain
+		for d in $new_hop; do
+			case " $new_proxy " in *" $d "*) continue ;; esac
+			uci -q add_list "vpnhub_client.main.hop_domain=$d"
+		done
+	fi
 	for d in $new_proxy; do uci -q add_list "vpnhub_client.main.proxy_domain=$d"; done
 	for d in $new_direct; do
 		# A domain listed on both: the VPN list wins.
-		case " $new_proxy " in *" $d "*) continue ;; esac
+		case " $new_proxy $new_hop " in *" $d "*) continue ;; esac
 		uci -q add_list "vpnhub_client.main.direct_domain=$d"
 	done
 	uci -q commit vpnhub_client

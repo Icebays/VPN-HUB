@@ -4,14 +4,17 @@
 //   config device             one per LAN device with its own mode
 //     option mac  'aa:bb:cc:dd:ee:ff'
 //     option name 'iPad'
-//     option mode 'global' | 'direct'   (no section = split, the router default)
+//     option mode 'global' | 'direct' | 'hop'  (no section = split, the router default)
 //   config vpnhub 'main'
 //     list proxy_domain  'example.com'   always through the VPN
 //     list direct_domain 'bank.hk'       never through the VPN
+//     list hop_domain    'netflix.com'   through the VPN and on to the Multi Hop exit
 //
 // Rule order, inserted after the hub's sniff / DNS / private-address rules:
-// direct devices, direct domains, proxy domains, global devices, then the
-// hub's own rules (mainland bypass) and its final proxy.
+// direct devices, direct domains, hop domains, proxy domains, hop devices,
+// global devices, then the hub's own rules (mainland bypass) and its final
+// proxy. Without Multi Hop in the hub profile (no "hop" outbound), hop
+// devices and domains are treated as global / proxy.
 //
 //   ucode compose.uc <hub profile> <output>
 
@@ -46,21 +49,28 @@ function split_targets(list) {
 	return { domains, cidrs };
 }
 
-let global_macs = [], direct_macs = [];
+let has_hop = false;
+for (let o in as_list(profile.outbounds))
+	if (o.tag == 'hop') has_hop = true;
+
+let global_macs = [], direct_macs = [], hop_macs = [];
 ctx.foreach('vpnhub_client', 'device', (s) => {
 	const mac = lc(s.mac ?? '');
 	if (!match(mac, mac_re)) return;
-	if (s.mode == 'global') push(global_macs, mac);
+	if (s.mode == 'global' || (s.mode == 'hop' && !has_hop)) push(global_macs, mac);
 	else if (s.mode == 'direct') push(direct_macs, mac);
+	else if (s.mode == 'hop') push(hop_macs, mac);
 });
 
 const direct = split_targets(ctx.get('vpnhub_client', 'main', 'direct_domain'));
 const proxy = split_targets(ctx.get('vpnhub_client', 'main', 'proxy_domain'));
+const hop = split_targets(ctx.get('vpnhub_client', 'main', 'hop_domain'));
 
 const route = profile.route ??= {};
 const rules = route.rules ??= [];
 const proxy_tag = route.final ?? 'proxy';
 const direct_tag = 'direct';
+const hop_tag = has_hop ? 'hop' : proxy_tag;
 
 function target_rules(t, outbound) {
 	let r = [];
@@ -72,7 +82,9 @@ function target_rules(t, outbound) {
 let added = [];
 if (length(direct_macs)) push(added, { source_mac_address: direct_macs, action: 'route', outbound: direct_tag });
 push(added, ...target_rules(direct, direct_tag));
+push(added, ...target_rules(hop, hop_tag));
 push(added, ...target_rules(proxy, proxy_tag));
+if (length(hop_macs)) push(added, { source_mac_address: hop_macs, action: 'route', outbound: hop_tag });
 if (length(global_macs)) push(added, { source_mac_address: global_macs, action: 'route', outbound: proxy_tag });
 
 if (length(added)) {
@@ -87,24 +99,27 @@ if (length(added)) {
 }
 
 // MAC rules need sing-box to look LAN addresses up in the neighbour table.
-if (length(global_macs) || length(direct_macs))
+if (length(global_macs) || length(direct_macs) || length(hop_macs))
 	route.find_neighbor = true;
 
 // Resolve custom domains like their traffic goes: direct ones with the local
 // resolver, proxied ones with the remote one.
 const dns = profile.dns;
-if (dns && (length(direct.domains) || length(proxy.domains))) {
+const remote_domains = [...proxy.domains, ...hop.domains];
+if (dns && (length(direct.domains) || length(remote_domains))) {
 	let tags = {};
 	for (let s in as_list(dns.servers)) tags[s.tag] = true;
 	let dr = dns.rules ??= [];
 	let first = [];
 	if (length(direct.domains) && tags.local) push(first, { domain_suffix: direct.domains, action: 'route', server: 'local' });
-	if (length(proxy.domains) && tags.remote) push(first, { domain_suffix: proxy.domains, action: 'route', server: 'remote' });
+	if (length(remote_domains) && tags.remote) push(first, { domain_suffix: remote_domains, action: 'route', server: 'remote' });
 	splice(dr, 0, 0, ...first);
 }
 
 writefile(out, sprintf('%.J\n', profile));
-print(sprintf('%d device rule(s), %d direct and %d proxy target(s)\n',
-	length(global_macs) + length(direct_macs),
+print(sprintf('%d device rule(s), %d direct, %d proxy and %d hop target(s)%s\n',
+	length(global_macs) + length(direct_macs) + length(hop_macs),
 	length(direct.domains) + length(direct.cidrs),
-	length(proxy.domains) + length(proxy.cidrs)));
+	length(proxy.domains) + length(proxy.cidrs),
+	length(hop.domains) + length(hop.cidrs),
+	has_hop ? '' : ' (no Multi Hop in the hub profile)'));

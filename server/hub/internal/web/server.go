@@ -4,6 +4,7 @@ package web
 
 import (
 	"context"
+	"crypto/hmac"
 	"crypto/tls"
 	"embed"
 	"encoding/base64"
@@ -25,6 +26,7 @@ import (
 	"github.com/icebays/vpn-hub/server/hub/internal/core"
 	"github.com/icebays/vpn-hub/server/hub/internal/ddns"
 	"github.com/icebays/vpn-hub/server/hub/internal/geo"
+	"github.com/icebays/vpn-hub/server/hub/internal/hop"
 	"github.com/icebays/vpn-hub/server/hub/internal/hub"
 	"github.com/icebays/vpn-hub/server/hub/internal/update"
 )
@@ -39,9 +41,11 @@ type Server struct {
 	Updater *update.Updater
 	DDNS    *ddns.Updater
 	Geo     *geo.Detector
+	Hop     *hop.Manager
 
 	limMu sync.Mutex
 	fails map[string]*failure
+	pend  pendingStore
 }
 
 type failure struct {
@@ -68,11 +72,19 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("GET /s/{token}/wireguard.conf", noCache(http.HandlerFunc(s.handleSubWG)))
 	mux.Handle("GET /s/{token}/openvpn.ovpn", noCache(http.HandlerFunc(s.handleSubOVPN)))
 	mux.Handle("POST /s/{token}/report", noCache(http.HandlerFunc(s.handleSubReport)))
+	mux.Handle("GET /s/{token}/hop", noCache(http.HandlerFunc(s.handleSubHopGet)))
+	mux.Handle("PUT /s/{token}/hop", noCache(http.HandlerFunc(s.handleSubHopSet)))
+	mux.Handle("GET /s/open", noCache(http.HandlerFunc(s.handleOpenPage)))
+	mux.Handle("GET /s/{token}/open", noCache(http.HandlerFunc(s.handleSubOpen)))
 
 	// Admin API.
 	api := http.NewServeMux()
 	api.HandleFunc("POST /api/login", s.handleLogin)
 	api.HandleFunc("POST /api/logout", s.handleLogout)
+	api.HandleFunc("POST /api/login/passkey/begin", s.handlePasskeyLoginBegin)
+	api.HandleFunc("POST /api/login/passkey/finish", s.handlePasskeyLoginFinish)
+	api.HandleFunc("POST /api/login/code", s.handleCodeLogin)
+	api.HandleFunc("POST /api/login/poll", s.handlePasskeyPoll)
 	s.registerAPI(api, s.auth)
 
 	sub, _ := fs.Sub(staticFS, "static")
@@ -112,6 +124,20 @@ func (s *Server) registerAPI(api *http.ServeMux, wrap func(http.HandlerFunc) htt
 	api.HandleFunc("GET /api/ddns", wrap(s.handleDDNSGet))
 	api.HandleFunc("GET /api/location", wrap(s.handleLocationGet))
 	api.HandleFunc("POST /api/ddns/update", wrap(s.handleDDNSUpdate))
+	api.HandleFunc("GET /api/passkeys", wrap(s.handlePasskeys))
+	api.HandleFunc("POST /api/passkeys/begin", wrap(s.handlePasskeyRegisterBegin))
+	api.HandleFunc("POST /api/passkeys/finish", wrap(s.handlePasskeyRegisterFinish))
+	api.HandleFunc("DELETE /api/passkeys/{id}", wrap(s.handlePasskeyDelete))
+	api.HandleFunc("PUT /api/passkeys/required", wrap(s.handlePasskeyRequired))
+	api.HandleFunc("POST /api/passkeys/browser", wrap(s.handlePasskeyBrowser))
+	api.HandleFunc("POST /api/app-link", wrap(s.handleAppLink))
+	api.HandleFunc("GET /api/hop", wrap(s.handleHopGet))
+	api.HandleFunc("PUT /api/hop/nordvpn", wrap(s.handleHopNord))
+	api.HandleFunc("PUT /api/hop/surfshark", wrap(s.handleHopSurfshark))
+	api.HandleFunc("DELETE /api/hop/{provider}", wrap(s.handleHopProviderDelete))
+	api.HandleFunc("POST /api/hop/wireguard", wrap(s.handleHopWGAdd))
+	api.HandleFunc("DELETE /api/hop/wireguard/{id}", wrap(s.handleHopWGDelete))
+	api.HandleFunc("POST /api/hop/refresh", wrap(s.handleHopRefresh))
 }
 
 // ControlSocketPath is where the local CLI reaches a running server.
@@ -285,61 +311,103 @@ const cookieName = "vh_session"
 // appSessionDays is how long an app sign-in lasts.
 const appSessionDays = 90
 
-func (s *Server) sessionToken(user string, exp time.Time) string {
+// sessionToken signs "user|unix expiry|kind": kind "a" is an app token
+// (renewed while in use), "w" a browser session.
+func (s *Server) sessionToken(user string, exp time.Time, app bool) string {
 	var secret string
 	s.Hub.Store.Read(func(_ *core.Settings, st *core.State) { secret = st.SessionSecret + st.AdminPassHash })
-	payload := user + "|" + strconv.FormatInt(exp.Unix(), 10)
+	kind := "w"
+	if app {
+		kind = "a"
+	}
+	payload := user + "|" + strconv.FormatInt(exp.Unix(), 10) + "|" + kind
 	return base64.RawURLEncoding.EncodeToString([]byte(payload)) + "." + core.HMACHex(secret, payload)
 }
 
-func (s *Server) validSession(tok string) bool {
+// session is a valid sign-in token's contents.
+type session struct {
+	exp time.Time
+	app bool
+}
+
+func (s *Server) validSession(tok string) (session, bool) {
 	parts := strings.SplitN(tok, ".", 2)
 	if len(parts) != 2 {
-		return false
+		return session{}, false
 	}
 	raw, err := base64.RawURLEncoding.DecodeString(parts[0])
 	if err != nil {
-		return false
+		return session{}, false
 	}
-	f := strings.SplitN(string(raw), "|", 2)
-	if len(f) != 2 {
-		return false
+	f := strings.Split(string(raw), "|")
+	if len(f) != 2 && len(f) != 3 {
+		return session{}, false
 	}
 	exp, err := strconv.ParseInt(f[1], 10, 64)
 	if err != nil || time.Now().Unix() > exp {
-		return false
+		return session{}, false
 	}
 	var secret, admin string
 	s.Hub.Store.Read(func(_ *core.Settings, st *core.State) {
 		secret, admin = st.SessionSecret+st.AdminPassHash, st.AdminUser
 	})
-	if f[0] != admin {
-		return false
+	if f[0] != admin || !hmac.Equal([]byte(core.HMACHex(secret, string(raw))), []byte(parts[1])) {
+		return session{}, false
 	}
-	return core.HMACHex(secret, string(raw)) == parts[1]
+	se := session{exp: time.Unix(exp, 0)}
+	if len(f) == 3 {
+		se.app = f[2] == "a"
+	} else {
+		// Tokens from before the kind field: only app ones lasted longer.
+		se.app = time.Until(se.exp) > 13*time.Hour
+	}
+	return se, true
 }
+
+// requestToken is the token a request carries: the app's bearer token,
+// else the panel's cookie.
+func requestToken(r *http.Request) (tok string, bearer bool) {
+	if h := r.Header.Get("Authorization"); strings.HasPrefix(h, "Bearer ") {
+		return strings.TrimPrefix(h, "Bearer "), true
+	}
+	if c, err := r.Cookie(cookieName); err == nil {
+		return c.Value, false
+	}
+	return "", false
+}
+
+// renewAfter: an app token older than this is replaced, so an app in use
+// stays signed in.
+const renewAfter = 24 * time.Hour
 
 func (s *Server) auth(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		tok := ""
-		if c, err := r.Cookie(cookieName); err == nil {
-			tok = c.Value
-		}
-		if h := r.Header.Get("Authorization"); strings.HasPrefix(h, "Bearer ") {
-			tok = strings.TrimPrefix(h, "Bearer ")
-		}
-		if !s.validSession(tok) {
+		tok, bearer := requestToken(r)
+		se, ok := s.validSession(tok)
+		if !ok {
 			writeErr(w, http.StatusUnauthorized, errors.New("unauthorized"))
 			return
 		}
 		// CSRF: state-changing cookie requests must be same-origin JSON.
-		if r.Method != http.MethodGet && r.Header.Get("Authorization") == "" &&
+		if r.Method != http.MethodGet && !bearer &&
 			!strings.HasPrefix(r.Header.Get("Content-Type"), "application/json") {
 			writeErr(w, http.StatusBadRequest, errors.New("content-type must be application/json"))
 			return
 		}
+		if bearer && se.app && time.Until(se.exp) < appSessionDays*24*time.Hour-renewAfter {
+			s.renewHeaders(w)
+		}
 		next(w, r)
 	}
+}
+
+// renewHeaders hands the app a fresh token; it keeps the newest it sees.
+func (s *Server) renewHeaders(w http.ResponseWriter) {
+	var user string
+	s.Hub.Store.Read(func(_ *core.Settings, st *core.State) { user = st.AdminUser })
+	exp := time.Now().Add(appSessionDays * 24 * time.Hour)
+	w.Header().Set("X-VH-Token", s.sessionToken(user, exp, true))
+	w.Header().Set("X-VH-Expires", exp.UTC().Format(time.RFC3339))
 }
 
 func (s *Server) limited(ip string) bool {
@@ -393,17 +461,30 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	s.limMu.Lock()
 	delete(s.fails, ip)
 	s.limMu.Unlock()
+	if s.passkeyNeeded() {
+		// Second step: the page (or the app, through the browser) signs
+		// with a passkey against this ticket.
+		s.secondStep(w, user, req.App)
+		return
+	}
+	s.signIn(w, r, user, req.App)
+}
+
+// signIn sets the panel cookie and returns the token.
+func (s *Server) signIn(w http.ResponseWriter, r *http.Request, user string, app bool) {
 	exp := time.Now().Add(12 * time.Hour)
-	if req.App {
+	if app {
 		exp = time.Now().Add(appSessionDays * 24 * time.Hour)
 	}
-	tok := s.sessionToken(user, exp)
+	tok := s.sessionToken(user, exp, app)
 	set := s.settings()
-	http.SetCookie(w, &http.Cookie{
-		Name: cookieName, Value: tok, Path: set.Panel.Path, Expires: exp,
-		HttpOnly: true, SameSite: http.SameSiteStrictMode, Secure: s.secureRequest(r),
-	})
-	writeJSON(w, http.StatusOK, map[string]any{"token": tok, "expires": exp})
+	if !app {
+		http.SetCookie(w, &http.Cookie{
+			Name: cookieName, Value: tok, Path: set.Panel.Path, Expires: exp,
+			HttpOnly: true, SameSite: http.SameSiteStrictMode, Secure: s.secureRequest(r),
+		})
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"token": tok, "expires": exp, "user": user})
 }
 
 func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request) {

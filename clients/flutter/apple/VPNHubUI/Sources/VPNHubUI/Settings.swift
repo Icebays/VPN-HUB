@@ -33,6 +33,26 @@ struct SettingsView: View {
                 }
             }
 
+            if let p = model.state.active, p.canHop {
+                Section {
+                    NavigationLink {
+                        HopView()
+                    } label: {
+                        HStack(spacing: 12) {
+                            RowIcon(symbol: "point.3.connected.trianglepath.dotted", tint: .purple)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("多跳")
+                                Text(p.hopExit.map { "出口：\($0.label)" } ?? "經主機再連去其他國家")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+                    }
+                } header: {
+                    Text("高級")
+                }
+            }
+
             Section("VPN-HUB 路由器") {
                 Toggle(isOn: bind(s.autoPauseOnRouter, "auto_pause_on_router")) {
                     Text("在 VPN-HUB 路由器的網絡自動暫停")
