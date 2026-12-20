@@ -35,6 +35,14 @@ class ClashApi {
 
   Future<void> select(String group, String name) => _call('PUT', '/proxies/${Uri.encodeComponent(group)}', body: {'name': name});
 
+  /// Ends every open connection; apps open new ones through the current
+  /// line. A failure is ignored: the line has changed all the same.
+  Future<void> closeConnections() async {
+    try {
+      await _call('DELETE', '/connections');
+    } catch (_) {}
+  }
+
   /// Round-trip delay through a node in ms, or null when it failed.
   ///
   /// [url] must be https: sing-box silently replaces http URLs with its

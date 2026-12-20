@@ -817,11 +817,21 @@ class _Uptime extends StatefulWidget {
 }
 
 class _UptimeState extends State<_Uptime> {
-  late final Timer _tick = Timer.periodic(const Duration(seconds: 1), (_) => setState(() {}));
+  // Started in initState: a lazy (late) field would only start the timer
+  // when dispose first reads it, so the clock never ticked.
+  Timer? _tick;
+
+  @override
+  void initState() {
+    super.initState();
+    _tick = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (mounted) setState(() {});
+    });
+  }
 
   @override
   void dispose() {
-    _tick.cancel();
+    _tick?.cancel();
     super.dispose();
   }
 

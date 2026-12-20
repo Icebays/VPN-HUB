@@ -49,6 +49,12 @@ sh VPN-HUB-Client-OpenWrt-arm64/install.sh 'vpnhub://import?...'
 
 ## @TAG@ 有甚麼新東西
 
+**修正（v3.2.1）**
+
+- Android：「已連接」計時器每秒更新，唔使再轉頁先郁。
+- 自己揀線路後，舊連線即刻結束，App 會經新線路重新連接，唔會再卡喺失效嗰條線度。
+- 開 VPN 後 Chrome 打唔開 Google 等網站（「網頁可能暫時無法使用或已永久移至新網址」）：經 VPN 嘅 QUIC（UDP 443）而家會被拒絕，瀏覽器會即刻改用 HTTPS（TCP）。新 App 連舊伺服器都有效；伺服器在管理面板更新後亦會自動加入呢條規則。
+
 **iPhone 和 Mac 改為原生 App**
 
 - 所有畫面用 Apple 的 SwiftUI 重寫：系統本身的分頁列、導航列、按鈕、清單、設定表單、開關和彈出視窗，iOS 26 / macOS 26 起自動變成 Liquid Glass。

@@ -8,6 +8,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'dart:io';
 
 import 'core/clash_api.dart';
+import 'core/profile_fix.dart';
 import 'core/diagnosis.dart';
 import 'core/vpn_core.dart';
 import 'geo.dart';
@@ -308,7 +309,7 @@ class AppController extends ChangeNotifier {
       await hub.refreshInfo();
       await _save();
     } catch (_) {}
-    return cfg;
+    return withoutProxiedQuic(cfg);
   }
 
   /// [user]: the user asked for it (rather than an automatic resume), so a
@@ -586,6 +587,11 @@ class AppController extends ChangeNotifier {
       await clash.select('proxy', tag);
       selectedNode = tag;
       if (manual) {
+        // Open connections stay on the line they started on (the profile
+        // keeps them when the line changes by itself). When the user picks
+        // a line, usually because this one stopped working, end them so
+        // apps reconnect through the new one at once.
+        await clash.closeConnections();
         final mode = tag == 'auto' ? SelectionMode.auto : SelectionMode.manual;
         if (settings.selection != mode) {
           settings.selection = mode;
