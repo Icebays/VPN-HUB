@@ -71,6 +71,10 @@ struct HopExitItem: Decodable, Identifiable, Equatable {
     var providerLabel: String
     var label: String
     var country: String?
+    var countryName: String?
+    var city: String?
+    /// The continent, for the list (亞洲, 歐洲 …).
+    var region: String
     var load: Int?
     var ready: Bool
     var server: String?
@@ -84,6 +88,9 @@ struct HopExitItem: Decodable, Identifiable, Equatable {
         providerLabel = (try? c.decode(String.self, forKey: .providerLabel)) ?? provider
         label = (try? c.decode(String.self, forKey: .label)) ?? id
         country = try? c.decodeIfPresent(String.self, forKey: .country)
+        countryName = try? c.decodeIfPresent(String.self, forKey: .countryName)
+        city = try? c.decodeIfPresent(String.self, forKey: .city)
+        region = (try? c.decode(String.self, forKey: .region)) ?? "其他"
         load = try? c.decodeIfPresent(Int.self, forKey: .load)
         ready = (try? c.decode(Bool.self, forKey: .ready)) ?? false
         server = try? c.decodeIfPresent(String.self, forKey: .server)
@@ -91,13 +98,10 @@ struct HopExitItem: Decodable, Identifiable, Equatable {
         at = try? c.decodeIfPresent(Coord.self, forKey: .at)
     }
 
-    enum K: String, CodingKey { case id, provider, providerLabel, label, country, load, ready, server, error, at }
+    enum K: String, CodingKey { case id, provider, providerLabel, label, country, countryName, city, region, load, ready, server, error, at }
 
-    /// The flag of [country], if there is one.
-    var flag: String {
-        guard let cc = country?.uppercased(), cc.count == 2 else { return "🌐" }
-        return String(String.UnicodeScalarView(cc.unicodeScalars.compactMap { UnicodeScalar(127397 + $0.value) }))
-    }
+    /// Ready and least busy first.
+    var score: Int { (ready && error == nil ? 0 : 1000) + (load ?? 50) }
 }
 
 struct SettingsItem: Codable, Equatable {
@@ -311,6 +315,7 @@ enum Phase: Equatable {
 public final class AppModel: ObservableObject {
     @Published private(set) var state = AppState()
     @Published private(set) var world: WorldOutline?
+    @Published private(set) var flags: FlagAtlas?
 
     /// A short message at the top (result of an action).
     @Published var toast: Toast?
@@ -346,6 +351,7 @@ public final class AppModel: ObservableObject {
             if !self.ready {
                 self.ready = true
                 self.loadMap()
+                self.loadFlags()
             }
         }
         Task { [weak self] in
@@ -358,6 +364,20 @@ public final class AppModel: ObservableObject {
     }
 
     private var loadingMap = false
+    private var loadingFlags = false
+
+    /// Loads the country flags once; again if it failed.
+    func loadFlags() {
+        guard flags == nil, !loadingFlags, ready else { return }
+        loadingFlags = true
+        Task {
+            defer { loadingFlags = false }
+            if let png = try? await backend.call("flagImage", nil) as? Data,
+               let index = try? await backend.call("flagIndex", nil) as? String {
+                flags = FlagAtlas(png: png, index: index)
+            }
+        }
+    }
 
     /// Loads the world outline once; again if it failed.
     func loadMap() {

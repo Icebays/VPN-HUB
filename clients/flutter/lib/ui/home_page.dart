@@ -8,7 +8,9 @@ import '../controller.dart';
 import '../core/diagnosis.dart';
 import '../geo.dart';
 import '../models.dart';
+import 'flag.dart';
 import 'glass.dart';
+import 'hop_page.dart';
 import 'world_map.dart';
 import 'router_page.dart';
 import 'theme.dart';
@@ -218,15 +220,13 @@ class _WideStage extends StatelessWidget {
                 child: ListView(
                   padding: const EdgeInsets.fromLTRB(18, 10, 18, 22),
                   children: [
-                    _Header(controller: c, sidebar: sidebar),
+                    _Header(controller: c, sidebar: sidebar, pill: c.active != null),
                     if (c.message != null) _Message(text: c.message!),
                     if (c.lanRouter != null) ...[const SizedBox(height: 8), _RouterCard(controller: c)],
                     const SizedBox(height: 10),
                     _VpnBox(controller: c),
                     const SizedBox(height: 18),
                     _NetworkCard(controller: c),
-                    const SectionTitle('線路'),
-                    NodeList(controller: c),
                     ...activityList(context, c),
                   ],
                 ),
@@ -446,7 +446,8 @@ class _Header extends StatelessWidget {
   final AppController controller;
   final bool sidebar;
 
-  /// The network pill (phones; the wide layout has the network card).
+  /// The line button: the line in use and the network's state; opens
+  /// the lines.
   final bool pill;
 
   @override
@@ -466,7 +467,7 @@ class _Header extends StatelessWidget {
             ),
           ],
           const Spacer(),
-          if (pill) _NetworkPill(controller: controller),
+          if (pill) _LinePill(controller: controller),
           if (controller.connected)
             IconButton(
               tooltip: '重新偵測線路',
@@ -564,10 +565,10 @@ String _title(_State s) => switch (s) {
   _State.off => '未受保護',
 };
 
-// ---------- network pill (phones) ----------
+// ---------- line button (top right) ----------
 
-class _NetworkPill extends StatelessWidget {
-  const _NetworkPill({required this.controller});
+class _LinePill extends StatelessWidget {
+  const _LinePill({required this.controller});
   final AppController controller;
 
   @override
@@ -575,16 +576,25 @@ class _NetworkPill extends StatelessWidget {
     final c = controller;
     final t = Theme.of(context).textTheme;
     final (text, color) = switch (c.connected ? c.diagnosis?.condition ?? NetCondition.unknown : NetCondition.unknown) {
-      NetCondition.normal => ('正常', Hue.ok),
+      NetCondition.normal => ('網絡正常', Hue.ok),
       NetCondition.udpRestricted => ('UDP 受限', Hue.amber),
       NetCondition.serverUnreachable => ('伺服器無法連接', Hue.coral),
       NetCondition.offline => ('沒有網絡', Hue.coral),
-      NetCondition.unknown => (c.connected ? '偵測中' : '網絡', Hue.muted),
+      NetCondition.unknown => (c.connected ? '偵測中' : '未連接', Hue.muted),
     };
-    final icon = const {'wifi': Icons.wifi, 'cellular': Icons.signal_cellular_alt, 'ethernet': Icons.settings_ethernet}[c.networkType] ?? Icons.language;
+    final mode = c.settings.selection;
+    final current = c.selectedNode == 'auto' ? c.autoNode : c.selectedNode;
+    final node = c.connected && current != null ? c.active?.nodeByTag(current) : null;
+    final name = node != null
+        ? NodeInfo.protoLabel(node.proto)
+        : switch (mode) {
+            SelectionMode.smart => '智能選擇',
+            SelectionMode.auto => '最低延遲',
+            SelectionMode.manual => '手動選擇',
+          };
     return Semantics(
       button: true,
-      label: '網絡狀況：$text',
+      label: '線路：$name，$text',
       excludeSemantics: true,
       child: Material(
         color: Hue.card.withValues(alpha: .9),
@@ -595,20 +605,38 @@ class _NetworkPill extends StatelessWidget {
           child: ConstrainedBox(
             constraints: const BoxConstraints(minHeight: 44),
             child: Padding(
-              padding: const EdgeInsets.fromLTRB(12, 0, 8, 0),
+              padding: const EdgeInsets.fromLTRB(12, 4, 8, 4),
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Icon(icon, size: 17, color: Hue.muted),
+                  Icon(mode == SelectionMode.manual ? Icons.alt_route : Icons.bolt, size: 18, color: Hue.accent),
                   const SizedBox(width: 6),
-                  Container(
-                    width: 7,
-                    height: 7,
-                    decoration: BoxDecoration(shape: BoxShape.circle, color: color),
+                  Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text('線路', style: t.labelSmall?.copyWith(color: Hue.muted, height: 1.1)),
+                          const SizedBox(width: 5),
+                          Container(
+                            width: 6,
+                            height: 6,
+                            decoration: BoxDecoration(shape: BoxShape.circle, color: color),
+                          ),
+                          const SizedBox(width: 3),
+                          Text(text, style: t.labelSmall?.copyWith(color: color == Hue.muted ? Hue.muted : color, height: 1.1)),
+                        ],
+                      ),
+                      Text(
+                        name,
+                        style: t.labelLarge?.copyWith(color: Hue.text, fontWeight: FontWeight.w700, height: 1.2),
+                      ),
+                    ],
                   ),
-                  const SizedBox(width: 6),
-                  Text(text, style: t.labelLarge?.copyWith(color: Hue.text)),
-                  Icon(Icons.chevron_right, size: 18, color: Hue.muted),
+                  const SizedBox(width: 2),
+                  Icon(Icons.expand_more, size: 20, color: Hue.muted),
                 ],
               ),
             ),
@@ -619,7 +647,8 @@ class _NetworkPill extends StatelessWidget {
   }
 }
 
-/// Bottom sheet with the network card, the lines and the recent events.
+/// The line button's sheet: every line, the selection mode and the
+/// network's state, then the recent events.
 Future<void> showNetworkSheet(BuildContext context, AppController c) => showModalBottomSheet<void>(
   context: context,
   isScrollControlled: true,
@@ -635,11 +664,11 @@ Future<void> showNetworkSheet(BuildContext context, AppController c) => showModa
         controller: scroll,
         padding: EdgeInsets.fromLTRB(18, 0, 18, MediaQuery.paddingOf(context).bottom + 18),
         children: [
-          Text('網絡', style: Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w700)),
+          Text('線路', style: Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w700)),
           const SizedBox(height: 14),
+          NodeList(controller: c, onPicked: () => Navigator.of(context).pop()),
+          const SectionTitle('網絡'),
           _NetworkCard(controller: c),
-          const SectionTitle('線路'),
-          NodeList(controller: c),
           ...activityList(context, c),
         ],
       ),
@@ -804,8 +833,7 @@ class _VpnBoxState extends State<_VpnBox> {
               sub: hosts > 1 ? '${host()} · 共 $hosts 部主機' : host(),
               onTap: () => showHostPicker(context, c),
             ),
-            const Divider(indent: 60, endIndent: 12),
-            _LineRow(controller: c),
+            if (p.hopEnabled) ...[const Divider(indent: 60, endIndent: 12), _CountryRow(controller: c)],
             const SizedBox(height: 10),
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 10),
@@ -870,8 +898,11 @@ class _UptimeState extends State<_Uptime> {
 /// A tappable row of the connection card: what it is, the current
 /// choice, and a chevron to change it.
 class _PickRow extends StatelessWidget {
-  const _PickRow({required this.icon, required this.label, required this.title, required this.sub, required this.onTap});
+  const _PickRow({required this.icon, required this.label, required this.title, required this.sub, required this.onTap, this.leading});
   final IconData icon;
+
+  /// Drawn in the tile in place of [icon], e.g. a flag.
+  final Widget? leading;
   final String label, title, sub;
   final VoidCallback onTap;
 
@@ -891,8 +922,12 @@ class _PickRow extends StatelessWidget {
               Container(
                 width: 40,
                 height: 40,
-                decoration: BoxDecoration(color: Hue.raised, borderRadius: BorderRadius.circular(12)),
-                child: Icon(icon, color: Hue.accent, size: 21),
+                alignment: Alignment.center,
+                decoration: ShapeDecoration(
+                  color: Hue.raised,
+                  shape: RoundedSuperellipseBorder(borderRadius: BorderRadius.circular(12)),
+                ),
+                child: leading ?? Icon(icon, color: Hue.accent, size: 21),
               ),
               const SizedBox(width: 12),
               Expanded(
@@ -918,31 +953,30 @@ class _PickRow extends StatelessWidget {
   }
 }
 
-/// The line in use; opens the line picker.
-class _LineRow extends StatelessWidget {
-  const _LineRow({required this.controller});
+/// Multi Hop: the country traffic goes on to from the host; opens the
+/// exit list. Shown only when the admin allows Multi Hop.
+class _CountryRow extends StatelessWidget {
+  const _CountryRow({required this.controller});
   final AppController controller;
 
   @override
   Widget build(BuildContext context) {
     final c = controller;
-    final mode = c.settings.selection;
-    final current = c.selectedNode == 'auto' ? c.autoNode : c.selectedNode;
-    final node = c.connected && current != null ? c.active?.nodeByTag(current) : null;
-    final delay = node == null ? null : c.delays[node.tag];
-    final modeLabel = switch (mode) {
-      SelectionMode.smart => '智能選擇',
-      SelectionMode.auto => '最低延遲',
-      SelectionMode.manual => '手動選擇',
-    };
+    final e = c.active?.hopExit;
+    final off = c.settings.hopMode == HopMode.off;
     return _PickRow(
-      icon: mode == SelectionMode.manual ? Icons.alt_route : Icons.bolt,
-      label: '線路',
-      title: node == null ? modeLabel : NodeInfo.protoLabel(node.proto),
-      sub: node == null
-          ? (c.connected ? '正在挑選線路…' : '${c.active?.nodes.length ?? 0} 條線路可用')
-          : '$modeLabel · ${node.network.toUpperCase()} ${node.portLabel}${delay != null ? ' · $delay ms' : ''}',
-      onTap: () => showLinePicker(context, c),
+      leading: FlagIcon(e?.country, width: 30),
+      icon: Icons.public,
+      label: '國家',
+      title: e == null ? '不經其他國家' : hopExitLabel(e, e.country == null ? null : World.loaded?.countryName(Spot(country: e.country))),
+      sub: e == null
+          ? '經主機再連去其他國家，按此選擇'
+          : e.error != null
+          ? '出口未能連線'
+          : off
+          ? '這部裝置已關閉多跳'
+          : '${e.providerLabel}${e.load == null ? '' : ' · 負載 ${e.load}%'}',
+      onTap: () => pickHopExit(context, c),
     );
   }
 }

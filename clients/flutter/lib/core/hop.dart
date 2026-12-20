@@ -154,3 +154,33 @@ String hopExitLabel(HopExit? e, [String? countryZh]) {
   final city = e.city ?? '';
   return city.isEmpty || city == c ? c : '$c $city';
 }
+
+/// Where a country is, for the exit list: about 100 countries and
+/// several hundred cities read better by continent.
+const hopRegions = ['亞洲', '北美洲', '歐洲', '大洋洲', '中南美洲', '非洲', '其他'];
+
+const _regionCodes = {
+  '亞洲': 'AE AF AM AZ BD BH BN BT CN CY GE HK ID IL IN IQ IR JO JP KG KH KP KR KW KZ LA LB LK MM MN MO MV MY NP OM PH PK PS QA SA SG SY TH TJ TL TM TR TW UZ VN YE',
+  '歐洲': 'AD AL AT AX BA BE BG BY CH CZ DE DK EE ES FI FO FR GB GG GI GR HR HU IE IM IS IT JE LI LT LU LV MC MD ME MK MT NL NO PL PT RO RS RU SE SI SK SM UA UK VA XK',
+  '北美洲': 'BM CA GL MX PM US',
+  '中南美洲': 'AG AI AR AW BB BL BO BQ BR BS BZ CL CO CR CU CW DM DO EC FK GD GF GP GT GY HN HT JM KN KY LC MF MQ MS NI PA PE PR PY SR SV SX TC TT UY VC VE VG VI',
+  '非洲': 'AO BF BI BJ BW CD CF CG CI CM CV DJ DZ EG EH ER ET GA GH GM GN GQ GW KE KM LR LS LY MA MG ML MR MU MW MZ NA NE NG RE RW SC SD SH SL SN SO SS ST SZ TD TG TN TZ UG YT ZA ZM ZW',
+  '大洋洲': 'AS AU CK FJ FM GU KI MH MP NC NF NR NU NZ PF PG PN PW SB TK TO TV VU WF WS',
+};
+
+final _regionOf = {
+  for (final e in _regionCodes.entries)
+    for (final c in e.value.split(' ')) c: e.key,
+};
+
+/// The continent of [country] (an ISO code), one of [hopRegions].
+String hopRegion(String? country) => _regionOf[country?.toUpperCase()] ?? '其他';
+
+/// Countries people near China pick most, shown first.
+const hopRecommended = ['JP', 'TW', 'SG', 'HK', 'US', 'KR', 'GB'];
+
+/// The exit to use when the user picks only a country: ready, least busy.
+HopExit hopBest(List<HopExit> list) {
+  int score(HopExit e) => (e.ready && e.error == null ? 0 : 1000) + (e.load ?? 50);
+  return list.reduce((a, b) => score(b) < score(a) ? b : a);
+}

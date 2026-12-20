@@ -4,7 +4,7 @@ library;
 import 'core/hop.dart';
 import 'geo.dart';
 
-export 'core/hop.dart' show HopExit, HopMode, hopExitLabel, cleanDomain;
+export 'core/hop.dart' show HopExit, HopMode, hopExitLabel, cleanDomain, hopRegion, hopRegions, hopRecommended, hopBest;
 
 /// One connectable node, as reported by the hub's `/s/<token>/info`.
 class NodeInfo {

@@ -399,11 +399,11 @@ void main() {
     final homeFade = tester.renderObject<RenderAnimatedOpacity>(find.ancestor(of: find.byType(HomePage), matching: find.byType(AnimatedOpacity)).first);
     expect(homeFade.opacity.value, 0, reason: 'the home page is still painted');
 
-    // The line picker (bottom sheet), from a fresh app on the home tab.
+    // The lines (bottom sheet), from the line button at the top right.
     await tester.pumpWidget(const SizedBox());
     await tester.pumpWidget(frame(c, phone));
     await tester.pump(const Duration(seconds: 1));
-    await tester.tap(find.byIcon(Icons.chevron_right).hitTestable().at(1));
+    await tester.tap(find.byIcon(Icons.expand_more).hitTestable().first);
     await tester.pump(const Duration(seconds: 1));
     await shot(tester, 'phone-lines');
     await tester.pumpWidget(const SizedBox());

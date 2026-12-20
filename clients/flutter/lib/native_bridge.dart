@@ -68,6 +68,9 @@ class NativeBridge {
     'providerLabel': e.providerLabel,
     'label': _exitLabel(e),
     'country': e.country,
+    'countryName': e.country == null ? null : _world?.countryName(Spot(country: e.country)) ?? e.countryName,
+    'city': e.city,
+    'region': hopRegion(e.country),
     'load': e.load,
     'ready': e.ready,
     'server': e.server,
@@ -175,6 +178,12 @@ class NativeBridge {
       case 'mapData':
         final b = await rootBundle.load('assets/map/world.bin');
         return b.buffer.asUint8List(b.offsetInBytes, b.lengthInBytes);
+      // Country flags: one image of cells, and the cell size and codes.
+      case 'flagImage':
+        final b = await rootBundle.load('assets/map/flags.png');
+        return b.buffer.asUint8List(b.offsetInBytes, b.lengthInBytes);
+      case 'flagIndex':
+        return rootBundle.loadString('assets/map/flags.txt');
       case 'connect':
         await c.connect(user: true);
       case 'disconnect':

@@ -86,18 +86,54 @@ public final class DemoBackend: Backend {
     ]
 
     private static let exits: [[String: Any]] = [
-        ["id": "surfshark:kr-seo", "provider": "surfshark", "providerLabel": "Surfshark", "label": "南韓 首爾", "country": "KR",
-         "load": 31, "ready": true, "server": "kr-seo.prod.surfshark.com", "at": ["lon": 126.98, "lat": 37.57]],
-        ["id": "surfshark:jp-tok", "provider": "surfshark", "providerLabel": "Surfshark", "label": "日本 東京", "country": "JP",
-         "load": 23, "ready": true, "server": "jp-tok.prod.surfshark.com", "at": ["lon": 139.69, "lat": 35.69]],
-        ["id": "nordvpn:8971", "provider": "nordvpn", "providerLabel": "NordVPN", "label": "美國 洛杉磯", "country": "US",
-         "load": 41, "ready": true, "at": ["lon": -118.24, "lat": 34.05]],
-        ["id": "surfshark:uk-lon", "provider": "surfshark", "providerLabel": "Surfshark", "label": "英國 倫敦", "country": "GB",
-         "load": 35, "ready": true, "at": ["lon": -0.13, "lat": 51.51]],
-        ["id": "surfshark:de-fra", "provider": "surfshark", "providerLabel": "Surfshark", "label": "德國 法蘭克福", "country": "DE",
-         "load": 18, "ready": true, "at": ["lon": 8.68, "lat": 50.11]],
-        ["id": "wireguard:a1", "provider": "wireguard", "providerLabel": "WireGuard", "label": "Proton 瑞士", "country": "CH",
-         "ready": true, "at": ["lon": 8.54, "lat": 47.37]],
+        ["id": "surfshark:kr-seo", "provider": "surfshark", "providerLabel": "Surfshark", "label": "南韓 首爾", "country": "KR", "countryName": "南韓",
+         "city": "首爾", "region": "亞洲", "load": 31, "ready": true, "at": ["lon": 126.98, "lat": 37.57]],
+        ["id": "surfshark:jp-tok", "provider": "surfshark", "providerLabel": "Surfshark", "label": "日本 東京", "country": "JP", "countryName": "日本",
+         "city": "東京", "region": "亞洲", "load": 23, "ready": true, "at": ["lon": 139.69, "lat": 35.69]],
+        ["id": "nordvpn:jp-osa", "provider": "nordvpn", "providerLabel": "NordVPN", "label": "日本 大阪", "country": "JP", "countryName": "日本",
+         "city": "大阪", "region": "亞洲", "load": 17, "ready": true, "at": ["lon": 135.5, "lat": 34.69]],
+        ["id": "surfshark:tw-tpe", "provider": "surfshark", "providerLabel": "Surfshark", "label": "台灣 台北", "country": "TW", "countryName": "台灣",
+         "city": "台北", "region": "亞洲", "load": 44, "ready": true, "at": ["lon": 121.56, "lat": 25.04]],
+        ["id": "surfshark:sg-sng", "provider": "surfshark", "providerLabel": "Surfshark", "label": "新加坡", "country": "SG", "countryName": "新加坡",
+         "city": "新加坡", "region": "亞洲", "load": 38, "ready": true, "at": ["lon": 103.82, "lat": 1.35]],
+        ["id": "nordvpn:hk-hkg", "provider": "nordvpn", "providerLabel": "NordVPN", "label": "香港", "country": "HK", "countryName": "香港",
+         "city": "香港", "region": "亞洲", "load": 52, "ready": true, "at": ["lon": 114.17, "lat": 22.32]],
+        ["id": "surfshark:th-bkk", "provider": "surfshark", "providerLabel": "Surfshark", "label": "泰國 曼谷", "country": "TH", "countryName": "泰國",
+         "city": "曼谷", "region": "亞洲", "load": 12, "ready": true, "at": ["lon": 100.5, "lat": 13.75]],
+        ["id": "surfshark:in-mum", "provider": "surfshark", "providerLabel": "Surfshark", "label": "印度 孟買", "country": "IN", "countryName": "印度",
+         "city": "孟買", "region": "亞洲", "load": 20, "ready": true, "at": ["lon": 72.88, "lat": 19.08]],
+        ["id": "surfshark:ae-dxb", "provider": "surfshark", "providerLabel": "Surfshark", "label": "阿拉伯聯合酋長國 杜拜", "country": "AE", "countryName": "阿拉伯聯合酋長國",
+         "city": "杜拜", "region": "亞洲", "load": 9, "ready": true, "at": ["lon": 55.27, "lat": 25.2]],
+        ["id": "nordvpn:us-lax", "provider": "nordvpn", "providerLabel": "NordVPN", "label": "美國 洛杉磯", "country": "US", "countryName": "美國",
+         "city": "洛杉磯", "region": "北美洲", "load": 41, "ready": true, "at": ["lon": -118.24, "lat": 34.05]],
+        ["id": "surfshark:us-nyc", "provider": "surfshark", "providerLabel": "Surfshark", "label": "美國 紐約", "country": "US", "countryName": "美國",
+         "city": "紐約", "region": "北美洲", "load": 36, "ready": true, "at": ["lon": -74.01, "lat": 40.71]],
+        ["id": "surfshark:us-den", "provider": "surfshark", "providerLabel": "Surfshark", "label": "美國 丹佛", "country": "US", "countryName": "美國",
+         "city": "丹佛", "region": "北美洲", "load": 14, "ready": true, "at": ["lon": -104.99, "lat": 39.74]],
+        ["id": "surfshark:ca-tor", "provider": "surfshark", "providerLabel": "Surfshark", "label": "加拿大 多倫多", "country": "CA", "countryName": "加拿大",
+         "city": "多倫多", "region": "北美洲", "load": 22, "ready": true, "at": ["lon": -79.38, "lat": 43.65]],
+        ["id": "surfshark:mx-qro", "provider": "surfshark", "providerLabel": "Surfshark", "label": "墨西哥 克雷塔羅", "country": "MX", "countryName": "墨西哥",
+         "city": "克雷塔羅", "region": "北美洲", "load": 11, "ready": true, "at": ["lon": -100.39, "lat": 20.59]],
+        ["id": "surfshark:uk-lon", "provider": "surfshark", "providerLabel": "Surfshark", "label": "英國 倫敦", "country": "GB", "countryName": "英國",
+         "city": "倫敦", "region": "歐洲", "load": 35, "ready": true, "at": ["lon": -0.13, "lat": 51.51]],
+        ["id": "surfshark:de-fra", "provider": "surfshark", "providerLabel": "Surfshark", "label": "德國 法蘭克福", "country": "DE", "countryName": "德國",
+         "city": "法蘭克福", "region": "歐洲", "load": 18, "ready": true, "at": ["lon": 8.68, "lat": 50.11]],
+        ["id": "nordvpn:fr-par", "provider": "nordvpn", "providerLabel": "NordVPN", "label": "法國 巴黎", "country": "FR", "countryName": "法國",
+         "city": "巴黎", "region": "歐洲", "load": 27, "ready": true, "at": ["lon": 2.35, "lat": 48.86]],
+        ["id": "surfshark:nl-ams", "provider": "surfshark", "providerLabel": "Surfshark", "label": "荷蘭 阿姆斯特丹", "country": "NL", "countryName": "荷蘭",
+         "city": "阿姆斯特丹", "region": "歐洲", "load": 33, "ready": true, "at": ["lon": 4.9, "lat": 52.37]],
+        ["id": "surfshark:es-mad", "provider": "surfshark", "providerLabel": "Surfshark", "label": "西班牙 馬德里", "country": "ES", "countryName": "西班牙",
+         "city": "馬德里", "region": "歐洲", "load": 15, "ready": true, "at": ["lon": -3.7, "lat": 40.42]],
+        ["id": "surfshark:au-syd", "provider": "surfshark", "providerLabel": "Surfshark", "label": "澳洲 悉尼", "country": "AU", "countryName": "澳洲",
+         "city": "悉尼", "region": "大洋洲", "load": 26, "ready": true, "at": ["lon": 151.21, "lat": -33.87]],
+        ["id": "surfshark:nz-akl", "provider": "surfshark", "providerLabel": "Surfshark", "label": "新西蘭 奧克蘭", "country": "NZ", "countryName": "新西蘭",
+         "city": "奧克蘭", "region": "大洋洲", "load": 8, "ready": true, "at": ["lon": 174.76, "lat": -36.85]],
+        ["id": "surfshark:br-sao", "provider": "surfshark", "providerLabel": "Surfshark", "label": "巴西 聖保羅", "country": "BR", "countryName": "巴西",
+         "city": "聖保羅", "region": "中南美洲", "load": 19, "ready": true, "at": ["lon": -46.63, "lat": -23.55]],
+        ["id": "surfshark:za-jnb", "provider": "surfshark", "providerLabel": "Surfshark", "label": "南非 約翰內斯堡", "country": "ZA", "countryName": "南非",
+         "city": "約翰內斯堡", "region": "非洲", "load": 13, "ready": true, "at": ["lon": 28.05, "lat": -26.2]],
+        ["id": "wireguard:a1", "provider": "wireguard", "providerLabel": "WireGuard", "label": "Proton 瑞士", "country": "CH", "countryName": "瑞士",
+         "city": "Proton 瑞士", "region": "歐洲", "ready": true, "at": ["lon": 8.54, "lat": 47.37]],
     ]
 
     private var profiles: [[String: Any]] {
@@ -153,6 +189,10 @@ public final class DemoBackend: Backend {
         switch method {
         case "state": return state
         case "mapData": return mapData
+        case "flagImage":
+            return Bundle.main.url(forResource: "flags", withExtension: "png").flatMap { try? Data(contentsOf: $0) }
+        case "flagIndex":
+            return Bundle.main.url(forResource: "flags", withExtension: "txt").flatMap { try? String(contentsOf: $0, encoding: .utf8) }
         case "connect":
             await set("connecting")
             await set("connected", after: 1.6)

@@ -86,26 +86,40 @@ struct PlaceChip: View {
     }
 }
 
-/// The network's state; opens the details.
-struct NetworkChip: View {
+/// The line button: the line in use, the network's state, and a clear
+/// "線路" label; opens the lines.
+struct LineChip: View {
     @EnvironmentObject var model: AppModel
     let action: () -> Void
 
     var body: some View {
         let s = model.state
         let cond = condition(s)
+        let name = lineName(s)
         Button(action: action) {
-            HStack(spacing: 6) {
-                Image(systemName: networkSymbol(s.networkType)).foregroundStyle(.secondary)
-                Circle().fill(cond.1).frame(width: 7, height: 7)
-                Text(s.connected ? cond.0 : "網絡").font(.subheadline.weight(.semibold))
+            HStack(spacing: 7) {
+                Image(systemName: s.settings.selection == "manual" ? "arrow.triangle.branch" : "bolt.fill")
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(Color.brand)
+                VStack(alignment: .leading, spacing: 0) {
+                    HStack(spacing: 4) {
+                        Text("線路").foregroundStyle(.secondary)
+                        Circle().fill(cond.1).frame(width: 6, height: 6)
+                        Text(s.connected ? cond.0 : "未連接").foregroundStyle(s.connected ? cond.1 : Color.secondary)
+                    }
+                    .font(.caption2.weight(.medium))
+                    Text(name).font(.subheadline.weight(.bold)).lineLimit(1)
+                }
+                Image(systemName: "chevron.down").font(.caption.weight(.bold)).foregroundStyle(.secondary)
             }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 9)
+            .padding(.leading, 13)
+            .padding(.trailing, 12)
+            .padding(.vertical, 6)
             .glassBackground(Capsule())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel("網絡狀況：\(cond.0)")
+        .accessibilityLabel("線路：\(name)，網絡：\(cond.0)")
+        .accessibilityHint("選擇線路")
     }
 }
 
@@ -131,12 +145,6 @@ struct PanelMore: View {
         VStack(alignment: .leading, spacing: 18) {
             Divider()
             NetworkSection()
-            if s.active != nil {
-                VStack(alignment: .leading, spacing: 8) {
-                    Text("線路").font(.headline)
-                    NodeList()
-                }
-            }
             if !s.events.isEmpty {
                 VStack(alignment: .leading, spacing: 8) {
                     Text("最近動態").font(.headline)
@@ -163,7 +171,8 @@ struct Measure: View {
 /// The connect screen.
 struct HomeView: View {
     @EnvironmentObject var model: AppModel
-    @State private var sheet: PanelSheet?
+    /// None, unless a screenshot run asks (`-VPNHubSheet exits`).
+    @State private var sheet: PanelSheet? = UserDefaults.standard.string(forKey: "VPNHubSheet").flatMap(PanelSheet.init(rawValue:))
     #if os(iOS)
     @Environment(\.horizontalSizeClass) private var width
     @Environment(\.verticalSizeClass) private var height
@@ -175,6 +184,7 @@ struct HomeView: View {
                 Group {
                     switch which {
                     case .hosts, .network: HostPicker()
+                    case .exits: HopExitPicker(current: model.state.active?.hopExit?.id)
                     case .lines: LinePicker()
                     case .pairRouter: PairRouterView(host: model.state.lanRouter?.host ?? "", name: model.state.lanRouter?.name ?? "OpenWrt")
                     }
@@ -259,7 +269,7 @@ struct PhoneHome: View {
                     HStack(alignment: .top) {
                         PlaceChip()
                         Spacer()
-                        NetworkChip { withAnimation(.spring(response: 0.4, dampingFraction: 0.86)) { detent = .large } }
+                        LineChip { sheet = .lines }
                     }
                     .padding(.horizontal, 16)
                     .padding(.top, geo.clear(of: CGRect(x: 0, y: 0, width: geo.size.width, height: 56), below: 6))
@@ -477,7 +487,7 @@ struct SideHome: View {
                 HStack(alignment: .top) {
                     PlaceChip()
                     Spacer()
-                    NetworkChip {}
+                    LineChip { sheet = .lines }
                 }
                 .padding(.leading, side.chipsLeading)
                 .padding(.trailing, 16)
@@ -507,7 +517,7 @@ struct MacHome: View {
                 HStack(alignment: .top) {
                     PlaceChip()
                     Spacer()
-                    NetworkChip {}
+                    LineChip { sheet = .lines }
                 }
                 .padding(10)
             }

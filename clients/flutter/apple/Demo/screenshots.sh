@@ -169,6 +169,10 @@ if use "$iphone"; then
   shoot hop-light light connected home small -hop YES
   shoot hop-dark dark connected home small -hop YES
   shoot hop-settings-light light connected settings medium -hop YES
+  shoot hop-card-dark dark connected home medium -hop YES
+  shoot exits-light light connected home medium -hop YES -VPNHubSheet exits
+  shoot exits-dark dark connected home medium -hop YES -VPNHubSheet exits
+  shoot lines-light light connected home medium -VPNHubSheet lines
   done_with
 fi
 

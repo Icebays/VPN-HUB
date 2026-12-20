@@ -44,10 +44,13 @@ class World {
   /// Loads once; later calls get the same world.
   static Future<World> load() => _loading ??= _load();
 
+  /// The world once [load] has finished, for code that cannot wait.
+  static World? loaded;
+
   static Future<World> _load() async {
     final bin = await rootBundle.load('assets/map/world.bin');
     final places = jsonDecode(await rootBundle.loadString('assets/map/places.json')) as Map<String, dynamic>;
-    return World._(_parse(bin), _table(places['countries']), _table(places['airports']));
+    return loaded = World._(_parse(bin), _table(places['countries']), _table(places['airports']));
   }
 
   static Map<String, (LatLon, String)> _table(Object? j) => {
