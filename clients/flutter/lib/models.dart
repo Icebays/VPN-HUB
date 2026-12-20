@@ -94,7 +94,14 @@ class Profile {
       fp = u.queryParameters['fp'];
       name = u.queryParameters['name'] ?? name;
     } else if (u.scheme == 'http' || u.scheme == 'https') {
-      sub = link.split('?').first;
+      // The panel's share page: https://host/s/open#<vpnhub link>.
+      if (u.path == '/s/open' && u.fragment.isNotEmpty) {
+        final inner = Uri.decodeComponent(u.fragment);
+        return inner.startsWith('vpnhub://') ? fromLink(inner) : null;
+      }
+      sub = link.split('?').first.split('#').first;
+      // A user's share link, https://host/s/<token>/open.
+      if (RegExp(r'/s/[^/]+/open/?$').hasMatch(sub)) sub = sub.replaceFirst(RegExp(r'/open/?$'), '');
       name = u.host;
     }
     if (sub == null || !sub.contains('/s/')) return null;

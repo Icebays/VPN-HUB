@@ -128,6 +128,7 @@ struct HubUser: Decodable, Identifiable, Equatable {
     var active: Bool?
     var subUrl: String?
     var appLink: String?
+    var openUrl: String?
     var live: HubLive?
 
     var online: Bool { live?.online == true }
@@ -507,6 +508,16 @@ struct SignInView: View {
             dismiss()
         } catch let e as BackendError where e.code == "untrusted" {
             fingerprint = e.details
+        } catch let e as BackendError where e.code == "passkey" {
+            // Password right; the passkey in the browser sheet comes next.
+            do {
+                let name = try await model.finishWithPasskey(e)
+                model.say("已登入「\(name)」")
+                done?()
+                dismiss()
+            } catch {
+                self.error = error.localizedDescription
+            }
         } catch {
             self.error = error.localizedDescription
         }
@@ -558,6 +569,11 @@ struct ServerView: View {
                         PasswordView(serverID: serverID)
                     } label: {
                         Label("更改管理員密碼", systemImage: "key.fill")
+                    }
+                    NavigationLink {
+                        PasskeysView(serverID: serverID)
+                    } label: {
+                        Label("通行密鑰（二步驗證）", systemImage: "person.badge.key.fill")
                     }
                 } header: {
                     Text("管理員")
@@ -886,9 +902,16 @@ struct UserView: View {
                     }
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 6)
+                    if let open = u.openUrl, let url = URL(string: open) {
+                        // An https link: chat apps make it tappable, and it
+                        // opens the app (or the download) on the user's phone.
+                        ShareLink(item: url, message: Text("按這個連結把 VPN 加到 VPN-HUB App")) {
+                            Label("傳送分享連結", systemImage: "square.and.arrow.up")
+                        }
+                    }
                     if let link = u.appLink {
                         ShareLink(item: link) {
-                            Label("分享導入鏈接", systemImage: "square.and.arrow.up")
+                            Label("分享導入鏈接（vpnhub://）", systemImage: "link")
                         }
                     }
                     if let sub = u.subUrl {

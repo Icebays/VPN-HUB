@@ -396,6 +396,16 @@ public final class AppModel: ObservableObject {
         if url == lastLink, Date().timeIntervalSince(lastLinkAt) < 3 { return }
         lastLink = url
         lastLinkAt = Date()
+        switch url.host {
+        case "admin-auth":
+            // The passkey page returning; the sign-in is already waiting.
+            return
+        case "admin":
+            Task { await addServer(link: url.absoluteString) }
+            return
+        default:
+            break
+        }
         Task {
             if let text = await run("openLink", ["link": url.absoluteString]).value as? String {
                 say(text)

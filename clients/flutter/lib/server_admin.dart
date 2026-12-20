@@ -19,7 +19,7 @@ class AdminServer {
 
   /// The panel's address, e.g. `https://203.0.113.10:8443/abc123`.
   final String url;
-  final String username;
+  String username;
   String token;
   DateTime? expires;
 
@@ -53,14 +53,25 @@ class AdminServer {
 }
 
 class AdminException implements Exception {
-  const AdminException(this.message, {this.code, this.fingerprint});
+  const AdminException(this.message, {this.code, this.fingerprint, this.passkeyUrl});
   final String message;
 
-  /// `expired`: sign in again; `untrusted`: a certificate to confirm.
+  /// `expired`: sign in again; `untrusted`: a certificate to confirm;
+  /// `passkey`: the password was right, now the passkey in the browser.
   final String? code;
 
   /// With `untrusted`: the certificate's SHA-256 (hex).
   final String? fingerprint;
+
+  /// With `passkey`: the panel's passkey page to open in the browser
+  /// (its `#ticket=` is what [AdminClient.waitPasskey] waits on).
+  final String? passkeyUrl;
+
+  /// The ticket in [passkeyUrl].
+  String? get ticket => passkeyUrl == null ? null : Uri.splitQueryString(Uri.parse(passkeyUrl!).fragment)['ticket'];
+
+  /// What the native side gets as the error's details.
+  String? get details => fingerprint ?? passkeyUrl;
 
   @override
   String toString() => message;
@@ -96,23 +107,62 @@ class AdminClient {
   }
 
   /// Signs in and returns the server to keep. [pin]: a certificate the
-  /// user trusted (or the one from an imported subscription).
+  /// user trusted (or the one from an imported subscription). Throws
+  /// `passkey` when the panel wants its passkey next.
   static Future<AdminServer> login(String url, String username, String password, {String? pin, int? proxyPort}) async {
+    final c = _draft(url, username, pin, proxyPort);
+    final j = await c._send('POST', '/api/login', body: {'username': username.trim(), 'password': password, 'app': true}, auth: false) as Map<String, dynamic>;
+    return c._signedIn(j);
+  }
+
+  /// Signs in with a one-time code: an "add to the app" link from the
+  /// panel, or the code the passkey page returns.
+  static Future<AdminServer> codeLogin(String url, String code, {String? pin, int? proxyPort}) async {
+    final c = _draft(url, '', pin, proxyPort);
+    final j = await c._send('POST', '/api/login/code', body: {'code': code}, auth: false) as Map<String, dynamic>;
+    return c._signedIn(j);
+  }
+
+  /// Waits while the browser checks the passkey for [ticket], then signs in.
+  static Future<AdminServer> waitPasskey(String url, String ticket, {String? pin, int? proxyPort, Duration timeout = const Duration(minutes: 5)}) async {
+    final c = _draft(url, '', pin, proxyPort);
+    final end = DateTime.now().add(timeout);
+    while (true) {
+      final j = await c._send('POST', '/api/login/poll', body: {'ticket': ticket}, auth: false) as Map<String, dynamic>;
+      if (j['pending'] != true) return c._signedIn(j);
+      if (DateTime.now().isAfter(end)) throw const AdminException('等候通行密鑰逾時，請再登入一次');
+      await Future<void>.delayed(const Duration(seconds: 2));
+    }
+  }
+
+  static AdminClient _draft(String url, String username, String? pin, int? proxyPort) {
     final base = normalize(url);
     final draft = AdminServer(id: AdminServer.idFor(base), name: Uri.parse(base).host, url: base, username: username.trim(), token: '', certSha256: pin);
-    final c = AdminClient(draft, proxyPort: proxyPort);
-    final j = await c._send('POST', '/api/login', body: {'username': username.trim(), 'password': password, 'app': true}, auth: false) as Map<String, dynamic>;
+    return AdminClient(draft, proxyPort: proxyPort);
+  }
+
+  Future<AdminServer> _signedIn(Map<String, dynamic> j) async {
+    final draft = server;
+    if (j['passkey_required'] == true) {
+      throw AdminException('請用通行密鑰確認身份', code: 'passkey', passkeyUrl: j['passkey_url'] as String?);
+    }
     draft
       ..token = j['token'] as String? ?? ''
       ..expires = DateTime.tryParse(j['expires'] as String? ?? '');
+    final user = j['user'] as String?;
+    if (user != null && user.isNotEmpty) draft.username = user;
     if (draft.token.isEmpty) throw const AdminException('伺服器沒有回應登入資料，請確認這是 VPN-HUB 面板網址');
     try {
-      final st = await c.call('GET', '/api/status') as Map<String, dynamic>;
+      final st = await call('GET', '/api/status') as Map<String, dynamic>;
       final name = (st['name'] as String?)?.trim();
       if (name != null && name.isNotEmpty) draft.name = name;
     } catch (_) {}
     return draft;
   }
+
+  /// Set when the server handed a fresh token (it renews them while the
+  /// app uses them): the caller saves the server.
+  bool renewed = false;
 
   /// Calls the panel API; returns the decoded JSON.
   Future<Object?> call(String method, String path, [Object? body]) => _send(method, path, body: body);
@@ -150,6 +200,13 @@ class AdminClient {
         final resp = await req.close().timeout(const Duration(seconds: 25));
         final data = await resp.fold<BytesBuilder>(BytesBuilder(copy: false), (b, d) => b..add(d)).timeout(const Duration(seconds: 25));
         final bytes = data.takeBytes();
+        final fresh = resp.headers.value('x-vh-token');
+        if (fresh != null && fresh.isNotEmpty && auth) {
+          server
+            ..token = fresh
+            ..expires = DateTime.tryParse(resp.headers.value('x-vh-expires') ?? '') ?? server.expires;
+          renewed = true;
+        }
         if (resp.statusCode >= 300) {
           String? msg;
           try {
@@ -157,6 +214,9 @@ class AdminClient {
           } catch (_) {}
           if (resp.statusCode == 401 && auth) {
             throw const AdminException('登入已過期或管理員密碼已更改，請再輸入密碼', code: 'expired');
+          }
+          if (resp.statusCode == 401 && path.startsWith('/api/login/')) {
+            throw AdminException(_chinese(msg) ?? '連結已失效，請在面板再產生一個');
           }
           if (resp.statusCode == 404 && path.startsWith('/api/login')) {
             throw const AdminException('找不到面板：請貼上完整的面板網址（包括最後那段隨機路徑）');
@@ -204,6 +264,11 @@ class AdminClient {
       'current password is wrong': '目前的密碼錯誤',
       'name is required': '請輸入名稱',
       'updates are not available': '這個安裝方式不能在面板更新',
+      'link expired': '連結已失效或已用過，請在面板再產生一個',
+      'sign-in expired': '登入已逾時，請再輸入一次密碼',
+      'add a passkey first': '請先新增通行密鑰',
+      'passkey not found': '找不到這個通行密鑰',
+      '需要網域': '需要網域和有效憑證',
     };
     for (final MapEntry(:key, :value) in map.entries) {
       if (m.startsWith(key)) return value;

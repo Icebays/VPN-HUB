@@ -185,9 +185,21 @@ class NativeBridge {
       case 'openLink':
         // vpnhub:// links opened from outside (QR codes, the panel).
         final link = a['link'] as String;
-        if (Uri.tryParse(link)?.host == 'router') {
+        final host = Uri.tryParse(link)?.host;
+        if (host == 'router') {
           final r = await c.pairRouterLink(link);
           return '已和路由器「${r.name}」配對';
+        }
+        // The passkey page returning: the sign-in finishes through
+        // adminPasskeyWait, which is already waiting.
+        if (host == 'admin-auth') return null;
+        if (host == 'admin') {
+          try {
+            final s = await c.addServerLink(link);
+            return '已加入管理：${s.name}';
+          } on AdminException catch (e) {
+            throw PlatformException(code: e.code ?? 'failed', message: e.message, details: e.details);
+          }
         }
         final p = await c.importLink(link);
         return '已導入：${p.name}';
@@ -225,7 +237,15 @@ class NativeBridge {
           final s = await c.signIn(a['url'] as String, a['username'] as String, a['password'] as String, trust: a['trust'] as String?);
           return {'id': s.id, 'name': s.name};
         } on AdminException catch (e) {
-          throw PlatformException(code: e.code ?? 'failed', message: e.message, details: e.fingerprint);
+          throw PlatformException(code: e.code ?? 'failed', message: e.message, details: e.details);
+        }
+      case 'adminPasskeyWait':
+        // After `passkey`: the app shows the page in the browser meanwhile.
+        try {
+          final s = await c.waitPasskey(a['ticket'] as String);
+          return {'id': s.id, 'name': s.name};
+        } on AdminException catch (e) {
+          throw PlatformException(code: e.code ?? 'failed', message: e.message, details: e.details);
         }
       case 'forgetServer':
         await c.forgetServer(_server(a['id']));
@@ -240,7 +260,7 @@ class NativeBridge {
           final r = await c.serverCall(s, a['method'] as String? ?? 'GET', path, body);
           return r == null ? null : jsonEncode(r);
         } on AdminException catch (e) {
-          throw PlatformException(code: e.code ?? 'failed', message: e.message, details: e.fingerprint);
+          throw PlatformException(code: e.code ?? 'failed', message: e.message, details: e.details);
         }
       case 'router':
         return _routerOp(RouterClient(_router(a['id'])), a['op'] as String, (a['args'] as Map?)?.cast<String, Object?>() ?? const {});

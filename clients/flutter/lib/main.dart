@@ -8,11 +8,13 @@ import 'package:material_ui/material_ui.dart';
 
 import 'controller.dart';
 import 'native_bridge.dart';
+import 'server_admin.dart';
 import 'ui/manage_page.dart';
 import 'ui/glass.dart';
 import 'ui/home_page.dart';
 import 'ui/intro.dart';
 import 'ui/nav.dart';
+import 'ui/passkey_flow.dart';
 import 'ui/profiles_page.dart';
 import 'ui/settings_page.dart';
 import 'ui/theme.dart';
@@ -49,6 +51,7 @@ class VpnHubApp extends StatefulWidget {
 
 class _VpnHubAppState extends State<VpnHubApp> with WidgetsBindingObserver {
   final _messenger = GlobalKey<ScaffoldMessengerState>();
+  final _nav = GlobalKey<NavigatorState>();
   StreamSubscription<Uri>? _links;
   late int _tab = widget.initialTab;
   late bool _intro = widget.intro;
@@ -104,6 +107,29 @@ class _VpnHubAppState extends State<VpnHubApp> with WidgetsBindingObserver {
 
   Future<void> _onLink(Uri uri) async {
     if (uri.scheme != 'vpnhub') return;
+    // The passkey page returning: the sign-in that opened it is waiting.
+    if (uri.host == 'admin-auth') return;
+    if (uri.host == 'admin') {
+      // The panel's "add to the phone app" link.
+      final say = _messenger.currentState?.showSnackBar;
+      try {
+        AdminServer? s;
+        try {
+          s = await widget.controller.addServerLink(uri.toString());
+        } on AdminException catch (e) {
+          final ctx = _nav.currentContext;
+          if (e.code != 'passkey' || ctx == null || !ctx.mounted) rethrow;
+          s = await finishWithPasskey(ctx, widget.controller, e);
+        }
+        if (s != null) {
+          setState(() => _tab = _dest.indexWhere((d) => d.label == '管理'));
+          say?.call(SnackBar(content: Text('已加入管理：${s.name}')));
+        }
+      } catch (e) {
+        say?.call(SnackBar(content: Text('加入失敗：$e')));
+      }
+      return;
+    }
     if (uri.host == 'router') {
       // QR code from the router's LuCI page, scanned with the phone camera.
       try {
@@ -169,6 +195,7 @@ class _VpnHubAppState extends State<VpnHubApp> with WidgetsBindingObserver {
       title: 'VPN-HUB',
       debugShowCheckedModeBanner: false,
       scaffoldMessengerKey: _messenger,
+      navigatorKey: _nav,
       // Keeps the native glass controls under sheets and dialogs, and hides
       // the native tab bar while a full page is pushed.
       navigatorObservers: [CNTabBarRouteObserver(), _hider],
