@@ -4,7 +4,9 @@ package gen
 
 import (
 	"encoding/json"
+	"net"
 	"net/netip"
+	"strconv"
 	"strings"
 	"time"
 
@@ -81,12 +83,18 @@ func ServerConfig(s *core.Settings, st *core.State, now time.Time) ([]byte, erro
 	users := core.ActiveUsers(st, now)
 	p := s.Protocols
 	k := st.Keys
+	hops := hopPlan(st, users)
+	// Proxy protocols also accept each Multi Hop user's second identity.
+	proxyUsers := append([]*core.User{}, users...)
+	for _, h := range hops {
+		proxyUsers = append(proxyUsers, h.id)
+	}
 
 	var inbounds, endpoints []M
 
 	if p.VLESS.Enabled {
 		var us []M
-		for _, u := range users {
+		for _, u := range proxyUsers {
 			us = append(us, M{"name": u.Name, "uuid": u.UUID, "flow": "xtls-rprx-vision"})
 		}
 		inbounds = append(inbounds, M{
@@ -106,7 +114,7 @@ func ServerConfig(s *core.Settings, st *core.State, now time.Time) ([]byte, erro
 	}
 	if p.VMess.Enabled {
 		var us []M
-		for _, u := range users {
+		for _, u := range proxyUsers {
 			us = append(us, M{"name": u.Name, "uuid": u.UUID, "alterId": 0})
 		}
 		tr := M{"type": "ws", "path": p.VMess.Path}
@@ -117,7 +125,7 @@ func ServerConfig(s *core.Settings, st *core.State, now time.Time) ([]byte, erro
 	}
 	if p.SS.Enabled {
 		var us []M
-		for _, u := range users {
+		for _, u := range proxyUsers {
 			us = append(us, M{"name": u.Name, "password": u.SSKey})
 		}
 		inbounds = append(inbounds, M{
@@ -128,7 +136,7 @@ func ServerConfig(s *core.Settings, st *core.State, now time.Time) ([]byte, erro
 	}
 	if p.Hysteria2.Enabled {
 		var us []M
-		for _, u := range users {
+		for _, u := range proxyUsers {
 			us = append(us, M{"name": u.Name, "password": u.Password})
 		}
 		inbounds = append(inbounds, M{
@@ -210,10 +218,27 @@ func ServerConfig(s *core.Settings, st *core.State, now time.Time) ([]byte, erro
 		}
 	}
 
+	dnsServers := []M{{"type": "local", "tag": "local"}}
+	for _, ex := range hopExits(hops) {
+		endpoints = append(endpoints, ex.endpoint)
+		dnsServers = append(dnsServers, ex.dns)
+	}
+	for _, h := range hops {
+		if h.exit == "" {
+			// The exit is not ready (account removed, no server):
+			// refuse rather than leave from the hub unnoticed.
+			rules = append(rules, M{"auth_user": []string{h.id.Name}, "action": "reject"})
+			continue
+		}
+		tag := HopOutbound(h.user)
+		outbounds = append(outbounds, M{"type": "selector", "tag": tag, "outbounds": []string{h.exit}})
+		rules = append(rules, M{"auth_user": []string{h.id.Name}, "action": "route", "outbound": tag})
+	}
+
 	cfg := M{
 		"log": M{"level": orDefault(s.SingBox.LogLevel, "warn"), "timestamp": true},
 		"dns": M{
-			"servers": []M{{"type": "local", "tag": "local"}},
+			"servers": dnsServers,
 		},
 		"inbounds":  nonNil(inbounds),
 		"outbounds": outbounds,
@@ -241,6 +266,87 @@ func nonNil(v []M) []M {
 
 func orDefault(v, d string) string {
 	if v == "" {
+		return d
+	}
+	return v
+}
+
+// HopOutbound is the outbound of a user's Multi Hop traffic: a selector
+// holding only the user's exit, so connection stats still name the user.
+func HopOutbound(u *core.User) string { return "hop-" + u.ID }
+
+// ExitTag names the endpoint of an exit location.
+func ExitTag(id string) string { return "exit-" + core.HMACHex("exit", id)[:10] }
+
+type hopUser struct {
+	user *core.User
+	id   *core.User // the Multi Hop identity
+	exit string     // endpoint tag, "" when the exit is not ready
+	conf core.WGConf
+}
+
+type exitOut struct{ endpoint, dns M }
+
+func hopPlan(st *core.State, users []*core.User) []hopUser {
+	var out []hopUser
+	for _, u := range users {
+		if !u.MultiHop {
+			continue
+		}
+		h := hopUser{user: u, id: core.HopIdentity(u)}
+		if u.HopExit != "" {
+			if c, ok := st.Hop.ExitConf(u.HopExit); ok {
+				h.exit, h.conf = ExitTag(u.HopExit), c
+			}
+		}
+		out = append(out, h)
+	}
+	return out
+}
+
+// hopExits renders one WireGuard endpoint per exit in use, and a DNS
+// server reached through it so names resolve as they would in that
+// country.
+func hopExits(hops []hopUser) []exitOut {
+	seen := map[string]bool{}
+	var out []exitOut
+	for _, h := range hops {
+		if h.exit == "" || seen[h.exit] {
+			continue
+		}
+		seen[h.exit] = true
+		c := h.conf
+		host, port, _ := net.SplitHostPort(c.Endpoint)
+		n, _ := strconv.Atoi(port)
+		peer := M{
+			"address": host, "port": n, "public_key": c.PublicKey,
+			"allowed_ips": []string{"0.0.0.0/0", "::/0"},
+		}
+		if c.PresharedKey != "" {
+			peer["pre_shared_key"] = c.PresharedKey
+		}
+		if c.Keepalive > 0 {
+			peer["persistent_keepalive_interval"] = c.Keepalive
+		}
+		dns := "1.1.1.1"
+		if len(c.DNS) > 0 {
+			dns = c.DNS[0]
+		}
+		dnsTag := "dns-" + h.exit
+		out = append(out, exitOut{
+			endpoint: M{
+				"type": "wireguard", "tag": h.exit, "mtu": orInt(c.MTU, 1420),
+				"address": c.Address, "private_key": c.PrivateKey,
+				"peers": []M{peer}, "domain_resolver": dnsTag,
+			},
+			dns: M{"type": "udp", "tag": dnsTag, "server": dns, "detour": h.exit},
+		})
+	}
+	return out
+}
+
+func orInt(v, d int) int {
+	if v == 0 {
 		return d
 	}
 	return v

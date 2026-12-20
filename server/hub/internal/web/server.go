@@ -26,6 +26,7 @@ import (
 	"github.com/icebays/vpn-hub/server/hub/internal/core"
 	"github.com/icebays/vpn-hub/server/hub/internal/ddns"
 	"github.com/icebays/vpn-hub/server/hub/internal/geo"
+	"github.com/icebays/vpn-hub/server/hub/internal/hop"
 	"github.com/icebays/vpn-hub/server/hub/internal/hub"
 	"github.com/icebays/vpn-hub/server/hub/internal/update"
 )
@@ -40,6 +41,7 @@ type Server struct {
 	Updater *update.Updater
 	DDNS    *ddns.Updater
 	Geo     *geo.Detector
+	Hop     *hop.Manager
 
 	limMu sync.Mutex
 	fails map[string]*failure
@@ -70,6 +72,8 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("GET /s/{token}/wireguard.conf", noCache(http.HandlerFunc(s.handleSubWG)))
 	mux.Handle("GET /s/{token}/openvpn.ovpn", noCache(http.HandlerFunc(s.handleSubOVPN)))
 	mux.Handle("POST /s/{token}/report", noCache(http.HandlerFunc(s.handleSubReport)))
+	mux.Handle("GET /s/{token}/hop", noCache(http.HandlerFunc(s.handleSubHopGet)))
+	mux.Handle("PUT /s/{token}/hop", noCache(http.HandlerFunc(s.handleSubHopSet)))
 	mux.Handle("GET /s/open", noCache(http.HandlerFunc(s.handleOpenPage)))
 	mux.Handle("GET /s/{token}/open", noCache(http.HandlerFunc(s.handleSubOpen)))
 
@@ -127,6 +131,13 @@ func (s *Server) registerAPI(api *http.ServeMux, wrap func(http.HandlerFunc) htt
 	api.HandleFunc("PUT /api/passkeys/required", wrap(s.handlePasskeyRequired))
 	api.HandleFunc("POST /api/passkeys/browser", wrap(s.handlePasskeyBrowser))
 	api.HandleFunc("POST /api/app-link", wrap(s.handleAppLink))
+	api.HandleFunc("GET /api/hop", wrap(s.handleHopGet))
+	api.HandleFunc("PUT /api/hop/nordvpn", wrap(s.handleHopNord))
+	api.HandleFunc("PUT /api/hop/surfshark", wrap(s.handleHopSurfshark))
+	api.HandleFunc("DELETE /api/hop/{provider}", wrap(s.handleHopProviderDelete))
+	api.HandleFunc("POST /api/hop/wireguard", wrap(s.handleHopWGAdd))
+	api.HandleFunc("DELETE /api/hop/wireguard/{id}", wrap(s.handleHopWGDelete))
+	api.HandleFunc("POST /api/hop/refresh", wrap(s.handleHopRefresh))
 }
 
 // ControlSocketPath is where the local CLI reaches a running server.

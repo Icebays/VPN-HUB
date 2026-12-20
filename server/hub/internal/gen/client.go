@@ -31,7 +31,31 @@ const (
 	tagProxy  = "proxy"
 	tagAuto   = "auto"
 	tagDirect = "direct"
+	// TagHop is the group of a Multi Hop user's hop nodes: traffic sent
+	// to it leaves through the exit the user picked. The app routes
+	// whole devices or chosen domains to it.
+	TagHop = "hop"
 )
+
+// HopTag names the Multi Hop twin of a node.
+func HopTag(nodeTag string) string { return "多跳 " + nodeTag }
+
+// HopNodes are the proxy nodes a Multi Hop user reaches the exit through
+// (WireGuard and OpenVPN tunnels carry one identity only).
+func HopNodes(s *core.Settings, st *core.State, u *core.User) []Node {
+	if !u.MultiHop {
+		return nil
+	}
+	var out []Node
+	for _, n := range Nodes(s, st) {
+		if n.Proto == core.ProtoWireGuard || n.Proto == core.ProtoOpenVPN {
+			continue
+		}
+		n.Tag = HopTag(n.Tag)
+		out = append(out, n)
+	}
+	return out
+}
 
 // ClientOutbound renders a sing-box outbound/endpoint for a node.
 // It returns isEndpoint=true for WireGuard/OpenVPN.
@@ -166,6 +190,15 @@ func ClientConfig(s *core.Settings, st *core.State, u *core.User, o ClientOption
 		}
 	}
 
+	var hopTags []string
+	hid := core.HopIdentity(u)
+	for _, n := range HopNodes(s, st, u) {
+		if ob, _ := ClientOutbound(s, st, hid, n); ob != nil {
+			outbounds = append(outbounds, ob)
+			hopTags = append(hopTags, n.Tag)
+		}
+	}
+
 	selector := []string{}
 	if len(proxyTags) > 0 {
 		selector = append(selector, tagAuto)
@@ -183,6 +216,13 @@ func ClientConfig(s *core.Settings, st *core.State, u *core.User, o ClientOption
 			// Switching node only affects new connections: open ones (a
 			// video call, a download) are not cut every time a probe
 			// finds a slightly faster node.
+			"interrupt_exist_connections": false,
+		})
+	}
+	if len(hopTags) > 0 {
+		groups = append(groups, M{
+			"type": "urltest", "tag": TagHop, "outbounds": hopTags,
+			"url": s.Client.URLTestURL, "interval": "5m", "tolerance": 150, "idle_timeout": "30m",
 			"interrupt_exist_connections": false,
 		})
 	}

@@ -1,6 +1,7 @@
 package web
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -127,6 +128,8 @@ type userReq struct {
 	Enabled   *bool   `json:"enabled"`
 	ExpiresAt *string `json:"expires_at"` // RFC3339 or "" to clear
 	Days      *int    `json:"days"`       // alternative to expires_at
+	MultiHop  *bool   `json:"multi_hop"`
+	HopExit   *string `json:"hop_exit"`
 }
 
 func (q userReq) expiry() (*time.Time, bool, error) {
@@ -232,6 +235,17 @@ func (s *Server) handleUserPatch(w http.ResponseWriter, r *http.Request) {
 		if setExp {
 			u.ExpiresAt = exp
 		}
+		if req.MultiHop != nil {
+			u.MultiHop = *req.MultiHop
+		}
+		if req.HopExit != nil {
+			if *req.HopExit != "" {
+				if _, ok := st.Hop.Location(*req.HopExit); !ok {
+					return errors.New("沒有這個出口")
+				}
+			}
+			u.HopExit = *req.HopExit
+		}
 		return nil
 	})
 	if errors.Is(err, core.ErrNotFound) {
@@ -241,7 +255,15 @@ func (s *Server) handleUserPatch(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, err)
 		return
 	}
-	s.applyOrWarn(w)
+	if req.MultiHop != nil || req.HopExit != nil {
+		ctx, cancel := context.WithTimeout(r.Context(), 40*time.Second)
+		defer cancel()
+		if err := s.refreshHop(ctx, false); err != nil {
+			w.Header().Set("X-Apply-Error", strings.ReplaceAll(err.Error(), "\n", " "))
+		}
+	} else {
+		s.applyOrWarn(w)
+	}
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
 

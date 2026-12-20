@@ -127,6 +127,7 @@ func (s *Stats) apply(conns []clashConn, err error, dt time.Duration) {
 	s.store.Read(func(_ *core.Settings, st *core.State) {
 		for _, u := range st.Users {
 			owner[gen.UserOutbound(u)] = u.ID
+			owner[gen.HopOutbound(u)] = u.ID
 		}
 	})
 	s.mu.Lock()

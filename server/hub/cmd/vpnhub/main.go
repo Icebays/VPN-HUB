@@ -23,6 +23,7 @@ import (
 	"github.com/icebays/vpn-hub/server/hub/internal/ddns"
 	"github.com/icebays/vpn-hub/server/hub/internal/gen"
 	"github.com/icebays/vpn-hub/server/hub/internal/geo"
+	"github.com/icebays/vpn-hub/server/hub/internal/hop"
 	"github.com/icebays/vpn-hub/server/hub/internal/hub"
 	"github.com/icebays/vpn-hub/server/hub/internal/update"
 	"github.com/icebays/vpn-hub/server/hub/internal/web"
@@ -217,6 +218,7 @@ func cmdServe(args []string) error {
 		return d
 	})
 	srv.Geo = geo.New()
+	srv.Hop = &hop.Manager{Store: store, C: hop.New(), Apply: h.Apply}
 	log.Printf("vpnhub %s starting (data %s, firewall %s)", version, *dir, h.FW.Name())
 	errc := make(chan error, 3)
 	hubDone := make(chan error, 1)
@@ -230,6 +232,7 @@ func cmdServe(args []string) error {
 	go srv.Updater.Run(ctx)
 	go srv.DDNS.Run(ctx)
 	go srv.Geo.Run(ctx)
+	go srv.Hop.Run(ctx, nil)
 	select {
 	case <-ctx.Done():
 		<-hubDone

@@ -290,6 +290,11 @@ type User struct {
 
 	LastSeen *time.Time `json:"last_seen,omitempty"`
 
+	// MultiHop lets the user send traffic on through an exit abroad
+	// (set by the admin); HopExit is the exit the user picked.
+	MultiHop bool   `json:"multi_hop,omitempty"`
+	HopExit  string `json:"hop_exit,omitempty"`
+
 	// Bytes sent (Upload) and received (Download) by the user through
 	// the hub, counted from sing-box's connection statistics.
 	Upload   int64 `json:"upload,omitempty"`
@@ -416,6 +421,9 @@ type State struct {
 	AdminWebAuthnID string     `json:"admin_webauthn_id,omitempty"`
 	Passkeys        []*Passkey `json:"passkeys,omitempty"`
 	PasskeyRequired bool       `json:"passkey_required,omitempty"`
+
+	// Multi Hop exits (NordVPN, Surfshark, WireGuard files).
+	Hop *HopState `json:"hop,omitempty"`
 }
 
 // Passkey is one registered admin passkey.
