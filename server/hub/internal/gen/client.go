@@ -265,6 +265,14 @@ func ClientConfig(s *core.Settings, st *core.State, u *core.User, o ClientOption
 			"servers": []M{remote, dnsServer("local", s.Client.LocalDNS), {"type": "local", "tag": "system"}},
 			"rules":   dnsRules,
 			"final":   "remote",
+			// IPv4 addresses only: phones often have IPv6 (mainland and
+			// Hong Kong mobile networks) while many servers, Docker ones
+			// included, do not. An app given an IPv6 address connects to
+			// the tunnel at once (it answers for every address), then the
+			// server cannot reach that address and the connection closes:
+			// Chrome showed ERR_CONNECTION_CLOSED / ERR_QUIC_PROTOCOL_ERROR
+			// on every line. With A records only, apps use IPv4.
+			"strategy": "ipv4_only",
 		},
 		"inbounds":  inbounds,
 		"outbounds": all,

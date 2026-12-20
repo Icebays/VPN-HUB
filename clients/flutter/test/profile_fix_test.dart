@@ -4,8 +4,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:vpnhub/core/profile_fix.dart';
 
 void main() {
-  test('adds the QUIC reject rule after the direct rules', () {
+  test('adds IPv4-only DNS and the QUIC reject rule after the direct rules', () {
     final cfg = jsonEncode({
+      'dns': {'final': 'remote'},
       'route': {
         'rules': [
           {'action': 'sniff'},
@@ -15,22 +16,24 @@ void main() {
         'final': 'proxy',
       },
     });
-    final out = jsonDecode(withoutProxiedQuic(cfg)) as Map<String, dynamic>;
+    final out = jsonDecode(fixProfile(cfg)) as Map<String, dynamic>;
+    expect((out['dns'] as Map)['strategy'], 'ipv4_only');
     final rules = (out['route'] as Map)['rules'] as List;
     expect(rules, hasLength(4));
     expect(isQuicReject(rules.last), isTrue);
     expect((out['route'] as Map)['final'], 'proxy');
   });
 
-  test('leaves a profile that already has it, or is not JSON, as it is', () {
+  test('leaves a profile that has both, or is not JSON, as it is', () {
     final cfg = jsonEncode({
+      'dns': {'strategy': 'prefer_ipv4'},
       'route': {
         'rules': [
           {'network': 'udp', 'port': 443, 'action': 'reject'},
         ],
       },
     });
-    expect(withoutProxiedQuic(cfg), cfg);
-    expect(withoutProxiedQuic('not json'), 'not json');
+    expect(fixProfile(cfg), cfg);
+    expect(fixProfile('not json'), 'not json');
   });
 }

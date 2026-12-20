@@ -271,30 +271,43 @@ class HubVpnService : VpnService() {
     }
 
     /**
-     * Turns away QUIC (UDP 443) through the proxy, as the app does when it
-     * downloads a profile (profile_fix.dart): Chrome's QUIC through the SOCKS
-     * UDP relay can start and then break (ERR_QUIC_PROTOCOL_ERROR). Done here
-     * too for a profile saved by an older version, which the system can
-     * start by itself (always-on VPN, resuming a pause) without the app.
+     * Fixes the saved profile as the app does when it downloads one
+     * (profile_fix.dart): IPv4-only DNS (an IPv6 address the server cannot
+     * reach made connections close at once) and no QUIC (UDP 443) through the
+     * proxy. Done here too for a profile saved by an older version, which the
+     * system can start by itself (always-on VPN, resuming a pause).
      */
-    private fun noProxiedQuic(file: File) {
+    private fun fixProfile(file: File) {
         try {
             val cfg = JSONObject(file.readText())
-            val route = cfg.optJSONObject("route") ?: return
-            val rules = route.optJSONArray("rules") ?: org.json.JSONArray().also { route.put("rules", it) }
-            for (i in 0 until rules.length()) {
-                val r = rules.optJSONObject(i) ?: continue
-                if (r.optString("action") == "reject" && r.toString().contains("443") && r.toString().contains("udp")) return
+            var changed = false
+            val dns = cfg.optJSONObject("dns")
+            if (dns != null && !dns.has("strategy")) {
+                dns.put("strategy", "ipv4_only")
+                changed = true
             }
-            rules.put(
-                JSONObject()
-                    .put("network", org.json.JSONArray().put("udp"))
-                    .put("port", org.json.JSONArray().put(443))
-                    .put("action", "reject")
-            )
-            file.writeText(cfg.toString(2))
+            val route = cfg.optJSONObject("route")
+            if (route != null) {
+                val rules = route.optJSONArray("rules") ?: org.json.JSONArray().also { route.put("rules", it) }
+                var has = false
+                for (i in 0 until rules.length()) {
+                    val r = rules.optJSONObject(i) ?: continue
+                    val t = r.toString()
+                    if (r.optString("action") == "reject" && t.contains("443") && t.contains("udp")) has = true
+                }
+                if (!has) {
+                    rules.put(
+                        JSONObject()
+                            .put("network", org.json.JSONArray().put("udp"))
+                            .put("port", org.json.JSONArray().put(443))
+                            .put("action", "reject")
+                    )
+                    changed = true
+                }
+            }
+            if (changed) file.writeText(cfg.toString(2))
         } catch (e: Exception) {
-            Log.w(TAG, "QUIC rule: $e")
+            Log.w(TAG, "fix profile: $e")
         }
     }
 
@@ -302,7 +315,7 @@ class HubVpnService : VpnService() {
     private fun launchCore(): Process {
         val bin = File(applicationInfo.nativeLibraryDir, "libsingbox.so")
         if (!bin.exists()) throw IllegalStateException("此 APK 不支援本機 CPU 架構 (${Build.SUPPORTED_ABIS.firstOrNull()})")
-        noProxiedQuic(configFile(this))
+        fixProfile(configFile(this))
         val proc = ProcessBuilder(bin.path, "run", "-c", configFile(this).path, "-D", coreDir(this).path)
             .redirectErrorStream(true)
             .start()
