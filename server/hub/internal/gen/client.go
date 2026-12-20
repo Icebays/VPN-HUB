@@ -239,6 +239,12 @@ func ClientConfig(s *core.Settings, st *core.State, u *core.User, o ClientOption
 		}
 	}
 
+	// QUIC (UDP 443) through the proxy: turned away, so browsers use
+	// HTTPS over TCP at once. Through the mobile apps' SOCKS UDP relay,
+	// Chrome's QUIC could start and then break on every line
+	// (ERR_QUIC_PROTOCOL_ERROR). Direct traffic above keeps QUIC.
+	rules = append(rules, M{"network": []string{"udp"}, "port": []int{443}, "action": "reject"})
+
 	remote := dnsServer("remote", s.Client.RemoteDNS)
 	remote["detour"] = tagProxy
 	route := M{
