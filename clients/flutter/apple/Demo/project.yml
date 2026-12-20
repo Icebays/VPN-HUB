@@ -17,6 +17,10 @@ targets:
       - Sources
       - path: ../../assets/map/world.bin
         buildPhase: resources
+      - path: ../../assets/map/flags.png
+        buildPhase: resources
+      - path: ../../assets/map/flags.txt
+        buildPhase: resources
     dependencies:
       - package: VPNHubUI
     info:
@@ -39,6 +43,10 @@ targets:
     sources:
       - Sources
       - path: ../../assets/map/world.bin
+        buildPhase: resources
+      - path: ../../assets/map/flags.png
+        buildPhase: resources
+      - path: ../../assets/map/flags.txt
         buildPhase: resources
     dependencies:
       - package: VPNHubUI

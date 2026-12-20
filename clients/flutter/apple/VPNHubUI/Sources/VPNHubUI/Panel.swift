@@ -158,16 +158,25 @@ struct PickRow: View {
     let label: String
     let title: String
     let detail: String
+    /// Shows this country's flag in place of the symbol.
+    var flag: String? = nil
+    var flagged = false
     let action: () -> Void
 
     var body: some View {
         Button(action: action) {
             HStack(spacing: 14) {
-                Image(systemName: symbol)
-                    .font(.system(size: 17, weight: .semibold))
-                    .foregroundStyle(Color.brand)
-                    .frame(width: 40, height: 40)
-                    .background(Color.brand.opacity(0.12), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                Group {
+                    if flagged {
+                        FlagView(code: flag, width: 28)
+                    } else {
+                        Image(systemName: symbol)
+                            .font(.system(size: 17, weight: .semibold))
+                            .foregroundStyle(Color.brand)
+                    }
+                }
+                .frame(width: 40, height: 40)
+                .background(Color.brand.opacity(0.12), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                 VStack(alignment: .leading, spacing: 1) {
                     Text(label).font(.caption).foregroundStyle(.secondary)
                     Text(title).font(.body.weight(.semibold)).foregroundStyle(.primary).lineLimit(1)
@@ -184,7 +193,8 @@ struct PickRow: View {
     }
 }
 
-/// Host and line: what the next connection uses.
+/// Host, and the country after it when the admin allows Multi Hop. The
+/// line is picked from the button at the top right.
 struct HostAndLine: View {
     @EnvironmentObject var model: AppModel
     @Binding var picker: PanelSheet?
@@ -194,8 +204,10 @@ struct HostAndLine: View {
         if let p = s.active {
             VStack(spacing: 12) {
                 PickRow(symbol: "server.rack", label: "主機", title: p.name, detail: hostDetail(s, p)) { picker = .hosts }
-                Divider().padding(.leading, 54)
-                lineRow(s, p)
+                if p.canHop {
+                    Divider().padding(.leading, 54)
+                    countryRow(s, p)
+                }
             }
         }
     }
@@ -205,23 +217,35 @@ struct HostAndLine: View {
         return s.profiles.count > 1 ? "\(host) · 共 \(s.profiles.count) 部主機" : host
     }
 
-    private func lineRow(_ s: AppState, _ p: ProfileItem) -> some View {
-        let mode = modeLabel(s.settings.selection)
-        let node = s.connected ? p.node(s.currentTag) : nil
+    private func countryRow(_ s: AppState, _ p: ProfileItem) -> some View {
+        let e = p.hopExit
         let detail: String
-        if let node {
-            let delay = s.delays[node.tag].map { $0 >= 0 ? " · \($0) ms" : " · 逾時" } ?? ""
-            detail = "\(mode) · \(node.network.uppercased()) \(node.portLabel)\(delay)"
+        if let e {
+            if e.error != nil {
+                detail = "出口未能連線"
+            } else if s.settings.hopMode == "off" {
+                detail = "這部裝置已關閉多跳"
+            } else {
+                detail = e.providerLabel + (e.load.map { " · 負載 \($0)%" } ?? "")
+            }
         } else {
-            detail = s.connected ? "正在挑選線路…" : "\(p.nodes.count) 條線路可用"
+            detail = "經主機再連去其他國家，按此選擇"
         }
         return PickRow(
-            symbol: s.settings.selection == "manual" ? "arrow.triangle.branch" : "bolt.fill",
-            label: "線路",
-            title: node?.label ?? mode,
-            detail: detail
-        ) { picker = .lines }
+            symbol: "globe.asia.australia.fill",
+            label: "國家",
+            title: e?.label ?? "不經其他國家",
+            detail: detail,
+            flag: e?.country,
+            flagged: e != nil
+        ) { picker = .exits }
     }
+}
+
+/// The line in use, as the line button says it.
+func lineName(_ s: AppState) -> String {
+    if s.connected, let n = s.active?.node(s.currentTag) { return n.label }
+    return modeLabel(s.settings.selection)
 }
 
 func modeLabel(_ selection: String) -> String {
@@ -234,7 +258,7 @@ func modeLabel(_ selection: String) -> String {
 
 /// The pickers the panel opens.
 enum PanelSheet: String, Identifiable {
-    case hosts, lines, network, pairRouter
+    case hosts, lines, network, pairRouter, exits
     var id: String { rawValue }
 }
 
@@ -530,8 +554,33 @@ struct LinePicker: View {
 
     var body: some View {
         let s = model.state
+        let cond = condition(s)
         NavigationStack {
             List {
+                Section {
+                    HStack {
+                        Label(networkName(s.networkType), systemImage: networkSymbol(s.networkType))
+                        Spacer()
+                        Circle().fill(cond.1).frame(width: 8, height: 8)
+                        Text(cond.0).foregroundStyle(cond.1)
+                    }
+                    if s.connected {
+                        Button {
+                            model.evaluate()
+                        } label: {
+                            HStack {
+                                Label("重新偵測線路", systemImage: "dot.radiowaves.left.and.right")
+                                Spacer()
+                                if s.evaluating { ProgressView() }
+                            }
+                        }
+                        .disabled(s.evaluating)
+                    }
+                } header: {
+                    Text("網絡")
+                } footer: {
+                    if let help = cond.2 { Text(help) }
+                }
                 Section {
                     Picker("線路選擇", selection: Binding(
                         get: { s.settings.selection },

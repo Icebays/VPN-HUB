@@ -12,6 +12,7 @@ import AppKit
 ///   -server s1  (opens that server's page in 管理)
 ///   -lateMe YES  (the device's location arrives after 4 s, far away)
 ///   -hop YES  (Multi Hop on, with an exit in Seoul)
+///   -VPNHubSheet lines|exits|hosts  (opens that picker on the home screen)
 @main
 struct DemoApp: App {
     @StateObject private var model: AppModel

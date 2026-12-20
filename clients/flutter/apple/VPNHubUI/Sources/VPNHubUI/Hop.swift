@@ -19,7 +19,7 @@ struct HopView: View {
                     picking = true
                 } label: {
                     HStack(spacing: 12) {
-                        Text(exit?.flag ?? "🌐").font(.title2)
+                        FlagView(code: exit?.country, width: 32)
                         VStack(alignment: .leading, spacing: 2) {
                             Text(exit?.label ?? "未選擇出口").font(.body.weight(.semibold)).foregroundStyle(.primary)
                             Text(exit.map(status) ?? "揀一個國家，流量會先到主機，再由主機轉去那裏")
@@ -135,7 +135,16 @@ struct HopView: View {
     }
 }
 
-/// Every exit the admin's accounts offer, searchable.
+/// The continents, in the order the list shows them.
+let hopRegions = ["亞洲", "北美洲", "歐洲", "大洋洲", "中南美洲", "非洲", "其他"]
+
+/// Countries people near China pick most, shown first.
+let hopRecommended = ["JP", "TW", "SG", "HK", "US", "KR", "GB"]
+
+/// Every exit the admin's accounts offer (about 100 countries, several
+/// hundred cities): recommended countries first, then by continent. A
+/// country picks its least busy server, or opens to show its cities;
+/// searching lists matching cities.
 struct HopExitPicker: View {
     @EnvironmentObject var model: AppModel
     @Environment(\.dismiss) private var dismiss
@@ -145,8 +154,16 @@ struct HopExitPicker: View {
     @State private var failed: String?
     @State private var query = ""
     @State private var saving = false
+    @State private var open: Set<String> = []
+
+    private var byCountry: [String: [HopExitItem]] {
+        Dictionary(grouping: exits) { $0.country ?? "" }.mapValues { list in
+            list.sorted { ($0.city ?? $0.label) < ($1.city ?? $1.label) }
+        }
+    }
 
     var body: some View {
+        let groups = byCountry
         NavigationStack {
             List {
                 if let failed {
@@ -155,39 +172,40 @@ struct HopExitPicker: View {
                     Text("管理員未有加入出口。請管理員在管理面板的「多跳」連接 NordVPN、Surfshark 或上載 WireGuard 檔案。")
                         .foregroundStyle(.secondary)
                 }
-                if current != nil && query.isEmpty {
-                    Button(role: .destructive) {
-                        pick("")
-                    } label: {
-                        Label("取消多跳", systemImage: "xmark.circle")
+                if query.trimmingCharacters(in: .whitespaces).isEmpty {
+                    if current != nil {
+                        Button(role: .destructive) {
+                            pick("")
+                        } label: {
+                            Label("取消多跳", systemImage: "xmark.circle")
+                        }
                     }
-                }
-                ForEach(shown) { e in
-                    Button {
-                        pick(e.id)
-                    } label: {
-                        HStack(spacing: 12) {
-                            Text(e.flag).font(.title3)
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(e.label).foregroundStyle(.primary)
-                                Text(e.load.map { "\(e.providerLabel) · 負載 \($0)%" } ?? e.providerLabel)
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
-                            }
-                            Spacer()
-                            if e.id == current {
-                                Image(systemName: "checkmark").foregroundStyle(Color.brand)
+                    let rec = hopRecommended.filter { groups[$0] != nil }
+                    if !rec.isEmpty {
+                        Section("推薦") {
+                            ForEach(rec, id: \.self) { code in countryRow(code, groups[code]!, expandable: false) }
+                        }
+                    }
+                    ForEach(hopRegions, id: \.self) { region in
+                        let codes = groups.keys.filter { (groups[$0]?.first?.region ?? "其他") == region }.sorted()
+                        if !codes.isEmpty {
+                            Section("\(region)（\(codes.count)）") {
+                                ForEach(codes, id: \.self) { code in
+                                    countryRow(code, groups[code]!, expandable: true)
+                                    if open.contains(code) {
+                                        ForEach(groups[code]!) { e in exitRow(e, nested: true) }
+                                    }
+                                }
                             }
                         }
-                        .contentShape(Rectangle())
                     }
-                    .buttonStyle(.plain)
-                    .disabled(saving)
+                } else {
+                    ForEach(matches) { e in exitRow(e, nested: false) }
                 }
             }
             .overlay { if loading { ProgressView() } }
             .searchable(text: $query, prompt: "搜尋國家或城市")
-            .navigationTitle("多跳出口")
+            .navigationTitle(exits.isEmpty ? "選擇出口國家" : "選擇出口國家（\(groups.count)）")
             #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
             #endif
@@ -198,17 +216,91 @@ struct HopExitPicker: View {
             }
         }
         #if os(macOS)
-        .frame(width: 360, height: 520)
+        .frame(width: 380, height: 560)
         #endif
         .task { await load() }
     }
 
-    private var shown: [HopExitItem] {
-        let q = query.trimmingCharacters(in: .whitespaces).lowercased()
-        guard !q.isEmpty else { return exits }
-        return exits.filter {
-            $0.label.lowercased().contains(q) || $0.providerLabel.lowercased().contains(q) || ($0.country?.lowercased() == q)
+    private func countryRow(_ code: String, _ list: [HopExitItem], expandable: Bool) -> some View {
+        let best = list.min { $0.score < $1.score }!
+        let here = list.contains { $0.id == current }
+        let many = list.count > 1
+        let name = code.isEmpty ? "自訂出口" : (best.countryName ?? code)
+        return HStack(spacing: 12) {
+            Button {
+                pick(best.id)
+            } label: {
+                HStack(spacing: 12) {
+                    FlagView(code: code.isEmpty ? nil : code, width: 32)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(name).foregroundStyle(.primary)
+                        Text(many
+                            ? "\(list.count) 個地點" + (best.load.map { " · 最低負載 \($0)%" } ?? "")
+                            : best.providerLabel + (best.load.map { " · 負載 \($0)%" } ?? ""))
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                    Spacer(minLength: 0)
+                    if here {
+                        Image(systemName: "checkmark").foregroundStyle(Color.brand).fontWeight(.semibold)
+                    }
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .disabled(saving)
+            if many && expandable {
+                Button {
+                    withAnimation(.easeInOut(duration: 0.2)) {
+                        if open.contains(code) { open.remove(code) } else { open.insert(code) }
+                    }
+                } label: {
+                    Image(systemName: "chevron.down")
+                        .font(.footnote.weight(.semibold))
+                        .rotationEffect(.degrees(open.contains(code) ? 180 : 0))
+                        .frame(width: 32, height: 32)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.borderless)
+                .foregroundStyle(.secondary)
+                .accessibilityLabel(open.contains(code) ? "收起\(name)的城市" : "顯示\(name)的城市")
+            }
         }
+    }
+
+    private func exitRow(_ e: HopExitItem, nested: Bool) -> some View {
+        Button {
+            pick(e.id)
+        } label: {
+            HStack(spacing: 12) {
+                if nested {
+                    Color.clear.frame(width: 32, height: 1)
+                } else {
+                    FlagView(code: e.country, width: 32)
+                }
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(nested ? (e.city ?? e.label) : e.label).foregroundStyle(.primary)
+                    Text(e.providerLabel + (e.load.map { " · 負載 \($0)%" } ?? "") + (e.ready ? "" : " · 準備中"))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                Spacer(minLength: 0)
+                if e.id == current {
+                    Image(systemName: "checkmark").foregroundStyle(Color.brand).fontWeight(.semibold)
+                }
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(saving)
+    }
+
+    private var matches: [HopExitItem] {
+        let q = query.trimmingCharacters(in: .whitespaces).lowercased()
+        return exits.filter {
+            "\($0.label) \($0.countryName ?? "") \($0.city ?? "") \($0.country ?? "") \($0.providerLabel)".lowercased().contains(q)
+        }
+        .sorted { $0.label < $1.label }
     }
 
     private func load() async {

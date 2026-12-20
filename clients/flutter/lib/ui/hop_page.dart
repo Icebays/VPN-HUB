@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../controller.dart';
 import '../geo.dart';
 import '../models.dart';
+import 'flag.dart';
 import 'glass.dart';
 import 'theme.dart';
 
@@ -45,36 +46,8 @@ class _HopPageState extends State<HopPage> {
 
   Future<void> _pick() async {
     setState(() => _busy = true);
-    List<HopExit> list;
-    try {
-      list = await c.hopExits();
-    } catch (e) {
-      _say('$e', bad: true);
-      return;
-    } finally {
-      if (mounted) setState(() => _busy = false);
-    }
-    if (!mounted) return;
-    final id = await Navigator.of(context).push<String>(
-      MaterialPageRoute(
-        builder: (_) => _ExitPicker(exits: list, current: c.active?.hopExit?.id, label: _label),
-      ),
-    );
-    if (id == null || !mounted) return;
-    setState(() => _busy = true);
-    try {
-      await c.setHopExit(id);
-      final e = c.active?.hopExit;
-      if (e != null && e.error != null) {
-        _say('出口未能連線：${e.error}', bad: true);
-      } else {
-        _say(id.isEmpty ? '已取消多跳' : '已改用 ${_label(e)}');
-      }
-    } catch (e) {
-      _say('$e', bad: true);
-    } finally {
-      if (mounted) setState(() => _busy = false);
-    }
+    await pickHopExit(context, c);
+    if (mounted) setState(() => _busy = false);
   }
 
   Future<void> _mode(HopMode m, [List<String>? domains]) => c.setHopMode(m, domains ?? c.settings.hopDomains);
@@ -119,7 +92,7 @@ class _HopPageState extends State<HopPage> {
               ),
               Card(
                 child: ListTile(
-                  leading: Icon(Icons.public, color: e == null ? null : (e.ready && e.error == null ? Hue.ok : Hue.amber)),
+                  leading: FlagIcon(e?.country, width: 32),
                   title: Text(e == null ? '選擇出口' : _label(e)),
                   subtitle: Text(
                     e == null
@@ -204,12 +177,51 @@ class _HopPageState extends State<HopPage> {
   }
 }
 
-/// Every exit, searchable, grouped by country.
+/// Lets the user pick the Multi Hop exit from the hub's list (about 100
+/// countries, several hundred cities) and saves it. Used by the 多跳 page
+/// and the 國家 row on the home card.
+Future<void> pickHopExit(BuildContext context, AppController c) async {
+  final messenger = ScaffoldMessenger.maybeOf(context);
+  void say(String m, {bool bad = false}) => messenger?.showSnackBar(SnackBar(content: Text(m), backgroundColor: bad ? Hue.coral : null));
+  final World? world = await World.load().then<World?>((w) => w, onError: (_) => null);
+  String countryName(String? code) => code == null ? '' : world?.countryName(Spot(country: code)) ?? code;
+  String label(HopExit? e) => hopExitLabel(e, e?.country == null ? null : countryName(e!.country));
+  List<HopExit> list;
+  try {
+    list = await c.hopExits();
+  } catch (e) {
+    say('$e', bad: true);
+    return;
+  }
+  if (!context.mounted) return;
+  final id = await Navigator.of(context).push<String>(
+    MaterialPageRoute(
+      builder: (_) => _ExitPicker(exits: list, current: c.active?.hopExit?.id, label: label, countryName: countryName),
+    ),
+  );
+  if (id == null) return;
+  try {
+    await c.setHopExit(id);
+    final e = c.active?.hopExit;
+    if (e != null && e.error != null) {
+      say('出口未能連線：${e.error}', bad: true);
+    } else {
+      say(id.isEmpty ? '已取消多跳' : '已改用 ${label(e)}');
+    }
+  } catch (e) {
+    say('$e', bad: true);
+  }
+}
+
+/// Every exit: recommended countries first, then by continent; each
+/// country picks its least busy server, or opens to show its cities.
+/// Searching lists matching cities directly.
 class _ExitPicker extends StatefulWidget {
-  const _ExitPicker({required this.exits, required this.current, required this.label});
+  const _ExitPicker({required this.exits, required this.current, required this.label, required this.countryName});
   final List<HopExit> exits;
   final String? current;
   final String Function(HopExit?) label;
+  final String Function(String?) countryName;
 
   @override
   State<_ExitPicker> createState() => _ExitPickerState();
@@ -217,17 +229,56 @@ class _ExitPicker extends StatefulWidget {
 
 class _ExitPickerState extends State<_ExitPicker> {
   String _q = '';
+  final _open = <String>{};
+  late final Map<String, List<HopExit>> _byCountry = () {
+    final m = <String, List<HopExit>>{};
+    for (final e in widget.exits) {
+      m.putIfAbsent(e.country ?? '', () => []).add(e);
+    }
+    for (final l in m.values) {
+      l.sort((a, b) => (a.city ?? a.id).compareTo(b.city ?? b.id));
+    }
+    return m;
+  }();
+
+  String _country(String code) => code.isEmpty ? '自訂出口' : widget.countryName(code);
 
   @override
   Widget build(BuildContext context) {
     final q = _q.trim().toLowerCase();
-    final list = [
-      for (final e in widget.exits)
-        if (q.isEmpty || '${widget.label(e)} ${e.countryName ?? ''} ${e.city ?? ''} ${e.country ?? ''} ${e.providerLabel}'.toLowerCase().contains(q)) e,
-    ]..sort((a, b) => widget.label(a).compareTo(widget.label(b)));
+    final rows = <Object>[];
+    if (q.isEmpty) {
+      final rec = [
+        for (final c in hopRecommended)
+          if (_byCountry.containsKey(c)) c,
+      ];
+      if (rec.isNotEmpty) {
+        rows.add('推薦');
+        rows.addAll(rec.map((c) => ('rec', c)));
+      }
+      for (final region in hopRegions) {
+        final codes = [
+          for (final c in _byCountry.keys)
+            if (hopRegion(c) == region) c,
+        ]..sort((a, b) => a.compareTo(b));
+        if (codes.isEmpty) continue;
+        rows.add('$region（${codes.length}）');
+        for (final c in codes) {
+          rows.add(('all', c));
+          if (_open.contains(c)) rows.addAll(_byCountry[c]!);
+        }
+      }
+    } else {
+      final hits = [
+        for (final e in widget.exits)
+          if ('${widget.label(e)} ${e.countryName ?? ''} ${e.city ?? ''} ${e.country ?? ''} ${e.providerLabel}'.toLowerCase().contains(q)) e,
+      ]..sort((a, b) => widget.label(a).compareTo(widget.label(b)));
+      rows.addAll(hits);
+    }
+    final t = Theme.of(context).textTheme;
     return Scaffold(
       appBar: AppBar(
-        title: const Text('選擇出口'),
+        title: Text('選擇出口國家（${_byCountry.length}）'),
         actions: [if (widget.current != null) TextButton(onPressed: () => Navigator.pop(context, ''), child: const Text('取消多跳'))],
       ),
       body: Column(
@@ -235,27 +286,23 @@ class _ExitPickerState extends State<_ExitPicker> {
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
             child: TextField(
-              autofocus: false,
               decoration: const InputDecoration(prefixIcon: Icon(Icons.search), hintText: '搜尋國家或城市', isDense: true),
               onChanged: (v) => setState(() => _q = v),
             ),
           ),
           Expanded(
-            child: list.isEmpty
+            child: rows.isEmpty
                 ? const Center(child: Text('沒有符合的出口'))
                 : ListView.builder(
-                    itemCount: list.length,
-                    itemBuilder: (context, i) {
-                      final e = list[i];
-                      final sel = e.id == widget.current;
-                      return ListTile(
-                        leading: Text(_flag(e.country), style: const TextStyle(fontSize: 22)),
-                        title: Text(widget.label(e)),
-                        subtitle: Text('${e.providerLabel}${e.load == null ? '' : '，負載 ${e.load}%'}'),
-                        trailing: sel ? Icon(Icons.check, color: Hue.accent) : null,
-                        selected: sel,
-                        onTap: () => Navigator.pop(context, e.id),
-                      );
+                    itemCount: rows.length,
+                    itemBuilder: (context, i) => switch (rows[i]) {
+                      final String head => Padding(
+                        padding: const EdgeInsets.fromLTRB(20, 18, 20, 6),
+                        child: Text(head, style: t.labelLarge?.copyWith(color: Hue.muted)),
+                      ),
+                      (final String kind, final String code) => _countryTile(code, keyed: kind),
+                      final HopExit e => _exitTile(e, nested: q.isEmpty),
+                      _ => const SizedBox.shrink(),
                     },
                   ),
           ),
@@ -264,10 +311,49 @@ class _ExitPickerState extends State<_ExitPicker> {
     );
   }
 
-  /// The country's flag emoji, or a globe.
-  static String _flag(String? cc) {
-    if (cc == null || cc.length != 2) return '🌐';
-    final u = cc.toUpperCase().codeUnits;
-    return String.fromCharCodes([0x1F1E6 + u[0] - 65, 0x1F1E6 + u[1] - 65]);
+  Widget _countryTile(String code, {required String keyed}) {
+    final list = _byCountry[code]!;
+    final best = hopBest(list);
+    final here = list.any((e) => e.id == widget.current);
+    final open = _open.contains(code);
+    final many = list.length > 1;
+    return ListTile(
+      key: ValueKey('$keyed-$code'),
+      leading: FlagIcon(code.isEmpty ? null : code, width: 32),
+      title: Text(_country(code)),
+      subtitle: Text(
+        many
+            ? '${list.length} 個地點${best.load == null ? '' : ' · 最低負載 ${best.load}%'}'
+            : '${best.providerLabel}${best.load == null ? '' : ' · 負載 ${best.load}%'}',
+      ),
+      selected: here,
+      trailing: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (here) Icon(Icons.check, color: Hue.accent),
+          if (many && keyed == 'all')
+            IconButton(
+              tooltip: open ? '收起城市' : '顯示城市',
+              icon: Icon(open ? Icons.expand_less : Icons.expand_more),
+              onPressed: () => setState(() => open ? _open.remove(code) : _open.add(code)),
+            ),
+        ],
+      ),
+      onTap: () => Navigator.pop(context, best.id),
+    );
+  }
+
+  Widget _exitTile(HopExit e, {required bool nested}) {
+    final sel = e.id == widget.current;
+    final city = e.city ?? (e.provider == 'wireguard' ? widget.label(e) : e.id);
+    return ListTile(
+      contentPadding: EdgeInsets.only(left: nested ? 64 : 16, right: 16),
+      leading: nested ? null : FlagIcon(e.country, width: 32),
+      title: Text(nested ? city : widget.label(e)),
+      subtitle: Text('${e.providerLabel}${e.load == null ? '' : ' · 負載 ${e.load}%'}${e.ready ? '' : ' · 準備中'}'),
+      trailing: sel ? Icon(Icons.check, color: Hue.accent) : null,
+      selected: sel,
+      onTap: () => Navigator.pop(context, e.id),
+    );
   }
 }
