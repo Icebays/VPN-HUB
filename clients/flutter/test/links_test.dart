@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:vpnhub/core/nfc.dart';
 import 'package:vpnhub/models.dart';
 import 'package:vpnhub/server_admin.dart';
 
@@ -19,5 +20,11 @@ void main() {
     const e = AdminException('x', code: 'passkey', passkeyUrl: 'https://vpn.example.com/p/passkey.html#do=login&ticket=T1ck3t&cb=vpnhub%3A%2F%2Fadmin-auth');
     expect(e.ticket, 'T1ck3t');
     expect(e.details, e.passkeyUrl);
+  });
+
+  test('stickers hold the https share link, unless the panel is self-signed', () {
+    expect(stickerLink(appLink: 'vpnhub://import?url=x&name=a', openUrl: 'https://v.example.com/s/t/open'), 'https://v.example.com/s/t/open');
+    expect(stickerLink(appLink: 'vpnhub://import?url=x&fp=ab&pin=cd', openUrl: 'https://1.2.3.4:8443/s/t/open'), 'vpnhub://import?url=x&fp=ab&pin=cd');
+    expect(stickerLink(appLink: 'vpnhub://import?url=x'), 'vpnhub://import?url=x');
   });
 }

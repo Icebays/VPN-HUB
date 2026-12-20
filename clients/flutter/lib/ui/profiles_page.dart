@@ -2,10 +2,12 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../controller.dart';
+import '../core/nfc.dart';
 import '../models.dart';
 import 'scan_page.dart';
 import 'plat.dart';
 import 'glass.dart';
+import 'nfc_sheet.dart';
 import 'theme.dart';
 
 class ProfilesPage extends StatelessWidget {
@@ -51,6 +53,17 @@ class ProfilesPage extends StatelessWidget {
     if (link != null && context.mounted) await _import(context, link);
   }
 
+  Future<void> _nfc(BuildContext context, NfcStatus st) async {
+    if (!st.enabled) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('請先在系統設定開啟 NFC')));
+      return;
+    }
+    final link = await nfcReceive(context);
+    if (link != null && context.mounted) await _import(context, link);
+  }
+
+  static final _nfcStatus = Nfc.status();
+
   @override
   Widget build(BuildContext context) {
     final canScan = Plat.mobile || Plat.isMacOS;
@@ -72,6 +85,17 @@ class ProfilesPage extends StatelessWidget {
                 ),
               ],
             ],
+          ),
+          FutureBuilder<NfcStatus>(
+            future: _nfcStatus,
+            builder: (context, snap) {
+              final st = snap.data;
+              if (st == null || !st.available) return const SizedBox.shrink();
+              return Padding(
+                padding: const EdgeInsets.only(top: 12),
+                child: GlassAction(label: 'NFC 獲取', symbol: 'wave.3.right', icon: Icons.nfc, onPressed: () => _nfc(context, st)),
+              );
+            },
           ),
           const SizedBox(height: 20),
           if (controller.profiles.isEmpty)

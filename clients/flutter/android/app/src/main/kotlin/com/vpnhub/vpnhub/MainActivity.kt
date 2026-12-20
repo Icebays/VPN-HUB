@@ -17,10 +17,12 @@ class MainActivity : FlutterActivity() {
     }
 
     private var pending: MethodChannel.Result? = null
+    private var nfc: NfcChannel? = null
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         val messenger = flutterEngine.dartExecutor.binaryMessenger
+        nfc = NfcChannel(this, messenger)
 
         MethodChannel(messenger, "vpnhub/core").setMethodCallHandler { call, result ->
             when (call.method) {
@@ -94,6 +96,12 @@ class MainActivity : FlutterActivity() {
         }
         @Suppress("DEPRECATION")
         super.onActivityResult(requestCode, resultCode, data)
+    }
+
+    override fun onDestroy() {
+        nfc?.stopShare()
+        nfc?.stopReader()
+        super.onDestroy()
     }
 
     private fun startVpnService() {

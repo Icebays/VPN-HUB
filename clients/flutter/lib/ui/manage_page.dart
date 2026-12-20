@@ -5,7 +5,9 @@ import 'package:material_ui/material_ui.dart';
 
 import '../controller.dart';
 import '../server_admin.dart';
+import '../core/nfc.dart';
 import 'glass.dart';
+import 'nfc_sheet.dart';
 import 'passkey_flow.dart';
 import 'router_page.dart';
 import 'theme.dart';
@@ -942,6 +944,7 @@ class _UserPageState extends State<UserPage> with _Calls<UserPage> {
 
   Map<String, dynamic>? _user;
   Uint8List? _qr;
+  final _nfc = Nfc.status();
 
   String get _path => '/api/users/${Uri.encodeComponent(widget.userId)}';
 
@@ -1033,6 +1036,38 @@ class _UserPageState extends State<UserPage> with _Calls<UserPage> {
                       ],
                     ),
                   ),
+                ),
+                FutureBuilder<NfcStatus>(
+                  future: _nfc,
+                  builder: (context, snap) {
+                    final st = snap.data;
+                    if (st == null || !st.available) return const SizedBox.shrink();
+                    void off() => _say('請先在系統設定開啟 NFC', error: true);
+                    return Card(
+                      margin: const EdgeInsets.only(top: 10),
+                      child: Column(
+                        children: [
+                          if (st.canSend)
+                            ListTile(
+                              leading: const Icon(Icons.nfc),
+                              title: const Text('NFC 傳送'),
+                              subtitle: const Text('用戶在 App 按「NFC 獲取」，兩部手機背對背就收到'),
+                              onTap: () => st.enabled ? nfcSend(context, '${u['app_link']}', '${u['name']}') : off(),
+                            ),
+                          ListTile(
+                            leading: const Icon(Icons.edit_note),
+                            title: const Text('寫入 NFC 貼紙'),
+                            subtitle: const Text('用戶的手機碰一碰貼紙就會導入'),
+                            onTap: () async {
+                              if (!st.enabled) return off();
+                              final link = stickerLink(appLink: '${u['app_link']}', openUrl: u['open_url'] as String?);
+                              if (await nfcWriteSticker(context, link)) _say('已寫入 NFC 貼紙');
+                            },
+                          ),
+                        ],
+                      ),
+                    );
+                  },
                 ),
                 const SectionTitle('狀態'),
                 Card(

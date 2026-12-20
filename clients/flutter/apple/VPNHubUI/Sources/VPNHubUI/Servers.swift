@@ -879,6 +879,9 @@ struct UserView: View {
     let userID: String
 
     @State private var user: HubUser?
+    #if os(iOS) && canImport(CoreNFC)
+    @State private var nfc = NFCSession()
+    #endif
     @State private var resetting = false
     @State private var deleting = false
     @State private var working = false
@@ -923,6 +926,27 @@ struct UserView: View {
                         }
                     }
                 }
+                #if os(iOS) && canImport(CoreNFC)
+                if NFCSession.available, let link = stickerLink(appLink: u.appLink, openUrl: u.openUrl) {
+                    Section {
+                        Button {
+                            Task {
+                                do {
+                                    try await nfc.write(link)
+                                    model.say("已寫入 NFC 貼紙")
+                                } catch let e as BackendError where e.code == "cancelled" {
+                                } catch {
+                                    model.say("寫入失敗：\(error.localizedDescription)", error: true)
+                                }
+                            }
+                        } label: {
+                            Label("寫入 NFC 貼紙", systemImage: "wave.3.right")
+                        }
+                    } footer: {
+                        Text("用戶的手機碰一碰貼紙就會打開 App 導入（未安裝會先去下載）。iPhone 不能像 Android 一樣直接用 NFC 傳送給另一部手機：Apple 只准支付、門匙和交通卡 App 這樣做。")
+                    }
+                }
+                #endif
                 Section("狀態") {
                     LabeledContent("連線") {
                         if u.online, let l = u.live {
