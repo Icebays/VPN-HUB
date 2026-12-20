@@ -270,10 +270,39 @@ class HubVpnService : VpnService() {
         }
     }
 
+    /**
+     * Turns away QUIC (UDP 443) through the proxy, as the app does when it
+     * downloads a profile (profile_fix.dart): Chrome's QUIC through the SOCKS
+     * UDP relay can start and then break (ERR_QUIC_PROTOCOL_ERROR). Done here
+     * too for a profile saved by an older version, which the system can
+     * start by itself (always-on VPN, resuming a pause) without the app.
+     */
+    private fun noProxiedQuic(file: File) {
+        try {
+            val cfg = JSONObject(file.readText())
+            val route = cfg.optJSONObject("route") ?: return
+            val rules = route.optJSONArray("rules") ?: org.json.JSONArray().also { route.put("rules", it) }
+            for (i in 0 until rules.length()) {
+                val r = rules.optJSONObject(i) ?: continue
+                if (r.optString("action") == "reject" && r.toString().contains("443") && r.toString().contains("udp")) return
+            }
+            rules.put(
+                JSONObject()
+                    .put("network", org.json.JSONArray().put("udp"))
+                    .put("port", org.json.JSONArray().put(443))
+                    .put("action", "reject")
+            )
+            file.writeText(cfg.toString(2))
+        } catch (e: Exception) {
+            Log.w(TAG, "QUIC rule: $e")
+        }
+    }
+
     /** Starts the sing-box process; [core] is set to it. */
     private fun launchCore(): Process {
         val bin = File(applicationInfo.nativeLibraryDir, "libsingbox.so")
         if (!bin.exists()) throw IllegalStateException("此 APK 不支援本機 CPU 架構 (${Build.SUPPORTED_ABIS.firstOrNull()})")
+        noProxiedQuic(configFile(this))
         val proc = ProcessBuilder(bin.path, "run", "-c", configFile(this).path, "-D", coreDir(this).path)
             .redirectErrorStream(true)
             .start()
