@@ -35,7 +35,7 @@ public final class DemoBackend: Backend {
     private let late: Bool
     /// Multi Hop: the admin allows it and an exit is picked.
     private let hop: Bool
-    private var hopExit = "surfshark:jp-tok"
+    private var hopExit = "surfshark:kr-seo"
 
     /// [status]: stopped, connecting or connected. [map]: world.bin.
     public init(status: String = "stopped", map: URL? = nil, lateMe: Bool = false, hop: Bool = false) {
@@ -86,6 +86,8 @@ public final class DemoBackend: Backend {
     ]
 
     private static let exits: [[String: Any]] = [
+        ["id": "surfshark:kr-seo", "provider": "surfshark", "providerLabel": "Surfshark", "label": "南韓 首爾", "country": "KR",
+         "load": 31, "ready": true, "server": "kr-seo.prod.surfshark.com", "at": ["lon": 126.98, "lat": 37.57]],
         ["id": "surfshark:jp-tok", "provider": "surfshark", "providerLabel": "Surfshark", "label": "日本 東京", "country": "JP",
          "load": 23, "ready": true, "server": "jp-tok.prod.surfshark.com", "at": ["lon": 139.69, "lat": 35.69]],
         ["id": "nordvpn:8971", "provider": "nordvpn", "providerLabel": "NordVPN", "label": "美國 洛杉磯", "country": "US",
