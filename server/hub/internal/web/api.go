@@ -83,12 +83,13 @@ type userView struct {
 	Active  bool     `json:"active"`
 	SubURL  string   `json:"sub_url"`
 	AppLink string   `json:"app_link"`
+	OpenURL string   `json:"open_url"` // https link to send: opens the app
 	Live    hub.Live `json:"live"`
 }
 
 func (s *Server) view(set core.Settings, st *core.State, u *core.User) userView {
 	sub := BaseURL(set) + "/s/" + u.Token
-	return userView{User: u, Active: u.Active(time.Now()), SubURL: sub, AppLink: AppImportLink(set, st, sub), Live: s.Hub.Stats.Snapshot(u)}
+	return userView{User: u, Active: u.Active(time.Now()), SubURL: sub, AppLink: AppImportLink(set, st, sub), OpenURL: ShareURL(set, u.Token), Live: s.Hub.Stats.Snapshot(u)}
 }
 
 // AppImportLink is the deep link understood by the VPN-HUB client. It

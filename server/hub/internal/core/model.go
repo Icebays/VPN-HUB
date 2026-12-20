@@ -142,6 +142,10 @@ type PanelSettings struct {
 	// PublicURL overrides the base URL printed in subscription links,
 	// e.g. "https://sub.example.com" when the panel sits behind a CDN.
 	PublicURL string `json:"public_url,omitempty"`
+	// IOSAppURL and AndroidAppURL are where "open in app" pages send
+	// people without the app: the App Store listing once there is one.
+	IOSAppURL     string `json:"ios_app_url,omitempty"`
+	AndroidAppURL string `json:"android_app_url,omitempty"`
 	// TrustedProxies lists extra reverse proxies (IPs or CIDRs, comma
 	// separated) whose X-Forwarded-For / X-Forwarded-Proto are believed.
 	// Loopback, private addresses and Cloudflare are always trusted.
@@ -406,4 +410,21 @@ type State struct {
 	// Burned maps "tcp/12345" to the time the port may be reused.
 	Burned  map[string]time.Time `json:"burned,omitempty"`
 	Reports []Report             `json:"reports,omitempty"`
+
+	// Admin passkeys (WebAuthn). With PasskeyRequired, signing in needs
+	// the password and then one of them.
+	AdminWebAuthnID string     `json:"admin_webauthn_id,omitempty"`
+	Passkeys        []*Passkey `json:"passkeys,omitempty"`
+	PasskeyRequired bool       `json:"passkey_required,omitempty"`
+}
+
+// Passkey is one registered admin passkey.
+type Passkey struct {
+	ID       string     `json:"id"` // credential id, base64url
+	Name     string     `json:"name"`
+	RPID     string     `json:"rp_id"` // the domain it was made for
+	Created  time.Time  `json:"created"`
+	LastUsed *time.Time `json:"last_used,omitempty"`
+	// Credential is the library's credential record (public key, counter).
+	Credential json.RawMessage `json:"credential"`
 }
