@@ -59,6 +59,7 @@
 | 路由器聯動 | App 自動發現區域網絡內的 VPN-HUB 路由器（包括子路由 / 旁路由之下），密碼或二維碼配對一次後可在 App 內查看線路、切換節點、改設定，逐部裝置揀全局 / 分流 / 直連，自訂網域規則；連上這部路由器的網絡時 App 自動暫停本機 VPN，避免重複翻牆（手動開啟則不會暫停） |
 | 管理員通行密鑰 | 可選的二步驗證，只支援通行密鑰（Face ID、指紋、Windows Hello、實體鎖匙）；需要網域和有效憑證；手機 App 確認一次之後不用再登入 |
 | 一按就開 App | 面板「加到手機 App」把伺服器加入 App 的「管理」；用戶分享連結一按就打開 App 加入主機，未安裝就轉到下載頁（Android：GitHub；iPhone：App Store，上架前用 GitHub） |
+| 多跳 Multi Hop | 經伺服器再去 NordVPN、Surfshark 或任何 WireGuard 出口國家；管理員貼一次權杖或金鑰，逐位用戶開啟；用戶在 App 揀出口和哪些裝置、網域多跳；地圖顯示兩段線和流動光點 |
 | NFC | Android 管理員手機當 NFC 卡傳送訂閱，用戶 Android / iPhone 按「NFC 獲取」讀取；iPhone 和 Android 都可以把分享連結寫入 NFC 貼紙 |
 | 訂閱 | 同一鏈接按 User-Agent 自動輸出 sing-box JSON / Clash (mihomo) YAML / V2Ray base64；另有 WireGuard `.conf` 與 OpenVPN `.ovpn` |
 | 分流 | 客戶端可選「國內網站直連」（geosite-cn / geoip-cn） |
@@ -69,6 +70,7 @@
 - **一鍵把伺服器加到手機 App**：面板「總覽」按「加到手機 App」，用手機掃二維碼，或在手機上直接按「在 App 打開」，App 會自動把這部伺服器加入「管理」；如已開啟通行密鑰，App 會請你確認一次。連結 10 分鐘內有效，只可以用一次。
 - **分享連結一按就開 App**：每位用戶有一條 `https://<伺服器>/s/open#…` 分享連結，用 WhatsApp、Telegram、WeChat 或電郵傳給用戶，用戶一按就打開 App 並加入主機。未安裝 App 的話，Android 會轉到 GitHub 下載頁，iPhone 會轉到 App Store（上架之前先轉到 GitHub，網址可以在「設定 → 面板與防火牆 → iPhone / Android App 下載網址」更改）。在 WeChat 內打開會提示改用瀏覽器。面板和 App 的用戶頁都有「分享」「複製分享連結」「在 App 打開」。
 - **NFC 傳送訂閱**：管理員在 Android App 的用戶頁按「NFC 傳送」，手機就變成一張 NFC 卡；用戶在 App「訂閱」頁按「NFC 獲取」，兩部手機背對背貼近，就會加入主機。用戶用 Android 或 iPhone 都可以讀取。iPhone 不能當作 NFC 卡（Apple 只開放付款、門匙等指定用途），所以 iPhone 管理員可以「寫入 NFC 貼紙」：把分享連結寫入一張普通的 NTAG 貼紙或卡，用戶的手機一貼就打開 App（未安裝的話會打開下載頁）。Android 也可以寫貼紙。
+- **多跳 Multi Hop（高級）**：用戶先連到你的伺服器，再由伺服器經 NordVPN、Surfshark 或其他 WireGuard 伺服器去其他國家，用戶不用自己上網找設定檔。管理員在面板「設定 → 多跳 Multi Hop」：NordVPN 按「取得權杖」登入 Nord Account 產生一個存取權杖（access token），貼上一次就可以，伺服器會自己取得 WireGuard（NordLynx）金鑰和所有城市；Surfshark 按「取得金鑰」在 Surfshark 網站產生一對 WireGuard 金鑰，貼上私鑰（或整個 .conf 檔），所有 Surfshark 地點都會列出來；其他服務（Proton、Mullvad 等）可以上載 WireGuard 設定檔。然後在「用戶」頁逐位用戶開啟「多跳」，可以替用戶揀出口，或者讓用戶在 App 自己揀。用戶在 App「設定 → 高級 → 多跳」揀出口國家（可以搜尋），再揀這部裝置哪些流量經出口：全部、只限某些網域、某些網域以外，或者不使用。OpenWrt 路由器的每部裝置可以設為「多跳」，網域規則多了「經多跳出口」。連接後地圖會畫兩條線：先由你的位置到主機，再由主機到出口國家，線上有細小的光點慢慢流過去（系統開了「減少動態效果」時不會動）。多跳經 VLESS、VMess、Shadowsocks 和 Hysteria2 線路；只用 WireGuard 或 OpenVPN 線路時不會多跳。同一位用戶的所有裝置共用一個出口；出口未準備好時連線會被拒絕，不會改經主機直接上網。伺服器每天自動更新出口清單和出口伺服器。
 - 需要新版伺服器和新版 App：伺服器在面板按「更新」，App 下載新版本。
 
 ## v3.2.0 更新

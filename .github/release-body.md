@@ -55,6 +55,7 @@ sh VPN-HUB-Client-OpenWrt-arm64/install.sh 'vpnhub://import?...'
 - **一鍵把伺服器加到手機 App**：面板「總覽」按「加到手機 App」，用手機掃二維碼，或在手機上直接按「在 App 打開」，App 會自動把這部伺服器加入「管理」；如已開啟通行密鑰，App 會請你確認一次。連結 10 分鐘內有效，只可以用一次。
 - **分享連結一按就開 App**：每位用戶有一條 `https://<伺服器>/s/open#…` 分享連結，用 WhatsApp、Telegram、WeChat 或電郵傳給用戶，用戶一按就打開 App 並加入主機。未安裝 App 的話，Android 會轉到 GitHub 下載頁，iPhone 會轉到 App Store（上架之前先轉到 GitHub，網址可以在「設定 → 面板與防火牆 → iPhone / Android App 下載網址」更改）。在 WeChat 內打開會提示改用瀏覽器。面板和 App 的用戶頁都有「分享」「複製分享連結」「在 App 打開」。
 - **NFC 傳送訂閱**：管理員在 Android App 的用戶頁按「NFC 傳送」，手機就變成一張 NFC 卡；用戶在 App「訂閱」頁按「NFC 獲取」，兩部手機背對背貼近，就會加入主機。用戶用 Android 或 iPhone 都可以讀取。iPhone 不能當作 NFC 卡（Apple 只開放付款、門匙等指定用途），所以 iPhone 管理員可以「寫入 NFC 貼紙」：把分享連結寫入一張普通的 NTAG 貼紙或卡，用戶的手機一貼就打開 App（未安裝的話會打開下載頁）。Android 也可以寫貼紙。
+- **多跳 Multi Hop（高級）**：用戶先連到你的伺服器，再由伺服器經 NordVPN、Surfshark 或其他 WireGuard 伺服器去其他國家，用戶不用自己上網找設定檔。管理員在面板「設定 → 多跳 Multi Hop」：NordVPN 按「取得權杖」登入 Nord Account 產生一個存取權杖（access token），貼上一次就可以，伺服器會自己取得 WireGuard（NordLynx）金鑰和所有城市；Surfshark 按「取得金鑰」在 Surfshark 網站產生一對 WireGuard 金鑰，貼上私鑰（或整個 .conf 檔），所有 Surfshark 地點都會列出來；其他服務（Proton、Mullvad 等）可以上載 WireGuard 設定檔。然後在「用戶」頁逐位用戶開啟「多跳」，可以替用戶揀出口，或者讓用戶在 App 自己揀。用戶在 App「設定 → 高級 → 多跳」揀出口國家（可以搜尋），再揀這部裝置哪些流量經出口：全部、只限某些網域、某些網域以外，或者不使用。OpenWrt 路由器的每部裝置可以設為「多跳」，網域規則多了「經多跳出口」。連接後地圖會畫兩條線：先由你的位置到主機，再由主機到出口國家，線上有細小的光點慢慢流過去（系統開了「減少動態效果」時不會動）。多跳經 VLESS、VMess、Shadowsocks 和 Hysteria2 線路；只用 WireGuard 或 OpenVPN 線路時不會多跳。同一位用戶的所有裝置共用一個出口；出口未準備好時連線會被拒絕，不會改經主機直接上網。伺服器每天自動更新出口清單和出口伺服器。
 - 伺服器和 App 都要更新：伺服器在面板按「更新」。
 
 **修正（v3.2.2）**
