@@ -13,6 +13,7 @@ import (
 
 	"github.com/go-webauthn/webauthn/protocol"
 	"github.com/go-webauthn/webauthn/webauthn"
+	qrcode "github.com/skip2/go-qrcode"
 
 	"github.com/icebays/vpn-hub/server/hub/internal/core"
 )
@@ -492,6 +493,8 @@ func (s *Server) handlePasskeyRequired(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	p := relyingParty(s.settings())
+	tok, _ := requestToken(r)
+	caller, signedIn := s.validSession(tok) // before the secret changes
 	err := s.Hub.Store.Update(func(_ *core.Settings, st *core.State) error {
 		if req.Required {
 			if p.ID == "" {
@@ -512,12 +515,11 @@ func (s *Server) handlePasskeyRequired(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	out := map[string]any{"ok": true, "required": req.Required}
-	if tok, bearer := requestToken(r); req.Required && tok != "" {
-		// Signed in a moment ago (with the token the old secret signed):
-		// keep this caller signed in.
+	if req.Required && signedIn {
+		// Keep this caller signed in: its token was signed with the old secret.
 		var user string
 		s.Hub.Store.Read(func(_ *core.Settings, st *core.State) { user = st.AdminUser })
-		app := bearer
+		app := caller.app
 		exp := time.Now().Add(12 * time.Hour)
 		if app {
 			exp = time.Now().Add(appSessionDays * 24 * time.Hour)
@@ -563,9 +565,19 @@ func (s *Server) handleAppLink(w http.ResponseWriter, r *http.Request) {
 		q.Set("pin", pin)
 	}
 	link := "vpnhub://admin?" + q.Encode()
+	open := OpenURL(set, link)
+	// A self-signed panel's page would show a certificate warning first,
+	// so its code holds the app link (the app's scanner, or the camera
+	// with the app installed).
+	qr := open
+	if fp != "" {
+		qr = link
+	}
+	png, _ := qrcode.Encode(qr, qrcode.Medium, 360)
 	writeJSON(w, http.StatusOK, map[string]any{
 		"link":     link,
-		"open_url": OpenURL(set, link),
+		"open_url": open,
+		"qr":       "data:image/png;base64," + base64.StdEncoding.EncodeToString(png),
 		"expires":  time.Now().Add(pairTTL),
 	})
 }

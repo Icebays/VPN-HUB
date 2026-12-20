@@ -43,6 +43,7 @@ Usage:
   vpnhub user list | show <name> | del <name> | reset <name> | enable <name> | disable <name>
   vpnhub rotate [protocol]          rotate all (or one protocol's) public ports now
   vpnhub passwd <new-password>      reset the admin panel password
+  vpnhub passkey [off]              show admin passkeys, or turn the passkey step off
   vpnhub render server|client <user> [--mode tun|proxy|socks] [--platform P]
   vpnhub api <METHOD> </api/path> [JSON]   raw admin API call (used by LuCI); binary
                                     responses are printed as a data: URL
@@ -82,6 +83,8 @@ func main() {
 		err = cmdRotate(args)
 	case "passwd":
 		err = cmdPasswd(args)
+	case "passkey", "passkeys":
+		err = cmdPasskey(args)
 	case "render":
 		err = cmdRender(args)
 	case "api":
@@ -587,6 +590,57 @@ func cmdPasswd(args []string) error {
 		return fmt.Errorf("usage: vpnhub passwd <new-password>")
 	}
 	return call(dir, "POST", "/api/admin-password", map[string]string{"new": pos[0]}, nil)
+}
+
+// cmdPasskey shows the admin passkeys, or turns the passkey step off
+// (locked out: lost phone, panel moved to another domain).
+func cmdPasskey(args []string) error {
+	dir, pos, _, err := dirFlag("passkey", args)
+	if err != nil {
+		return err
+	}
+	if len(pos) > 0 && pos[0] == "off" {
+		if err := call(dir, "PUT", "/api/passkeys/required", map[string]bool{"required": false}, nil); err != nil {
+			return err
+		}
+		fmt.Println("passkey sign-in turned off: the password alone signs in again")
+		return nil
+	}
+	var out struct {
+		Eligible bool   `json:"eligible"`
+		Reason   string `json:"reason"`
+		RPID     string `json:"rp_id"`
+		Required bool   `json:"required"`
+		Active   bool   `json:"active"`
+		Passkeys []struct {
+			Name   string `json:"name"`
+			RPID   string `json:"rp_id"`
+			Usable bool   `json:"usable"`
+		} `json:"passkeys"`
+	}
+	if err := call(dir, "GET", "/api/passkeys", nil, &out); err != nil {
+		return err
+	}
+	switch {
+	case out.Active:
+		fmt.Printf("passkey sign-in: on (%s)\n", out.RPID)
+	case out.Required:
+		fmt.Println("passkey sign-in: on, but no passkey works on the current domain, so only the password is asked")
+	default:
+		fmt.Println("passkey sign-in: off")
+	}
+	if !out.Eligible {
+		fmt.Println("not available:", out.Reason)
+	}
+	for _, p := range out.Passkeys {
+		note := ""
+		if !p.Usable {
+			note = " (not usable here)"
+		}
+		fmt.Printf("  %s  %s%s\n", p.Name, p.RPID, note)
+	}
+	fmt.Println("turn it off: vpnhub passkey off")
+	return nil
 }
 
 // cmdRender prints configs straight from the data directory (debugging).

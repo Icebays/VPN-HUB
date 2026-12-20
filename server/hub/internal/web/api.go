@@ -283,6 +283,7 @@ func (s *Server) handleUserLinks(w http.ResponseWriter, r *http.Request) {
 	var out struct {
 		SubURL  string     `json:"sub_url"`
 		AppLink string     `json:"app_link"`
+		OpenURL string     `json:"open_url"`
 		Links   []linkView `json:"links"`
 	}
 	found := false
@@ -293,7 +294,7 @@ func (s *Server) handleUserLinks(w http.ResponseWriter, r *http.Request) {
 		}
 		found = true
 		v := s.view(*set, st, u)
-		out.SubURL, out.AppLink = v.SubURL, v.AppLink
+		out.SubURL, out.AppLink, out.OpenURL = v.SubURL, v.AppLink, v.OpenURL
 		for _, n := range gen.Nodes(set, st) {
 			if l := gen.ShareLink(set, st, u, n); l != "" {
 				out.Links = append(out.Links, linkView{n.Tag, string(n.Proto), l})
@@ -318,6 +319,8 @@ func (s *Server) handleUserQR(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Query().Get("kind") {
 		case "app":
 			text = v.AppLink
+		case "share":
+			text = v.OpenURL
 		case "wireguard":
 			text, _ = gen.WireGuardConf(set, st, u)
 		case "link":

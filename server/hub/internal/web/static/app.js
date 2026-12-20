@@ -121,6 +121,9 @@ $("#login-form").addEventListener("submit", async (e) => {
     });
     const d = await r.json().catch(() => ({}));
     if (!r.ok) throw new Error(d.error || (r.status >= 500 ? "伺服器錯誤 " + r.status : "帳號或密碼不正確"));
+    // Passkey required: the last step happens on the passkey page (on the
+    // panel's domain, where the browser offers the passkey).
+    if (d.passkey_required) { location.href = d.passkey_url; return; }
     if (d.token) sessionStorage.setItem(TOKEN_KEY, d.token);
     e.target.reset();
     showApp();
@@ -496,6 +499,7 @@ document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !$("#dra
 
 const QR_KINDS = [
   ["app", "VPN-HUB App", "用 VPN-HUB App 掃描即可匯入，已包含伺服器證書指紋。"],
+  ["share", "分享連結", "用手機相機掃描：已安裝 App 就直接匯入，未安裝會先去下載（iPhone 去 App Store，Android 去 GitHub）。"],
   ["sub", "通用訂閱", "適用 Clash、sing-box、v2rayN、Shadowrocket 等客戶端，端口輪換後會自動更新。"],
   ["wireguard", "WireGuard", "用 WireGuard 官方 App 掃描。WireGuard 在內地容易被識別，建議只作備用。"],
 ];
@@ -513,7 +517,12 @@ async function showUser(id) {
       <img id="qr-img" alt="二維碼" width="200" height="200">
       <p id="qr-text"></p>
     </div>
+    <div class="app-actions">
+      <a class="btn primary" href="${esc(l.open_url)}" target="_blank" rel="noopener">在這部手機的 App 開啟</a>
+      ${navigator.share ? `<button class="btn" type="button" id="u-share">傳送連結給用戶</button>` : ""}
+    </div>
     <div class="links">
+      ${line("分享連結（用戶一按就打開 App）", l.open_url)}
       ${line("VPN-HUB App 匯入鏈接", l.app_link)}
       ${line("通用訂閱鏈接（自動判斷格式）", l.sub_url)}
     </div>
@@ -549,6 +558,8 @@ async function showUser(id) {
   $$("[data-qr]").forEach((b) => b.addEventListener("click", () => setQR(b.dataset.qr)));
   setQR("app");
   $$("#drawer [data-copy]").forEach((b) => b.addEventListener("click", () => copy(b.dataset.copy)));
+  const sh = $("#u-share");
+  if (sh) sh.addEventListener("click", () => navigator.share({ title: "VPN-HUB", text: `${u ? u.name + "，" : ""}按這個連結把 VPN 加到 VPN-HUB App：`, url: l.open_url }).catch(() => {}));
   if (!u) return;
   $("#u-toggle").addEventListener("click", async () => {
     try { await api("PATCH", "users/" + id, { enabled: !u.enabled }); toast(u.enabled ? "已停用" : "已啟用"); closeDrawer(); loadUsers(); }
@@ -649,6 +660,7 @@ function group(title, desc, body, cls = "") {
 }
 async function loadSettings() {
   settings = await api("GET", "settings");
+  loadSecurity();
   api("GET", "update").then(renderUpdate).catch(() => renderUpdate(null));
   api("GET", "ddns").then(renderDDNS).catch(() => renderDDNS(null));
   const s = settings, p = s.protocols, r = s.rotation, c = s.client;
@@ -731,6 +743,8 @@ async function loadSettings() {
         ${inp("pn_domain", s.panel.domain || "", "域名（acme 用）")}
         ${inp("pn_public", s.panel.public_url || "", "對外訂閱網址", "text", "使用 CDN 或反向代理時填寫，例如 https://vpn.example.com")}
         ${inp("pn_proxies", s.panel.trusted_proxies || "", "信任的反向代理", "text", "IP 或網段，逗號分隔。本機、內網和 Cloudflare 已自動信任")}
+        ${inp("pn_ios", s.panel.ios_app_url || "", "iPhone App 下載網址", "text", "App Store 上架後填寫；留空就用 GitHub 下載頁")}
+        ${inp("pn_android", s.panel.android_app_url || "", "Android App 下載網址", "text", "留空就用 GitHub 下載頁")}
         ${sel("fw_backend", s.firewall.backend, "防火牆後端", ["auto", "nft", "iptables", "none"])}</div>
       ${sw("fw_hide", s.firewall.hide_internal_ports, "隱藏內部端口（防掃描）")}`) +
     `<div class="save-bar"><span>端口與協議的修改會即時套用。</span><button class="btn primary" type="submit">儲存並套用</button></div>`;
@@ -791,7 +805,7 @@ $("#settings-form").addEventListener("submit", async (e) => {
   Object.assign(p.wireguard, { enabled: on("wg_on"), port: num(g("wg_port")), subnet: g("wg_subnet"), dns: g("wg_dns") });
   Object.assign(p.openvpn, { enabled: on("ov_on"), port: num(g("ov_port")), network: g("ov_net"), subnet: g("ov_subnet") });
   Object.assign(s.client, { bypass_cn: on("cl_bypass"), remote_dns: g("cl_remote"), local_dns: g("cl_local"), update_interval_hours: num(g("cl_update")) });
-  Object.assign(s.panel, { listen: g("pn_listen"), path: g("pn_path"), tls: g("pn_tls"), domain: g("pn_domain"), public_url: g("pn_public").trim(), trusted_proxies: g("pn_proxies").trim() });
+  Object.assign(s.panel, { listen: g("pn_listen"), path: g("pn_path"), tls: g("pn_tls"), domain: g("pn_domain"), public_url: g("pn_public").trim(), trusted_proxies: g("pn_proxies").trim(), ios_app_url: g("pn_ios").trim(), android_app_url: g("pn_android").trim() });
   Object.assign(s.firewall, { backend: g("fw_backend"), hide_internal_ports: on("fw_hide") });
   s.ddns = Object.assign(s.ddns || {}, {
     enabled: on("dd_on"), provider: g("dd_provider"), domain: g("dd_domain").trim(), zone: g("dd_zone").trim(),
@@ -814,6 +828,82 @@ $("#password-form").addEventListener("submit", async (e) => {
   try { await api("POST", "password", { old: f.get("old"), new: f.get("new") }); toast("密碼已更新，請重新登入"); e.target.reset(); showLogin(); }
   catch (err) { toast(err.message, true); }
 });
+
+// ---------- add to the phone app ----------
+async function addToApp() {
+  let r;
+  try { r = await api("POST", "app-link"); } catch (e) { toast(e.message, true); return; }
+  if (!pkState) pkState = await api("GET", "passkeys").catch(() => null);
+  const until = new Date(r.expires).toLocaleTimeString("zh-Hant", { hour12: false, hour: "2-digit", minute: "2-digit" });
+  const pk = pkState && pkState.active ? "，再請你用通行密鑰確認一次" : "";
+  modal(`<h2>加到手機 App</h2>
+    <p class="muted">在手機上按「在 App 開啟」，或用手機相機掃描。App 會把這個面板加到「管理」${pk}。之後在 App 內不用再登入。</p>
+    <div class="app-qr"><img src="${esc(r.qr)}" alt="加到 App 的二維碼"><small class="muted">只可使用一次，${esc(until)} 前有效。</small></div>
+    <div class="app-actions">
+      <a class="btn primary" href="${esc(r.open_url)}">在這部手機的 App 開啟</a>
+      <button class="btn" type="button" data-copy-app>複製連結</button>
+    </div>
+    <div class="modal-foot"><button class="btn" type="button" data-close-modal>完成</button></div>`);
+  $("[data-copy-app]").addEventListener("click", () => copy(r.open_url));
+  $("[data-close-modal]").addEventListener("click", closeModal);
+}
+$("#add-to-app").addEventListener("click", addToApp);
+
+// ---------- passkeys ----------
+let pkState = null;
+async function loadSecurity() {
+  const box = $("#security");
+  try { pkState = await api("GET", "passkeys"); } catch { box.innerHTML = ""; return; }
+  const k = pkState;
+  const rows = k.passkeys.map((p) => `<li class="${p.usable ? "" : "off"}"><div><b>${esc(p.name)}</b><span>${p.usable ? (p.last_used ? "上次使用：" + esc(fmtTime(p.last_used)) : "新增於 " + esc(fmtTime(p.created))) : "為 " + esc(p.rp_id) + " 建立，現在的網域用不到"}</span></div>
+    <button class="btn sm danger" type="button" data-pk-del="${esc(p.id)}">刪除</button></li>`).join("");
+  const usable = k.passkeys.some((p) => p.usable);
+  const status = !k.eligible ? `<p class="note bad">${esc(k.reason)}</p>`
+    : k.required && !k.active ? `<p class="note bad">已開啟，但這個網域（${esc(k.rp_id)}）沒有可用的通行密鑰，所以暫時只需要密碼。請新增一個。</p>`
+    : k.active ? `<p class="note">已開啟：登入時輸入密碼後，要用通行密鑰確認。</p>`
+    : `<p class="muted">開啟後，登入面板和 App 都要在密碼之後用通行密鑰確認（Face ID、指紋或螢幕鎖）。手機 App 確認一次之後不用再登入。</p>`;
+  box.innerHTML = `<section class="group">
+    <div class="group-head"><h2>通行密鑰（二步驗證）</h2><p>只支援通行密鑰。需要面板用網域和有效憑證（Let's Encrypt）。</p></div>
+    <div class="group-body">
+      ${status}
+      ${rows ? `<ul class="pk-list">${rows}</ul>` : ""}
+      <div class="pk-actions">
+        <label class="switch"><input type="checkbox" id="pk-required" ${k.required ? "checked" : ""} ${k.eligible && (usable || k.required) ? "" : "disabled"}>登入時需要通行密鑰</label>
+        <button class="btn" type="button" id="pk-add" ${k.eligible ? "" : "disabled"}><svg><use href="#i-plus"/></svg>在這部裝置新增通行密鑰</button>
+      </div>
+    </div></section>`;
+  $("#pk-add").addEventListener("click", addPasskey);
+  $("#pk-required").addEventListener("change", async (e) => {
+    const on = e.target.checked;
+    if (on && !(await ask("登入時需要通行密鑰？", "其他已登入的瀏覽器和 App 會被登出，要用密碼加通行密鑰再登入。", "開啟"))) { e.target.checked = false; return; }
+    if (!on && !(await ask("關閉通行密鑰？", "之後只用密碼就可以登入。", "關閉", true))) { e.target.checked = true; return; }
+    try {
+      const r = await api("PUT", "passkeys/required", { required: on });
+      if (r.token) sessionStorage.setItem(TOKEN_KEY, r.token);
+      toast(on ? "已開啟通行密鑰" : "已關閉通行密鑰");
+    } catch (err) { toast(err.message, true); }
+    loadSecurity();
+  });
+  $$("[data-pk-del]").forEach((b) => b.addEventListener("click", async () => {
+    const p = k.passkeys.find((x) => x.id === b.dataset.pkDel);
+    const last = k.passkeys.length === 1 && k.required;
+    if (!(await ask(`刪除「${p.name}」？`, last ? "這是最後一個通行密鑰，刪除後登入只需要密碼。" : "之後不能再用它登入。", "刪除", true))) return;
+    try { await api("DELETE", "passkeys/" + encodeURIComponent(p.id)); toast("已刪除"); } catch (err) { toast(err.message, true); }
+    loadSecurity();
+  }));
+}
+async function addPasskey() {
+  const b = $("#pk-add");
+  b.disabled = true;
+  try {
+    if (!Passkey.supported()) throw { name: "NotSupportedError" };
+    const r = await api("POST", "passkeys/begin");
+    const credential = await Passkey.create(r.options);
+    await api("POST", "passkeys/finish", { session: r.session, name: Passkey.deviceName(), credential });
+    toast("已新增通行密鑰");
+    loadSecurity();
+  } catch (e) { toast(Passkey.message(e), true); b.disabled = false; }
+}
 
 // ---------- boot ----------
 api("GET", "status").then(() => { showApp(); go(viewFromHash(), false); }).catch(() => showLogin());
