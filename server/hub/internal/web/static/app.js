@@ -541,7 +541,9 @@ async function showUser(id) {
         <button class="btn sm" type="button" id="u-toggle">${u.enabled ? "停用" : "啟用"}</button>
         <button class="btn sm" type="button" id="u-reset">重置密鑰與鏈接</button>
         <button class="btn sm danger" type="button" id="u-del">刪除用戶</button>
-      </div></details>` : ""}`);
+      </div></details>` : ""}
+    ${u ? await userHopPart(u) : ""}`);
+  if (u) bindUserHop(u);
   const setQR = (k) => {
     $$("[data-qr]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.qr === k)));
     const [, t, d] = QR_KINDS.find((x) => x[0] === k);
@@ -661,6 +663,7 @@ function group(title, desc, body, cls = "") {
 async function loadSettings() {
   settings = await api("GET", "settings");
   loadSecurity();
+  loadHop();
   api("GET", "update").then(renderUpdate).catch(() => renderUpdate(null));
   api("GET", "ddns").then(renderDDNS).catch(() => renderDDNS(null));
   const s = settings, p = s.protocols, r = s.rotation, c = s.client;
@@ -903,6 +906,114 @@ async function addPasskey() {
     toast("已新增通行密鑰");
     loadSecurity();
   } catch (e) { toast(Passkey.message(e), true); b.disabled = false; }
+}
+
+// ---------- Multi Hop ----------
+let hopState = null;
+const regionName = (() => {
+  let dn = null;
+  try { dn = new Intl.DisplayNames(["zh-Hant-HK", "zh-Hant"], { type: "region" }); } catch { /* old browser */ }
+  return (cc, fallback = "") => { try { return (cc && dn && dn.of(cc)) || fallback || cc || ""; } catch { return fallback || cc || ""; } };
+})();
+const PROVIDER = { nordvpn: "NordVPN", surfshark: "Surfshark", wireguard: "WireGuard 檔案" };
+function exitLabel(x) {
+  if (x.provider === "wireguard") return (x.country_name || "WireGuard") + (x.country ? "（" + regionName(x.country) + "）" : "");
+  return regionName(x.country, x.country_name) + (x.city ? " " + x.city : "");
+}
+function exitOptions(exits, current) {
+  const by = {};
+  for (const x of exits) (by[x.provider] ||= []).push(x);
+  let html = `<option value="">未選擇（用戶在 App 自己揀）</option>`;
+  for (const p of Object.keys(PROVIDER)) {
+    if (!by[p]) continue;
+    const list = by[p].slice().sort((a, b) => exitLabel(a).localeCompare(exitLabel(b), "zh-Hant"));
+    html += `<optgroup label="${esc(PROVIDER[p])}">${list.map((x) => `<option value="${esc(x.id)}" ${x.id === current ? "selected" : ""}>${esc(exitLabel(x))}</option>`).join("")}</optgroup>`;
+  }
+  return html;
+}
+async function loadHop() {
+  const box = $("#hop");
+  if (!box) return;
+  try { hopState = await api("GET", "hop"); } catch { box.innerHTML = ""; return; }
+  const h = hopState;
+  const count = (p) => h.exits.filter((x) => x.provider === p).length;
+  const nord = h.nord
+    ? `<div class="hop-acct on"><div><b>NordVPN</b><span>已連接（${esc(fmtTime(h.nord))}），${count("nordvpn")} 個城市</span></div><button class="btn sm danger" type="button" data-hop-off="nordvpn">中斷連接</button></div>`
+    : `<div class="hop-acct"><div><b>NordVPN</b><span>按「取得權杖」登入 Nord Account，按「產生新權杖」，揀「不會過期」，複製後貼在下面。伺服器會自動取得 NordLynx 金鑰和伺服器清單。</span></div>
+        <div class="hop-form"><a class="btn sm" href="${esc(h.nord_page)}" target="_blank" rel="noopener">取得權杖</a><input id="hop-nord" type="password" autocomplete="off" placeholder="貼上存取權杖（Access token）"><button class="btn sm primary" type="button" id="hop-nord-go">連接</button></div></div>`;
+  const ss = h.surfshark
+    ? `<div class="hop-acct on"><div><b>Surfshark</b><span>已連接（${esc(fmtTime(h.surfshark))}），${count("surfshark")} 個地點</span></div><button class="btn sm danger" type="button" data-hop-off="surfshark">中斷連接</button></div>`
+    : `<div class="hop-acct"><div><b>Surfshark</b><span>按「取得金鑰」登入 Surfshark，在「手動設定 → WireGuard」按「我沒有金鑰對 → 產生新的金鑰對」，複製私鑰（Private key）貼在下面。所有地點會自動列出。</span></div>
+        <div class="hop-form"><a class="btn sm" href="${esc(h.surfshark_page)}" target="_blank" rel="noopener">取得金鑰</a><input id="hop-ss" type="password" autocomplete="off" placeholder="貼上私鑰（Private key）"><button class="btn sm primary" type="button" id="hop-ss-go">連接</button></div></div>`;
+  const custom = h.custom.map((c) => `<li><div><b>${esc(c.name)}</b><span>${esc([regionName(c.country), c.city, c.endpoint].filter(Boolean).join("，"))}</span></div><button class="btn sm danger" type="button" data-hop-wg="${esc(c.id)}">刪除</button></li>`).join("");
+  const inUse = h.in_use.map((x) => `<li class="${x.ready && !x.error ? "" : "off"}"><div><b>${esc(exitLabel(x))}</b><span>${esc(PROVIDER[x.provider] || x.provider)}，${x.users} 位用戶${x.server ? "，經 " + esc(x.server) : ""}${x.error ? "：" + esc(x.error) : x.ready ? "" : "：未準備好"}</span></div></li>`).join("");
+  box.innerHTML = `<section class="group">
+    <div class="group-head"><h2>多跳 Multi Hop（高級）</h2><p>用戶先連到這部伺服器，再經你的 NordVPN、Surfshark 或其他 WireGuard 伺服器去其他國家。在「用戶」頁逐位開啟；用戶在 App 揀出口，也可以只讓部分裝置或網域多跳。</p></div>
+    <div class="group-body hop">
+      ${nord}${ss}
+      <div class="hop-acct"><div><b>WireGuard 檔案</b><span>其他 VPN 服務商（例如 ProtonVPN、Mullvad）或自己的伺服器：上載 WireGuard 設定檔 (.conf)。</span></div>
+        <div class="hop-form"><input id="hop-wg-name" placeholder="名稱，例如 Proton 日本"><input id="hop-wg-cc" maxlength="2" placeholder="國家代碼 JP" style="max-width:9em"><label class="btn sm"><input id="hop-wg-file" type="file" accept=".conf,text/plain" hidden>選擇檔案並上載</label></div>
+        ${custom ? `<ul class="pk-list">${custom}</ul>` : ""}</div>
+      ${h.exits.length ? `<p class="muted">共 ${h.exits.length} 個出口${h.catalog_at && !zero(h.catalog_at) ? "，清單更新於 " + esc(fmtTime(h.catalog_at)) : ""}。<button class="btn sm" type="button" id="hop-refresh">立即更新清單</button></p>` : ""}
+      ${h.catalog_error ? `<p class="note bad">${esc(h.catalog_error)}</p>` : ""}
+      ${inUse ? `<h3 class="hop-h">使用中的出口</h3><ul class="pk-list">${inUse}</ul>` : ""}
+    </div></section>`;
+  const run = async (b, f, ok) => {
+    if (b) b.disabled = true;
+    try { await f(); toast(ok); } catch (e) { toast(e.message, true); }
+    loadHop();
+  };
+  const go = $("#hop-nord-go");
+  if (go) go.addEventListener("click", () => run(go, () => api("PUT", "hop/nordvpn", { token: $("#hop-nord").value.trim() }), "已連接 NordVPN"));
+  const sg = $("#hop-ss-go");
+  if (sg) sg.addEventListener("click", () => run(sg, () => api("PUT", "hop/surfshark", { private_key: $("#hop-ss").value.trim() }), "已連接 Surfshark"));
+  $$("[data-hop-off]").forEach((b) => b.addEventListener("click", async () => {
+    const p = PROVIDER[b.dataset.hopOff];
+    if (!(await ask(`中斷 ${p}？`, "經這個服務商多跳的用戶會即時斷線，直到選擇其他出口。", "中斷連接", true))) return;
+    run(b, () => api("DELETE", "hop/" + b.dataset.hopOff), "已中斷 " + p);
+  }));
+  $$("[data-hop-wg]").forEach((b) => b.addEventListener("click", async () => {
+    if (!(await ask("刪除這個 WireGuard 出口？", "正在用它的用戶要另揀出口。", "刪除", true))) return;
+    run(b, () => api("DELETE", "hop/wireguard/" + encodeURIComponent(b.dataset.hopWg)), "已刪除");
+  }));
+  $("#hop-wg-file").addEventListener("change", async (e) => {
+    const f = e.target.files[0];
+    if (!f) return;
+    if (f.size > 64 * 1024) { toast("檔案太大，不像 WireGuard 設定檔", true); return; }
+    const conf = await f.text();
+    const name = $("#hop-wg-name").value.trim() || f.name.replace(/\.conf$/i, "");
+    run(null, () => api("POST", "hop/wireguard", { name, country: $("#hop-wg-cc").value.trim(), conf }), "已加入 " + name);
+  });
+  const rf = $("#hop-refresh");
+  if (rf) rf.addEventListener("click", () => run(rf, () => api("POST", "hop/refresh"), "已更新清單"));
+}
+
+// The user drawer's Multi Hop part.
+async function userHopPart(u) {
+  let h = hopState;
+  if (!h) { try { h = hopState = await api("GET", "hop"); } catch { return ""; } }
+  const ready = h.nord || h.surfshark || h.custom.length;
+  if (!ready) return `<details class="more"><summary>多跳（高級）</summary><p class="muted" style="padding:8px 2px">先在「設定 → 多跳 Multi Hop」連接 NordVPN、Surfshark 或上載 WireGuard 檔案。</p></details>`;
+  return `<details class="more" ${u.multi_hop ? "open" : ""}><summary>多跳（高級）</summary>
+    <div class="links">
+      <label class="switch"><input type="checkbox" id="u-hop" ${u.multi_hop ? "checked" : ""}>允許 ${esc(u.name)} 使用多跳</label>
+      <label class="field">出口<select id="u-hop-exit" ${u.multi_hop ? "" : "disabled"}>${exitOptions(h.exits, u.hop_exit || "")}</select><small>用戶可以在 App 自己改；只揀選了的出口會連線。</small></label>
+    </div></details>`;
+}
+function bindUserHop(u) {
+  const sw = $("#u-hop"), sel = $("#u-hop-exit");
+  if (!sw) return;
+  sw.addEventListener("change", async () => {
+    sel.disabled = !sw.checked;
+    try { await api("PATCH", "users/" + u.id, { multi_hop: sw.checked }); u.multi_hop = sw.checked; toast(sw.checked ? `已允許 ${u.name} 使用多跳` : "已關閉多跳"); }
+    catch (e) { toast(e.message, true); sw.checked = !sw.checked; sel.disabled = !sw.checked; }
+  });
+  sel.addEventListener("change", async () => {
+    sel.disabled = true;
+    try { await api("PATCH", "users/" + u.id, { hop_exit: sel.value }); u.hop_exit = sel.value; toast("已更改出口"); }
+    catch (e) { toast(e.message, true); }
+    sel.disabled = false;
+  });
 }
 
 // ---------- boot ----------
