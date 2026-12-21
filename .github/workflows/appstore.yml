@@ -6,14 +6,22 @@ name: App Store listing
 # by hand (Actions > App Store listing > Run workflow). It never submits
 # for review: check the page on appstoreconnect.apple.com and submit there.
 #
-# The text is in clients/flutter/ios/appstore/listing.json. Secrets: the
+# The text is in clients/flutter/ios/appstore/listing.json. Screenshots:
+# "framed" uploads the captioned ones in clients/flutter/ios/appstore/
+# screenshots (made from plain ones with appstore/compose); "plain" takes
+# new ones in the simulators and uploads those. Secrets: the
 # same as TestFlight, plus APPLE_REVIEW_LINK (optional) with the share
 # link of a test user on your server, for App Review.
 on:
   workflow_dispatch:
     inputs:
+      screenshots:
+        description: "framed: the captioned screenshots in the repository; plain: simulator ones"
+        type: choice
+        options: [framed, plain]
+        default: framed
       shots_from_run:
-        description: "Reuse the screenshots of this earlier run (its number in the address); empty: take new ones"
+        description: "plain only: reuse the screenshots of this earlier run (its number in the address); empty: take new ones"
         required: false
         default: ""
 
@@ -27,7 +35,7 @@ env:
 jobs:
   screenshots:
     name: App Store screenshots (iPhone 6.9", iPad 13")
-    if: inputs.shots_from_run == ''
+    if: inputs.screenshots == 'plain' && inputs.shots_from_run == ''
     runs-on: xcode-27
     timeout-minutes: 60
     steps:
@@ -95,6 +103,7 @@ jobs:
           git -c http.extraheader="$auth" fetch -q --depth 1 origin "${GITHUB_SHA}"
           git checkout -q --detach FETCH_HEAD
       - uses: actions/download-artifact@v4
+        if: inputs.screenshots == 'plain'
         with:
           name: store-screenshots
           path: store-shots
@@ -108,8 +117,10 @@ jobs:
           tag=$(gh api "repos/${GITHUB_REPOSITORY}/releases/latest" --jq .tag_name)
           echo "VERSION=${tag#v}" >> "$GITHUB_ENV"
       - name: Fill in the App Store page
+        env:
+          SHOTS: ${{ inputs.screenshots == 'plain' && 'store-shots' || 'clients/flutter/ios/appstore/screenshots' }}
         run: |
           python3 -m venv "$RUNNER_TEMP/venv"
           "$RUNNER_TEMP/venv/bin/pip" install -q pyjwt cryptography
           "$RUNNER_TEMP/venv/bin/python" clients/flutter/ios/scripts/asc_listing.py \
-            clients/flutter/ios/appstore/listing.json store-shots
+            clients/flutter/ios/appstore/listing.json "$SHOTS"

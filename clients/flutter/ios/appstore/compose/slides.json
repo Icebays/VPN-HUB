@@ -1,0 +1,22 @@
+{
+  "iphone": {
+    "size": [1320, 2868],
+    "slides": [
+      {"shot": "store-iphone-1.png", "title": "Your own server.\nYour own VPN.", "sub": "Connect to the VPN-HUB server you run."},
+      {"shot": "store-iphone-2.png", "title": "Hop through a\nsecond country", "sub": "Through your server, then out another exit."},
+      {"shot": "store-iphone-3.png", "title": "Pick the country\nyou come out in", "sub": "Every exit you add, sorted by place."},
+      {"shot": "store-iphone-4.png", "title": "Lines that work\naround blocks", "sub": "Spots blocked ports and switches for you."},
+      {"shot": "store-iphone-5.png", "title": "Run your server\nfrom your phone", "sub": "Users, ports, updates and passwords."},
+      {"shot": "store-iphone-6.png", "title": "No sign-up.\nNo tracking.", "sub": "The app collects no data. Light or dark."}
+    ]
+  },
+  "ipad": {
+    "size": [2064, 2752],
+    "slides": [
+      {"shot": "store-ipad-1.png", "title": "Your own server.\nYour own VPN.", "sub": "Connect to the VPN-HUB server you run."},
+      {"shot": "store-ipad-2.png", "title": "Hop through a\nsecond country", "sub": "Through your server, then out another exit."},
+      {"shot": "store-ipad-3.png", "title": "Run your server\nfrom anywhere", "sub": "Users, ports, updates and passwords."},
+      {"shot": "store-ipad-4.png", "title": "No sign-up.\nNo tracking.", "sub": "The app collects no data. Light or dark."}
+    ]
+  }
+}
