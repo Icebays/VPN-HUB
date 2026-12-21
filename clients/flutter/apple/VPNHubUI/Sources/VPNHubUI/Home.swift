@@ -240,6 +240,13 @@ struct PhoneHome: View {
     }
 
     @State private var drag: CGFloat = 0
+    /// Whether the drag going on moves the card (nil: not decided yet).
+    /// When the card is full height, a drag moves it only from the grabber
+    /// and the status at the top, or downwards from the top of the list.
+    @State private var dragMoves: Bool?
+    /// The card's top on screen, and whether its list is scrolled to the top.
+    @State private var panelTop: CGFloat = 0
+    @State private var listAtTop = true
     @State private var top: CGFloat = 70
     @State private var rows: CGFloat = 130
     @State private var actions: CGFloat = 80
@@ -279,11 +286,16 @@ struct PhoneHome: View {
                 // Under the tab bar too: its height is the bottom safe area.
                 let under = max(geo.safeAreaInsets.bottom - edge, 0)
                 panel(h, under: under)
+                    .background(GeometryReader { g in
+                        Color.clear
+                            .onAppear { panelTop = g.frame(in: .global).minY }
+                            .onChange(of: g.frame(in: .global).minY) { panelTop = $0 }
+                    })
                     .frame(maxWidth: 560)
                     .padding(.horizontal, edge)
                     .padding(.bottom, edge)
                     .offset(y: geo.safeAreaInsets.bottom)
-                    .simultaneousGesture(dragGesture(heights), including: detent == .large ? .subviews : .all)
+                    .simultaneousGesture(dragGesture(heights))
             }
         }
         .onChange(of: model.state.phase) { p in
@@ -338,7 +350,8 @@ struct PhoneHome: View {
                 .padding(.horizontal, pad)
                 .padding(.vertical, rowsPad)
             }
-            .scrollDisabled(detent != .large)
+            .scrollDisabled(detent != .large || dragMoves == true)
+            .trackScrollTop($listAtTop)
             .frame(maxHeight: .infinity)
             VpnActions()
                 .padding(.horizontal, pad)
@@ -362,9 +375,20 @@ struct PhoneHome: View {
     }
 
     private func dragGesture(_ heights: (small: CGFloat, medium: CGFloat, large: CGFloat)) -> some Gesture {
-        DragGesture(minimumDistance: 8)
-            .onChanged { v in drag = v.translation.height }
+        // Measured on the screen, not on the card: the card changes size
+        // under the finger, which made the card jump back while dragging.
+        DragGesture(minimumDistance: 8, coordinateSpace: .global)
+            .onChanged { v in
+                if dragMoves == nil {
+                    let fromHeader = v.startLocation.y - panelTop < grabber + top
+                    let down = v.translation.height > abs(v.translation.width)
+                    dragMoves = detent != .large || fromHeader || (listAtTop && down)
+                }
+                if dragMoves == true { drag = v.translation.height }
+            }
             .onEnded { v in
+                defer { dragMoves = nil }
+                guard dragMoves == true else { return }
                 let end = height(detent, heights) - v.predictedEndTranslation.height
                 let options: [(Detent, CGFloat)] = [(.small, heights.small), (.medium, heights.medium), (.large, heights.large)]
                 let next = options.min { abs($0.1 - end) < abs($1.1 - end) }!.0
@@ -373,6 +397,23 @@ struct PhoneHome: View {
                     drag = 0
                 }
             }
+    }
+}
+
+extension View {
+    /// Keeps [atTop] true while a scroll view is scrolled to its top. Before
+    /// iOS 18 there is no way to tell, so it is false: only the top of the
+    /// card moves it, and the list always scrolls.
+    @ViewBuilder func trackScrollTop(_ atTop: Binding<Bool>) -> some View {
+        if #available(iOS 18.0, macOS 15.0, *) {
+            onScrollGeometryChange(for: Bool.self) { g in
+                g.contentOffset.y + g.contentInsets.top <= 1
+            } action: { _, now in
+                atTop.wrappedValue = now
+            }
+        } else {
+            onAppear { atTop.wrappedValue = false }
+        }
     }
 }
 
