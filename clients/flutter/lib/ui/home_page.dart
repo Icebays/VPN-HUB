@@ -1149,16 +1149,15 @@ class NodeList extends StatelessWidget {
                   delay: c.delays[n.tag],
                   measured: c.delays.containsKey(n.tag),
                   connected: c.connected,
-                  inUse: c.connected && n.tag == current,
+                  // Off: the line picked for the next connection.
+                  inUse: n.tag == current && (c.connected || c.settings.selection == SelectionMode.manual),
                   best: c.connected && c.settings.selection == SelectionMode.smart && d?.best == n.tag,
                   suspect: suspect.contains(n.tag) || suspectProto.contains(n.proto),
                   udpBlocked: d?.condition == NetCondition.udpRestricted && n.isUdp,
-                  onTap: c.connected
-                      ? () {
-                          c.selectNode(n.tag);
-                          onPicked?.call();
-                        }
-                      : null,
+                  onTap: () {
+                    c.selectNode(n.tag);
+                    onPicked?.call();
+                  },
                 ),
               ],
             ],

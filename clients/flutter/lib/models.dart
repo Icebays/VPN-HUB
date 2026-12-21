@@ -196,6 +196,8 @@ class AppSettings {
     this.autoPauseOnRouter = true,
     this.hopMode = HopMode.all,
     List<String>? hopDomains,
+    this.node,
+    this.nodeProto,
   }) : hopDomains = hopDomains ?? [];
 
   DesktopMode desktopMode;
@@ -216,6 +218,11 @@ class AppSettings {
   HopMode hopMode;
   List<String> hopDomains;
 
+  /// The line the user picked ([SelectionMode.manual]), and its protocol:
+  /// a port rotation can rename the line, the protocol finds it again.
+  String? node;
+  String? nodeProto;
+
   factory AppSettings.fromJson(Map<String, dynamic> j) => AppSettings(
     desktopMode: j['desktop_mode'] == 'tun' ? DesktopMode.tun : DesktopMode.proxy,
     bypassCN: j['bypass_cn'] as bool? ?? true,
@@ -226,6 +233,8 @@ class AppSettings {
     autoPauseOnRouter: j['auto_pause_on_router'] as bool? ?? true,
     hopMode: HopMode.values.firstWhere((v) => v.name == j['hop_mode'], orElse: () => HopMode.all),
     hopDomains: [for (final d in (j['hop_domains'] as List?) ?? const []) d as String],
+    node: j['node'] as String?,
+    nodeProto: j['node_proto'] as String?,
   );
 
   Map<String, dynamic> toJson() => {
@@ -238,6 +247,8 @@ class AppSettings {
     'auto_pause_on_router': autoPauseOnRouter,
     'hop_mode': hopMode.name,
     'hop_domains': hopDomains,
+    'node': node,
+    'node_proto': nodeProto,
   };
 }
 
