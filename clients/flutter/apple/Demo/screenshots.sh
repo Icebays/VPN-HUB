@@ -100,7 +100,7 @@ shoot() { # name appearance status tab detent [extra args]; a failure skips the 
 
 # ONLY=store: App Store screenshots at the sizes App Store Connect asks
 # for: iPhone 6.9" (Pro Max, 1320 x 2868) and iPad 13" (2064 x 2752),
-# light, demo data only. Saved as store-iphone-N.png and store-ipad-N.png.
+# light, demo data only. Saved as ios-store-iphone-N.png and ios-store-ipad-N.png.
 if [ "${ONLY:-}" = store ]; then
   big=$(find_sim '^ +iPhone [0-9]+ Pro Max \(' tail)
   if [ -n "$big" ] && use "$big"; then

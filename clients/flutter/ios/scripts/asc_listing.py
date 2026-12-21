@@ -6,8 +6,8 @@
 Sets, from LISTING.json (ios/appstore/listing.json): the app version and
 its build, the text in each language, categories, age rating, content
 rights, a free price, the countries (all but excludeTerritories), the
-App Review notes, and the screenshots in SHOTS_DIR (store-iphone-N.png,
-store-ipad-N.png). It never submits for review and never changes the
+App Review notes, and the screenshots in SHOTS_DIR (ios-store-iphone-N.png,
+ios-store-ipad-N.png). It never submits for review and never changes the
 review contact details; App Privacy is not in the API at all.
 
 Environment: as asc_signing.py (ASC_KEY_ID, ASC_ISSUER_ID, ASC_KEY),
@@ -119,13 +119,21 @@ def info_localizations(info, cfg, app):
     name = next((x["attributes"]["name"] for x in have.values() if x["attributes"].get("name")), app["attributes"]["name"])
     for loc, text in cfg["locales"].items():
         attrs = {"subtitle": text["subtitle"], "privacyPolicyUrl": cfg["privacyPolicyUrl"]}
-        if loc in have:
-            api("PATCH", f"/appInfoLocalizations/{have[loc]['id']}", {"data": {
-                "type": "appInfoLocalizations", "id": have[loc]["id"], "attributes": attrs}})
-        else:
-            api("POST", "/appInfoLocalizations", {"data": {"type": "appInfoLocalizations",
-                "attributes": dict(attrs, locale=loc, name=name), "relationships": {"appInfo": rel("appInfos", info["id"])}}})
-        print(loc, "ok")
+        if text.get("name"):
+            # Names are unique per language across the whole App Store.
+            attrs["name"] = text["name"]
+        try:
+            if loc in have:
+                api("PATCH", f"/appInfoLocalizations/{have[loc]['id']}", {"data": {
+                    "type": "appInfoLocalizations", "id": have[loc]["id"], "attributes": attrs}})
+            else:
+                api("POST", "/appInfoLocalizations", {"data": {"type": "appInfoLocalizations",
+                    "attributes": dict({"name": name}, **attrs, locale=loc),
+                    "relationships": {"appInfo": rel("appInfos", info["id"])}}})
+            print(loc, "ok", f"(name {attrs['name']!r})" if "name" in attrs else "")
+        except Fail as e:
+            print(f"::error::App information {loc}: {e}")
+            problems.append(f"App information {loc}: {e}")
 
 
 @section("Age rating")
@@ -135,7 +143,9 @@ def age_rating(info):
     attrs = {k: "NONE" for k in AGE_NONE if k in have}
     attrs.update({k: False for k in AGE_FALSE if k in have})
     api("PATCH", f"/ageRatingDeclarations/{decl['id']}", {"data": {"type": "ageRatingDeclarations", "id": decl["id"], "attributes": attrs}})
-    unknown = [k for k, v in have.items() if v is None and k not in attrs and k not in ("kidsAgeBand",)]
+    optional = ("kidsAgeBand", "gracRatingClassificationNumber", "developerAgeRatingInfoUrl", "ageRatingOverride",
+                "ageRatingOverrideV2", "koreaAgeRatingOverride")
+    unknown = [k for k, v in have.items() if v is None and k not in attrs and k not in optional]
     if unknown:
         print("::warning::Age rating questions not answered here (check on the website):", ", ".join(unknown))
     print("all answered none / no")
@@ -224,21 +234,26 @@ def version_build(app, ver, version):
     print(f"build {b['attributes']['version']}")
 
 
-@section("Version: text")
 def version_localizations(ver, cfg):
+    print("\n== Version: text")
     have = {x["attributes"]["locale"]: x for x in api("GET", f"/appStoreVersions/{ver['id']}/appStoreVersionLocalizations")["data"]}
     out = {}
     for loc, text in cfg["locales"].items():
         attrs = {"description": text["description"], "keywords": text["keywords"], "promotionalText": text["promotionalText"],
                  "supportUrl": cfg["supportUrl"], "marketingUrl": cfg["marketingUrl"]}
-        if loc in have:
-            api("PATCH", f"/appStoreVersionLocalizations/{have[loc]['id']}", {"data": {
-                "type": "appStoreVersionLocalizations", "id": have[loc]["id"], "attributes": attrs}})
-            out[loc] = have[loc]["id"]
-        else:
-            out[loc] = api("POST", "/appStoreVersionLocalizations", {"data": {"type": "appStoreVersionLocalizations",
-                "attributes": dict(attrs, locale=loc), "relationships": {"appStoreVersion": rel("appStoreVersions", ver["id"])}}})["data"]["id"]
-        print(loc, "ok")
+        try:
+            if loc in have:
+                api("PATCH", f"/appStoreVersionLocalizations/{have[loc]['id']}", {"data": {
+                    "type": "appStoreVersionLocalizations", "id": have[loc]["id"], "attributes": attrs}})
+                out[loc] = have[loc]["id"]
+            else:
+                out[loc] = api("POST", "/appStoreVersionLocalizations", {"data": {"type": "appStoreVersionLocalizations",
+                    "attributes": dict(attrs, locale=loc),
+                    "relationships": {"appStoreVersion": rel("appStoreVersions", ver["id"])}}})["data"]["id"]
+            print(loc, "ok")
+        except Fail as e:
+            print(f"::error::Version text {loc}: {e}")
+            problems.append(f"Version text {loc}: {e}")
     return out
 
 
@@ -251,6 +266,12 @@ def review(ver, cfg):
     attrs = {"notes": notes, "demoAccountRequired": False}
     code, cur = call("GET", f"/appStoreVersions/{ver['id']}/appStoreReviewDetail")
     if code == 200 and cur.get("data"):
+        if not cur["data"]["attributes"].get("contactPhone"):
+            # Once it exists, Apple only takes changes with the contact
+            # details, which stay out of this repository.
+            print("::warning::Fill in the App Review contact (name, email, phone with +852) on the website first; "
+                  "the notes there are from the first run.")
+            return
         api("PATCH", f"/appStoreReviewDetails/{cur['data']['id']}", {"data": {
             "type": "appStoreReviewDetails", "id": cur["data"]["id"], "attributes": attrs}})
     else:
@@ -277,9 +298,9 @@ def upload_one(set_id, path):
 
 @section("Screenshots")
 def screenshots(locs, shots):
-    files = {k: sorted(glob.glob(os.path.join(shots, f"store-{k}-*.png"))) for k in SHOT_TYPES}
+    files = {k: sorted(glob.glob(os.path.join(shots, f"*store-{k}-*.png"))) for k in SHOT_TYPES}
     if not any(files.values()):
-        raise Fail(f"no store-*.png in {shots}")
+        raise Fail(f"no *store-*.png in {shots}")
     made = []
     for loc, lid in locs.items():
         sets = {s["attributes"]["screenshotDisplayType"]: s["id"]
