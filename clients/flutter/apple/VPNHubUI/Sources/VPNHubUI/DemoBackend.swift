@@ -136,13 +136,29 @@ public final class DemoBackend: Backend {
          "city": "Proton 瑞士", "region": "歐洲", "ready": true, "at": ["lon": 8.54, "lat": 47.37]],
     ]
 
+    /// The exits; for App Store screenshots (`-store YES`) without other
+    /// companies' names: every exit as a plain WireGuard one.
+    private static var exitList: [[String: Any]] {
+        guard UserDefaults.standard.bool(forKey: "store") else { return exits }
+        return exits.map { e in
+            var e = e
+            e["provider"] = "wireguard"
+            e["providerLabel"] = "WireGuard"
+            if e["id"] as? String == "wireguard:a1" {
+                e["label"] = "瑞士 蘇黎世"
+                e["city"] = "蘇黎世"
+            }
+            return e
+        }
+    }
+
     private var profiles: [[String: Any]] {
         guard hop else { return Self.profiles }
         return Self.profiles.map { p in
             guard p["id"] as? String == "hk" else { return p }
             var q = p
             q["hopEnabled"] = true
-            q["hopExit"] = Self.exits.first { $0["id"] as? String == hopExit }
+            q["hopExit"] = Self.exitList.first { $0["id"] as? String == hopExit }
             return q
         }
     }
@@ -212,7 +228,7 @@ public final class DemoBackend: Backend {
             push()
         case "hopExits":
             try await Task.sleep(nanoseconds: 300_000_000)
-            return Self.exits
+            return Self.exitList
         case "setHopExit":
             hopExit = a["id"] as? String ?? ""
             push()
