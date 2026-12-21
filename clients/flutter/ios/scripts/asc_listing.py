@@ -266,6 +266,12 @@ def review(ver, cfg):
     attrs = {"notes": notes, "demoAccountRequired": False}
     code, cur = call("GET", f"/appStoreVersions/{ver['id']}/appStoreReviewDetail")
     if code == 200 and cur.get("data"):
+        if not cur["data"]["attributes"].get("contactPhone"):
+            # Once it exists, Apple only takes changes with the contact
+            # details, which stay out of this repository.
+            print("::warning::Fill in the App Review contact (name, email, phone with +852) on the website first; "
+                  "the notes there are from the first run.")
+            return
         api("PATCH", f"/appStoreReviewDetails/{cur['data']['id']}", {"data": {
             "type": "appStoreReviewDetails", "id": cur["data"]["id"], "attributes": attrs}})
     else:
