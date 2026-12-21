@@ -11,9 +11,15 @@ name: App Store listing
 # link of a test user on your server, for App Review.
 on:
   workflow_dispatch:
+    inputs:
+      shots_from_run:
+        description: "Reuse the screenshots of this earlier run (its number in the address); empty: take new ones"
+        required: false
+        default: ""
 
 permissions:
   contents: read
+  actions: read
 
 env:
   APP_ID: com.icebays.vpnhub
@@ -21,6 +27,7 @@ env:
 jobs:
   screenshots:
     name: App Store screenshots (iPhone 6.9", iPad 13")
+    if: inputs.shots_from_run == ''
     runs-on: xcode-27
     timeout-minutes: 60
     steps:
@@ -46,7 +53,7 @@ jobs:
         timeout-minutes: 45
       - name: Check the sizes
         run: |
-          for f in store-shots/store-*.png; do
+          for f in store-shots/ios-store-*.png; do
             echo "$f $(sips -g pixelWidth -g pixelHeight "$f" | awk '/pixel/ {printf "%s ", $2}')"
           done
       - name: Stop the simulators
@@ -61,13 +68,14 @@ jobs:
         with:
           name: store-screenshots
           path: |
-            store-shots/store-*.png
+            store-shots/ios-store-*.png
             store-shots/log.txt
           if-no-files-found: error
 
   listing:
     name: Fill in App Store Connect
     needs: screenshots
+    if: ${{ !cancelled() && (needs.screenshots.result == 'success' || needs.screenshots.result == 'skipped') }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
@@ -90,6 +98,8 @@ jobs:
         with:
           name: store-screenshots
           path: store-shots
+          run-id: ${{ inputs.shots_from_run || github.run_id }}
+          github-token: ${{ github.token }}
       # The version of the latest release: TestFlight uploads that one.
       - name: Version
         env:
