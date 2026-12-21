@@ -1,0 +1,28 @@
+{
+  "_comment": "App Store listing that .github/workflows/appstore.yml sends to App Store Connect. docs/app-store.md explains each field.",
+  "privacyPolicyUrl": "https://github.com/icebays/vpn-hub/blob/main/PRIVACY.md",
+  "supportUrl": "https://github.com/icebays/vpn-hub/issues",
+  "marketingUrl": "https://github.com/icebays/vpn-hub",
+  "copyright": "2026 VPN-HUB",
+  "primaryCategory": "UTILITIES",
+  "secondaryCategory": "PRODUCTIVITY",
+  "excludeTerritories": [
+    "CHN",
+    "FRA"
+  ],
+  "locales": {
+    "zh-Hant": {
+      "subtitle": "連接你自己的私人伺服器",
+      "promotionalText": "自架伺服器的專用客戶端：自動選擇最穩定的線路，伺服器更換端口時自動更新，在地圖上一眼看到所有主機。不出售服務，不收集資料。",
+      "keywords": "自架,私人伺服器,客戶端,路由器,OpenWrt,多跳,家庭網絡,遠端連線,端口,協議,管理面板,伺服器管理",
+      "description": "VPN-HUB 是 VPN-HUB 伺服器的客戶端。伺服器由你自己或你的管理員架設，可以用 Linux、Docker 或 OpenWrt 路由器。App 本身不提供任何伺服器或 VPN 服務，也不需要註冊帳戶。\n\n加入伺服器\n掃描管理員給你的二維碼、點擊分享連結，或用 NFC 一碰就加入。\n\n自動選擇線路\n支援多種協議，按你當前的 Wi-Fi 或流動數據，自動選出最穩定、延遲最低的一條。網絡變了會重新選擇。\n\n端口自動更新\n伺服器定時更換端口時，App 會自動取得新設定，不用重新匯入。\n\n世界地圖\n在地圖上看到所有主機和你大約的位置，直接點選就可以連接。\n\n多跳\n如管理員已開啟，可以經你的伺服器再連到其他出口國家，並選擇哪些裝置和網域使用。\n\n暫停\n暫停 15 分鐘、30 分鐘或 2 小時，時間到自動恢復。\n\n路由器\n尋找和控制家中的 VPN-HUB 路由器，逐部裝置設定使用方式。\n\n伺服器管理\n管理員可以在 App 內查看伺服器狀態、管理用戶、更換端口和更新軟件，支援通行密鑰（Face ID）登入。\n\n私隱\n不含廣告、分析或追蹤工具。不收集、不出售、不披露任何資料。你的伺服器清單只儲存在你的裝置上。\n\nVPN-HUB 是開放原始碼軟件：https://github.com/icebays/vpn-hub"
+    },
+    "en-US": {
+      "subtitle": "Connect to your own server",
+      "promotionalText": "The client for servers you run yourself: picks the steadiest line, follows port changes on its own, and shows every server on a map. No service sold, no data collected.",
+      "keywords": "self-hosted,private server,client,router,OpenWrt,multi hop,home network,remote access,admin panel",
+      "description": "VPN-HUB is the client for VPN-HUB servers that you or your administrator run, on Linux, Docker or an OpenWrt router. The app itself provides no servers and no VPN service, and needs no account.\n\nAdd a server\nScan the QR code your administrator gives you, tap a share link, or touch phones with NFC.\n\nPicks the line for you\nSeveral protocols are supported. The app picks the steadiest, fastest one for the Wi-Fi or mobile network you are on, and picks again when the network changes.\n\nFollows port changes\nWhen your server changes its ports, the app fetches the new settings by itself. Nothing to import again.\n\nWorld map\nSee every server and your approximate location on a map, and tap one to connect.\n\nMulti Hop\nIf your administrator has turned it on, go through your server on to another exit country, and choose which devices and domains do.\n\nPause\nPause for 15 minutes, 30 minutes or 2 hours; it resumes by itself.\n\nRouter\nFind and control the VPN-HUB router at home, and set each device's mode.\n\nServer admin\nAdministrators can see the server's status, manage users, change ports and update the software from the app, and sign in with a passkey (Face ID).\n\nPrivacy\nNo ads, analytics or tracking. No data collected, sold or disclosed. Your server list stays on your device.\n\nVPN-HUB is open source: https://github.com/icebays/vpn-hub"
+    }
+  },
+  "reviewNotes": "VPN-HUB is a client for self-hosted servers. It does not offer a VPN service.\n\n- We do not operate any VPN servers, sell any subscriptions or service, or have user accounts. There are no in-app purchases.\n- Users connect only to servers that they, or their own organization, run with the open-source VPN-HUB server software (https://github.com/icebays/vpn-hub). The server address and keys come from that server's administrator as a QR code or link.\n- The tunnel uses NETunnelProviderManager with a packet tunnel extension.\n- The app collects no data, and does not sell, use or disclose any data to third parties. Privacy policy: https://github.com/icebays/vpn-hub/blob/main/PRIVACY.md\n- The \"Multi Hop\" feature only appears when the administrator of the user's own server has set it up with their own provider account on that server.\n\nHow to test (the interface is in Traditional Chinese):\n1. Copy this link on the test device: {TEST_LINK}\n2. Open VPN-HUB, tap 貼上鏈接 (Paste link), and allow the VPN configuration when iOS asks.\n3. Tap 連接 (Connect). The status changes to 已連接 (Connected) and the map draws a line to the server.\n4. Optional: the chip at the top right (線路, Line) lists the protocols; 暫停 (Pause) pauses the tunnel.\n\nThe test server stays online during review. Thank you."
+}

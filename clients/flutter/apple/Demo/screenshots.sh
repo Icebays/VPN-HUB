@@ -2,7 +2,8 @@
 # Builds the SwiftUI demo for the iOS simulator and macOS and takes
 # screenshots of every screen into $1 (default: out). Needs Xcode 26 and
 # xcodegen (brew install xcodegen). ONLY=duo: just the iPhone Duo shots
-# (needs Xcode 27.1 or later, and hinge or duoctl to open it).
+# (needs Xcode 27.1 or later, and hinge or duoctl to open it). ONLY=store:
+# just the App Store screenshots.
 set -euo pipefail
 cd "$(dirname "$0")"
 out=$(mkdir -p "${1:-out}" && cd "${1:-out}" && pwd)
@@ -96,6 +97,32 @@ shoot() { # name appearance status tab detent [extra args]; a failure skips the 
   sleep 8
   if snap "$udid" "$out/ios-$1.png" ${snap_args[@]+"${snap_args[@]}"}; then step "ios-$1.png"; else step "no screenshot: ios-$1"; fi
 }
+
+# ONLY=store: App Store screenshots at the sizes App Store Connect asks
+# for: iPhone 6.9" (Pro Max, 1320 x 2868) and iPad 13" (2064 x 2752),
+# light, demo data only. Saved as store-iphone-N.png and store-ipad-N.png.
+if [ "${ONLY:-}" = store ]; then
+  big=$(find_sim '^ +iPhone [0-9]+ Pro Max \(' tail)
+  if [ -n "$big" ] && use "$big"; then
+    shoot store-iphone-1 light connected home small
+    shoot store-iphone-2 light connected home small -hop YES
+    shoot store-iphone-3 light connected home medium -hop YES -VPNHubSheet exits
+    shoot store-iphone-4 light connected home medium -VPNHubSheet lines
+    shoot store-iphone-5 light stopped manage medium
+    shoot store-iphone-6 dark connected home small
+    done_with
+  fi
+  pad=$(find_sim '^ +iPad Pro 13-inch' tail)
+  if [ -n "$pad" ] && use "$pad"; then
+    shoot store-ipad-1 light connected home medium
+    shoot store-ipad-2 light connected home medium -hop YES
+    shoot store-ipad-3 light stopped manage medium
+    shoot store-ipad-4 dark connected home medium
+    done_with
+  fi
+  step "finished"
+  exit 0
+fi
 
 # iPhone Duo first (Xcode 27.1 or later): closed, the outer display
 # (compact width, bars on the side); open, the inner display (regular

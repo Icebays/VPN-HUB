@@ -1,0 +1,105 @@
+name: App Store listing
+
+# Fills in the App Store page through the App Store Connect API: text in
+# Chinese and English, screenshots, categories, age rating, price,
+# countries, the version and its build, and the App Review notes. Run it
+# by hand (Actions > App Store listing > Run workflow). It never submits
+# for review: check the page on appstoreconnect.apple.com and submit there.
+#
+# The text is in clients/flutter/ios/appstore/listing.json. Secrets: the
+# same as TestFlight, plus APPLE_REVIEW_LINK (optional) with the share
+# link of a test user on your server, for App Review.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  APP_ID: com.icebays.vpnhub
+
+jobs:
+  screenshots:
+    name: App Store screenshots (iPhone 6.9", iPad 13")
+    runs-on: xcode-27
+    timeout-minutes: 60
+    steps:
+      # This repository uses SHA-256 object IDs, which actions/checkout
+      # does not support yet, so check out with plain git.
+      - name: Checkout
+        shell: bash
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          git init -q --object-format=sha256 .
+          git remote add origin "https://github.com/${GITHUB_REPOSITORY}.git"
+          auth="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$TOKEN" | base64 | tr -d '\n')"
+          git -c http.extraheader="$auth" fetch -q --depth 1 origin "${GITHUB_SHA}"
+          git checkout -q --detach FETCH_HEAD
+      - run: clients/flutter/apple/select-xcode.sh
+        timeout-minutes: 5
+      - run: brew install xcodegen
+        timeout-minutes: 10
+      - run: clients/flutter/apple/Demo/screenshots.sh "$PWD/store-shots"
+        env:
+          ONLY: store
+        timeout-minutes: 45
+      - name: Check the sizes
+        run: |
+          for f in store-shots/store-*.png; do
+            echo "$f $(sips -g pixelWidth -g pixelHeight "$f" | awk '/pixel/ {printf "%s ", $2}')"
+          done
+      - name: Stop the simulators
+        if: always()
+        timeout-minutes: 3
+        run: |
+          xcrun simctl shutdown all || true
+          pkill -9 -f 'Simulator|CoreSimulator|launchd_sim' || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        timeout-minutes: 10
+        with:
+          name: store-screenshots
+          path: |
+            store-shots/store-*.png
+            store-shots/log.txt
+          if-no-files-found: error
+
+  listing:
+    name: Fill in App Store Connect
+    needs: screenshots
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      ASC_KEY_ID: ${{ secrets.APPSTORE_KEY_ID }}
+      ASC_ISSUER_ID: ${{ secrets.APPSTORE_ISSUER_ID }}
+      ASC_KEY: ${{ secrets.APPSTORE_KEY_P8 }}
+      REVIEW_LINK: ${{ secrets.APPLE_REVIEW_LINK }}
+    steps:
+      - name: Checkout
+        shell: bash
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          git init -q --object-format=sha256 .
+          git remote add origin "https://github.com/${GITHUB_REPOSITORY}.git"
+          auth="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$TOKEN" | base64 | tr -d '\n')"
+          git -c http.extraheader="$auth" fetch -q --depth 1 origin "${GITHUB_SHA}"
+          git checkout -q --detach FETCH_HEAD
+      - uses: actions/download-artifact@v4
+        with:
+          name: store-screenshots
+          path: store-shots
+      # The version of the latest release: TestFlight uploads that one.
+      - name: Version
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag=$(gh api "repos/${GITHUB_REPOSITORY}/releases/latest" --jq .tag_name)
+          echo "VERSION=${tag#v}" >> "$GITHUB_ENV"
+      - name: Fill in the App Store page
+        run: |
+          python3 -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/pip" install -q pyjwt cryptography
+          "$RUNNER_TEMP/venv/bin/python" clients/flutter/ios/scripts/asc_listing.py \
+            clients/flutter/ios/appstore/listing.json store-shots
