@@ -136,6 +136,8 @@ class AppController extends ChangeNotifier {
     final s = p.getString(_kSettings);
     if (s != null) settings = AppSettings.fromJson(jsonDecode(s) as Map<String, dynamic>);
     activeId = p.getString(_kActive) ?? profiles.firstOrNull?.id;
+    if (settings.selection == SelectionMode.manual) selectedNode = settings.node;
+    if (settings.selection == SelectionMode.auto) selectedNode = 'auto';
     _apiSecret = p.getString(_kSecret) ?? _randomSecret();
     await p.setString(_kSecret, _apiSecret);
     final rs = p.getString(_kRouters);
@@ -164,7 +166,8 @@ class AppController extends ChangeNotifier {
           _clearPause();
         }
         _startLoops();
-        unawaited(evaluate());
+        // First make sure the core runs on the line wanted, then look.
+        unawaited(_applyNode().then((_) => evaluate()));
         unawaited(_locateServer());
       } else if (st != CoreStatus.connecting) {
         connectedSince = null;
@@ -310,7 +313,107 @@ class AppController extends ChangeNotifier {
       await hub.refreshInfo();
       await _save();
     } catch (_) {}
-    return applyHop(fixProfile(cfg), p.hopEnabled ? settings.hopMode : HopMode.off, settings.hopDomains);
+    return withNode(applyHop(fixProfile(cfg), p.hopEnabled ? settings.hopMode : HopMode.off, settings.hopDomains), p);
+  }
+
+  /// Lines the running profile's "proxy" selector offers.
+  List<String> _nodeOptions = const [];
+
+  /// The line to run on: the user's pick (by tag, or else a line of the
+  /// same protocol when a rotation renamed it), "auto", or, with [smart],
+  /// the line smart selection was on (so a restart does not flip lines).
+  String? _wantedNode(Profile p, List<String> options, {bool smart = false}) {
+    String? pick;
+    switch (settings.selection) {
+      case SelectionMode.auto:
+        pick = 'auto';
+      case SelectionMode.manual:
+        final t = settings.node;
+        if (t != null && options.contains(t)) {
+          pick = t;
+        } else if (settings.nodeProto != null) {
+          pick = p.nodes.where((n) => n.proto == settings.nodeProto && options.contains(n.tag)).firstOrNull?.tag;
+        }
+      case SelectionMode.smart:
+        if (smart) pick = selectedNode;
+    }
+    return pick != null && options.contains(pick) ? pick : null;
+  }
+
+  /// Writes the line to start on into the profile, so the core comes up
+  /// on it rather than on the profile's default ("auto", which is usually
+  /// VLESS-Reality, the fastest). sing-box's cache may still bring back an
+  /// older choice: [_applyNode] checks once the core is up.
+  @visibleForTesting
+  String withNode(String cfg, Profile p) {
+    try {
+      final j = jsonDecode(cfg) as Map<String, dynamic>;
+      final sel = (j['outbounds'] as List?)?.whereType<Map<String, dynamic>>().where((o) => o['tag'] == 'proxy' && o['type'] == 'selector').firstOrNull;
+      if (sel == null) return cfg;
+      _nodeOptions = [for (final o in (sel['outbounds'] as List? ?? const [])) '$o'];
+      final want = _wantedNode(p, _nodeOptions);
+      if (want == null || sel['default'] == want) return cfg;
+      sel['default'] = want;
+      return const JsonEncoder.withIndent('  ').convert(j);
+    } catch (_) {
+      return cfg;
+    }
+  }
+
+  /// Once the core is up: puts it on the wanted line and checks that it
+  /// is there, retrying while the core's controller starts.
+  Future<void> _applyNode() async {
+    final p = active;
+    if (p == null) return;
+    final want = _wantedNode(p, _nodeOptions, smart: true);
+    for (var i = 0; i < 6; i++) {
+      if (!connected) return;
+      try {
+        if (want == null) {
+          selectedNode = await clash.now('proxy');
+          notifyListeners();
+          return;
+        }
+        if (await clash.now('proxy') != want) {
+          await clash.select('proxy', want);
+          await clash.closeConnections();
+        }
+        if (await clash.now('proxy') == want) {
+          selectedNode = want;
+          if (settings.selection == SelectionMode.manual) {
+            final n = p.nodeByTag(want);
+            if (settings.node != want) {
+              // Found again by protocol after a rotation.
+              settings.node = want;
+              await _save();
+            }
+            _log('使用線路：${n == null ? want : '${NodeInfo.protoLabel(n.proto)} ${n.portLabel}'}');
+          }
+          notifyListeners();
+          return;
+        }
+      } catch (_) {}
+      await Future<void>.delayed(const Duration(milliseconds: 700));
+    }
+    _log('未能切換到所選線路，請再揀一次', warn: true);
+    notifyListeners();
+  }
+
+  /// Waits (at most [max]) for the core to reach one of [want].
+  Future<void> _waitFor(Set<CoreStatus> want, Duration max) async {
+    if (want.contains(status)) return;
+    try {
+      await core.statusStream.firstWhere(want.contains).timeout(max);
+    } catch (_) {}
+  }
+
+  static const _down = {CoreStatus.stopped, CoreStatus.error};
+
+  /// Stops the core and waits until it is down, so a new start never
+  /// meets the old tunnel still running.
+  Future<void> _stopFully() async {
+    await core.stop();
+    await _waitFor(_down, const Duration(seconds: 8));
   }
 
   // ---- Multi Hop ----
@@ -340,12 +443,12 @@ class AppController extends ChangeNotifier {
   Future<void> setHopExit(String id) async {
     final p = active;
     if (p == null) return;
-    final was = hopping;
     await _hub(p).setHopExit(id);
     await _save();
     _log(id.isEmpty ? '已取消多跳出口' : '多跳出口：${hopExitLabel(p.hopExit)}');
     notifyListeners();
-    if (connected && was != hopping) await reconnect();
+    // Reconnect so every connection goes out of the new exit at once.
+    if (connected || status == CoreStatus.connecting) await reconnect();
   }
 
   /// What hops on this device.
@@ -370,6 +473,8 @@ class AppController extends ChangeNotifier {
       return;
     }
     await _guard(() async {
+      // A stop still under way (or an old tunnel) must be gone first.
+      if (status == CoreStatus.stopping) await _waitFor(_down, const Duration(seconds: 8));
       final cfg = await _fetchConfig(p);
       _runningConfig = cfg;
       delays.clear();
@@ -380,14 +485,17 @@ class AppController extends ChangeNotifier {
   Future<void> disconnect({bool user = false}) async {
     if (user && paused) _clearPause();
     await _guard(() async {
-      await core.stop();
+      await _stopFully();
       _runningConfig = null;
     });
   }
 
-  Future<void> reconnect() async {
+  /// Disconnects, waits until the old tunnel is down, then connects with
+  /// a freshly built profile: after a line, host or exit change, or the
+  /// end of a pause, nothing of the old connection is left.
+  Future<void> reconnect({bool user = false}) async {
     await disconnect();
-    await connect();
+    await connect(user: user);
   }
 
   Future<void> toggle() => connected || status == CoreStatus.connecting ? disconnect(user: true) : connect(user: true);
@@ -403,13 +511,19 @@ class AppController extends ChangeNotifier {
     await _savePause();
     _log('已暫停 VPN，${_hm(until)} 自動恢復');
     await _guard(() => core.pause(until: until));
+    // Make sure it did pause: a tunnel still carrying traffic is stopped.
+    await _waitFor({CoreStatus.paused, ..._down}, const Duration(seconds: 8));
+    if (connected) {
+      _log('暫停未生效，已直接斷開', warn: true);
+      await _guard(_stopFully);
+    }
     _armPause();
   }
 
-  /// Ends a pause now (button) and reconnects.
+  /// Ends a pause now (button): a clean reconnect, not the paused tunnel.
   Future<void> resume() async {
     _clearPause();
-    if (!connected) await connect(user: true);
+    await reconnect(user: true);
   }
 
   void _clearPause() {
@@ -428,13 +542,13 @@ class AppController extends ChangeNotifier {
     final left = until.difference(DateTime.now());
     if (left <= Duration.zero) {
       _clearPause();
-      if (!connected) unawaited(connect());
+      if (!connected) unawaited(reconnect());
       return;
     }
     _pauseTimer = Timer(left, () {
       _log('暫停時間已到，恢復 VPN');
       _clearPause();
-      if (!connected) unawaited(connect());
+      if (!connected) unawaited(reconnect());
     });
   }
 
@@ -484,7 +598,7 @@ class AppController extends ChangeNotifier {
       } else if (r == null && autoPaused && !connected && status != CoreStatus.connecting) {
         _log('已離開路由器的網絡，恢復 VPN');
         _clearPause();
-        await connect();
+        await reconnect();
       }
     } catch (e) {
       debugPrint('router scan: $e');
@@ -665,28 +779,42 @@ class AppController extends ChangeNotifier {
     }
   }
 
-  /// Selects a node. A choice by the user switches to manual mode, unless
-  /// it is "auto".
+  /// Selects a node. A choice by the user is kept (manual mode, or auto
+  /// for "auto"), also before connecting; while connected, the VPN then
+  /// reconnects on it so nothing stays on the old line. [manual] false:
+  /// an automatic switch, made in place.
   Future<void> selectNode(String tag, {bool manual = true}) async {
-    try {
-      await clash.select('proxy', tag);
-      selectedNode = tag;
-      if (manual) {
-        // Open connections stay on the line they started on (the profile
-        // keeps them when the line changes by itself). When the user picks
-        // a line, usually because this one stopped working, end them so
-        // apps reconnect through the new one at once.
-        await clash.closeConnections();
-        final mode = tag == 'auto' ? SelectionMode.auto : SelectionMode.manual;
-        if (settings.selection != mode) {
-          settings.selection = mode;
-          await _save();
-        }
+    if (!manual) {
+      try {
+        await clash.select('proxy', tag);
+        selectedNode = tag;
+      } catch (e) {
+        message = '切換節點失敗：$e';
       }
       notifyListeners();
-    } catch (e) {
-      message = '切換節點失敗：$e';
-      notifyListeners();
+      return;
+    }
+    final mode = tag == 'auto' ? SelectionMode.auto : SelectionMode.manual;
+    final same = settings.selection == mode && (mode == SelectionMode.auto || settings.node == tag);
+    final n = active?.nodeByTag(tag);
+    settings
+      ..selection = mode
+      ..node = mode == SelectionMode.manual ? tag : settings.node
+      ..nodeProto = mode == SelectionMode.manual ? n?.proto : settings.nodeProto;
+    await _save();
+    selectedNode = tag;
+    notifyListeners();
+    final running = connected || status == CoreStatus.connecting;
+    if (!running || (same && connected && await _runningOn(tag))) return;
+    _log('改用${n == null ? '自動選擇' : ' ${NodeInfo.protoLabel(n.proto)} ${n.portLabel}'}，重新連接');
+    await reconnect();
+  }
+
+  Future<bool> _runningOn(String tag) async {
+    try {
+      return await clash.now('proxy') == tag;
+    } catch (_) {
+      return false;
     }
   }
 
@@ -747,6 +875,8 @@ class AppController extends ChangeNotifier {
       if (cfg != _runningConfig) {
         _log('伺服器端口已更新，已重新載入設定');
         _runningConfig = cfg;
+        // Stop the old tunnel fully before the new one starts.
+        await _stopFully();
         await core.start(cfg);
       }
     } catch (e) {

@@ -348,7 +348,7 @@ func networkSymbol(_ t: String) -> String {
 }
 
 /// Every line of the host in use, with latency and warnings. Tapping one
-/// (while connected) uses it.
+/// uses it: at once (with a reconnect), or on the next connection.
 struct NodeList: View {
     @EnvironmentObject var model: AppModel
     var onPicked: () -> Void = {}
@@ -364,7 +364,6 @@ struct NodeList: View {
                     NodeRow(node: n, state: s)
                 }
                 .buttonStyle(.plain)
-                .disabled(!s.connected)
             }
         }
     }
@@ -377,7 +376,8 @@ struct NodeRow: View {
     var body: some View {
         let s = state
         let d = s.diagnosis
-        let inUse = s.connected && node.tag == s.currentTag
+        // Off: the line picked for the next connection.
+        let inUse = node.tag == s.currentTag && (s.connected || s.settings.selection == "manual")
         let best = s.connected && s.settings.selection == "smart" && d?.best == node.tag
         let suspect = (d?.suspect.contains(node.tag) ?? false) || (d?.suspectProtos.contains(node.proto) ?? false)
         let udpBlocked = d?.condition == "udpRestricted" && node.isUdp
