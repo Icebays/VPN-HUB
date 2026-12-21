@@ -351,6 +351,20 @@ public final class AppModel: ObservableObject {
         startServer = id
     }
 
+    /// A user's page on that server, and a router's page (for screenshots).
+    @Published var startUser: String?
+    @Published var startRouter: String?
+
+    public func show(user id: String, server: String) {
+        show(server: server)
+        startUser = id
+    }
+
+    public func show(router id: String) {
+        tab = .manage
+        startRouter = id
+    }
+
     /// The first state has arrived.
     @Published private(set) var ready = false
 

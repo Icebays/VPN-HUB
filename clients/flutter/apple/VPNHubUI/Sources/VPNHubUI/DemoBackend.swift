@@ -38,7 +38,8 @@ public final class DemoBackend: Backend {
     private var hopExit = "surfshark:kr-seo"
 
     /// [status]: stopped, connecting or connected. [map]: world.bin.
-    public init(status: String = "stopped", map: URL? = nil, lateMe: Bool = false, hop: Bool = false) {
+    public init(status: String = "stopped", map: URL? = nil, lateMe: Bool = false, hop: Bool = false, paired: Bool = false) {
+        self.paired = paired
         self.status = status
         late = lateMe
         self.hop = hop

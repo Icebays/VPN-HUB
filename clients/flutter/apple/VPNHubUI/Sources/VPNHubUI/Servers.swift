@@ -306,6 +306,9 @@ struct ManageTab: View {
         .navigationDestination(isPresented: Binding(get: { model.startServer != nil }, set: { if !$0 { model.startServer = nil } })) {
             ServerView(serverID: model.startServer ?? "")
         }
+        .navigationDestination(isPresented: Binding(get: { model.startRouter != nil }, set: { if !$0 { model.startRouter = nil } })) {
+            RouterView(routerID: model.startRouter ?? "", asSheet: false)
+        }
         .sheet(isPresented: $adding) {
             SignInView(server: nil).environmentObject(model)
         }
@@ -604,6 +607,9 @@ struct ServerView: View {
         #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
         #endif
+        .navigationDestination(isPresented: Binding(get: { model.startUser != nil }, set: { if !$0 { model.startUser = nil } })) {
+            UserView(serverID: serverID, userID: model.startUser ?? "")
+        }
         .refreshable { await load() }
         .task {
             while !Task.isCancelled {
