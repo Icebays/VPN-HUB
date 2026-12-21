@@ -5,9 +5,17 @@ import Vpnhubcore
 
 /// Runs sing-box (Vpnhubcore, local SOCKS inbound) and hev-socks5-tunnel,
 /// which moves packets between the utun device and that SOCKS port.
+///
+/// A pause keeps the tunnel up and runs the core with a config that sends
+/// everything direct (as Surfshark does), so iOS keeps the VPN on, the
+/// app can disconnect or resume at any time, and the pause ends here at
+/// its time even with the app closed. The app reads `pause.json` in the
+/// App Group to know the tunnel is paused.
 final class PacketTunnelProvider: NEPacketTunnelProvider {
   private var tunnelThread: Thread?
   private let mtu = 1500
+  private var resumeTimer: DispatchSourceTimer?
+  private let queue = DispatchQueue(label: "vpnhub.pause")
 
   private var appGroup: String {
     Bundle.main.object(forInfoDictionaryKey: "VPNHubAppGroup") as? String ?? "group.com.icebays.vpnhub"
@@ -23,6 +31,8 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
       return
     }
     let port = Self.mixedPort(config)
+    // A fresh start is never paused.
+    try? FileManager.default.removeItem(at: dir.appendingPathComponent("pause.json"))
 
     var err: NSError?
     if !VpnhubcoreStart(config, dir.appendingPathComponent("core").path, &err) {
@@ -64,6 +74,11 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
   }
 
   override func stopTunnel(with reason: NEProviderStopReason, completionHandler: @escaping () -> Void) {
+    resumeTimer?.cancel()
+    resumeTimer = nil
+    if let dir = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: appGroup) {
+      try? FileManager.default.removeItem(at: dir.appendingPathComponent("pause.json"))
+    }
     hev_socks5_tunnel_quit()
     tunnelThread = nil
     var err: NSError?
@@ -71,27 +86,95 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
     completionHandler()
   }
 
-  /// "reload": the app saved a new profile (ports rotated...). Swap the
-  /// core and keep the tunnel, so the VPN does not go down.
+  /// Messages from the app:
+  /// - "reload": it saved a new profile (ports rotated, or the end of a
+  ///   pause). Swap the core and keep the tunnel, so the VPN does not go down.
+  /// - "pause:<ms>": go direct until that time (ms since 1970; 0: until
+  ///   the app says "reload").
   override func handleAppMessage(_ messageData: Data, completionHandler: ((Data?) -> Void)? = nil) {
-    guard String(data: messageData, encoding: .utf8) == "reload" else {
-      completionHandler?(nil)
-      return
+    let msg = String(data: messageData, encoding: .utf8) ?? ""
+    queue.async {
+      let reply: String
+      if msg == "reload" {
+        reply = self.resume()
+      } else if msg.hasPrefix("pause:") {
+        reply = self.pause(until: Double(msg.dropFirst(6)) ?? 0)
+      } else {
+        reply = "error:unknown message"
+      }
+      completionHandler?(reply.data(using: .utf8))
     }
+  }
+
+  /// Runs the core with the saved profile again; ends a pause.
+  private func resume() -> String {
+    resumeTimer?.cancel()
+    resumeTimer = nil
     guard let dir = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: appGroup),
       let config = try? String(contentsOf: dir.appendingPathComponent("config.json"), encoding: .utf8)
-    else {
-      completionHandler?("error:沒有設定檔".data(using: .utf8))
-      return
+    else { return "error:沒有設定檔" }
+    try? FileManager.default.removeItem(at: dir.appendingPathComponent("pause.json"))
+    return swap(to: config, dir: dir)
+  }
+
+  private func pause(until ms: Double) -> String {
+    guard let dir = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: appGroup),
+      let config = try? String(contentsOf: dir.appendingPathComponent("config.json"), encoding: .utf8),
+      let direct = Self.directConfig(config)
+    else { return "error:沒有設定檔" }
+    let state = try? JSONSerialization.data(withJSONObject: ["until": ms])
+    try? state?.write(to: dir.appendingPathComponent("pause.json"), options: .atomic)
+    let reply = swap(to: direct, dir: dir)
+    if reply != "ok" {
+      try? FileManager.default.removeItem(at: dir.appendingPathComponent("pause.json"))
+      _ = swap(to: config, dir: dir)
+      return reply
     }
+    resumeTimer?.cancel()
+    resumeTimer = nil
+    if ms > 0 {
+      let t = DispatchSource.makeTimerSource(queue: queue)
+      t.schedule(deadline: .now() + max(ms / 1000 - Date().timeIntervalSince1970, 0))
+      t.setEventHandler { [weak self] in _ = self?.resume() }
+      t.resume()
+      resumeTimer = t
+    }
+    return "ok"
+  }
+
+  private func swap(to config: String, dir: URL) -> String {
     var err: NSError?
     VpnhubcoreStop(&err)
     var startErr: NSError?
     if VpnhubcoreStart(config, dir.appendingPathComponent("core").path, &startErr) {
-      completionHandler?("ok".data(using: .utf8))
-    } else {
-      completionHandler?("error:\(startErr?.localizedDescription ?? "unknown")".data(using: .utf8))
+      return "ok"
     }
+    return "error:\(startErr?.localizedDescription ?? "unknown")"
+  }
+
+  /// The profile with every connection sent direct: same inbound (the
+  /// SOCKS port hev-socks5-tunnel uses), DNS by the system, no proxies.
+  static func directConfig(_ config: String) -> String? {
+    guard let data = config.data(using: .utf8),
+      let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+    else { return nil }
+    var out: [String: Any] = [
+      "log": json["log"] ?? ["level": "warn"],
+      "inbounds": json["inbounds"] ?? [],
+      "dns": ["servers": [["type": "local", "tag": "system"]], "final": "system"],
+      "outbounds": [["type": "direct", "tag": "direct"]],
+      "route": [
+        "rules": [["action": "sniff"], ["protocol": "dns", "action": "hijack-dns"]],
+        "final": "direct",
+        "default_domain_resolver": "system",
+      ],
+    ]
+    // Keep the local controller the app reads traffic from.
+    if let exp = json["experimental"] as? [String: Any], let api = exp["clash_api"] {
+      out["experimental"] = ["clash_api": api]
+    }
+    guard let bytes = try? JSONSerialization.data(withJSONObject: out) else { return nil }
+    return String(data: bytes, encoding: .utf8)
   }
 
   private func startTunnel(fd: Int32, port: Int) {

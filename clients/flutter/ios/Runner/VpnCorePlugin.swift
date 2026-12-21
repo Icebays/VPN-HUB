@@ -42,9 +42,16 @@ final class VpnCorePlugin: NSObject, FlutterPlugin, FlutterStreamHandler {
       start(config: config, result: result)
     case "stop":
       loadManager { m in
+        let s = m?.connection.status ?? .disconnected
         m?.connection.stopVPNTunnel()
+        // Already down (e.g. after an older pause): iOS sends no change,
+        // so say it here, or the app waits for "stopped" for ever.
+        if s == .disconnected || s == .invalid { self.sink?("stopped") }
         result(nil)
       }
+    case "pause":
+      let until = (call.arguments as? [String: Any])?["until"] as? NSNumber
+      pause(until: until?.doubleValue ?? 0, result: result)
     case "status":
       loadManager { m in
         result(Self.statusName(m?.connection.status ?? .disconnected))
@@ -126,6 +133,32 @@ final class VpnCorePlugin: NSObject, FlutterPlugin, FlutterStreamHandler {
     }
   }
 
+  /// Keeps the tunnel up and sends everything direct until [until] (ms
+  /// since 1970; 0: until the app resumes). See PacketTunnelProvider.
+  private func pause(until: Double, result: @escaping FlutterResult) {
+    loadManager { m in
+      guard let m, m.connection.status == .connected, let session = m.connection as? NETunnelProviderSession else {
+        result(FlutterError(code: "not_connected", message: "VPN 未連接", details: nil))
+        return
+      }
+      do {
+        try session.sendProviderMessage("pause:\(Int64(until))".data(using: .utf8)!) { reply in
+          DispatchQueue.main.async {
+            let text = reply.flatMap { String(data: $0, encoding: .utf8) } ?? "error:沒有回應"
+            if text == "ok" {
+              self.sink?("paused")
+              result(nil)
+            } else {
+              result(FlutterError(code: "pause", message: String(text.dropFirst(6)), details: nil))
+            }
+          }
+        }
+      } catch {
+        result(FlutterError(code: "pause", message: error.localizedDescription, details: nil))
+      }
+    }
+  }
+
   /// Stops the tunnel, waits until it is really down, then starts it again
   /// (starting while it is still stopping fails and leaves the VPN off).
   private func restart(_ m: NETunnelProviderManager, attempt: Int = 0) {
@@ -179,10 +212,21 @@ final class VpnCorePlugin: NSObject, FlutterPlugin, FlutterStreamHandler {
     }
   }
 
+  /// Whether the tunnel is paused: PacketTunnelProvider keeps pause.json
+  /// while it sends everything direct.
+  private static var isPaused: Bool {
+    guard let dir = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: appGroup),
+      let data = try? Data(contentsOf: dir.appendingPathComponent("pause.json")),
+      let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+    else { return false }
+    let until = (json["until"] as? NSNumber)?.doubleValue ?? 0
+    return until == 0 || until / 1000 > Date().timeIntervalSince1970
+  }
+
   private static func statusName(_ s: NEVPNStatus) -> String {
     switch s {
     case .connecting, .reasserting: return "connecting"
-    case .connected: return "connected"
+    case .connected: return isPaused ? "paused" : "connected"
     case .disconnecting: return "stopping"
     default: return "stopped"
     }
