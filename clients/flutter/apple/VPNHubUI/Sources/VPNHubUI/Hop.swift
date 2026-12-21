@@ -149,6 +149,10 @@ struct HopExitPicker: View {
     @EnvironmentObject var model: AppModel
     @Environment(\.dismiss) private var dismiss
     var current: String?
+    /// Where the exits come from and how the pick is saved: by default this
+    /// user's own; a router's, or an admin's for a user, otherwise.
+    var loader: (() async throws -> [HopExitItem])? = nil
+    var saver: ((String) async -> Bool)? = nil
     @State private var exits: [HopExitItem] = []
     @State private var loading = true
     @State private var failed: String?
@@ -305,7 +309,11 @@ struct HopExitPicker: View {
 
     private func load() async {
         do {
-            exits = try await model.hopExits()
+            if let loader {
+                exits = try await loader()
+            } else {
+                exits = try await model.hopExits()
+            }
         } catch {
             failed = "未能取得出口：\(error.localizedDescription)"
         }
@@ -315,7 +323,13 @@ struct HopExitPicker: View {
     private func pick(_ id: String) {
         saving = true
         Task {
-            if await model.setHopExit(id) { dismiss() }
+            var ok = false
+            if let saver {
+                ok = await saver(id)
+            } else {
+                ok = await model.setHopExit(id)
+            }
+            if ok { dismiss() }
             saving = false
         }
     }

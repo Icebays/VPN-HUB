@@ -13,6 +13,11 @@
 #   POST ?op=device   {mac, mode: global|split|direct|hop, name}
 #   POST ?op=domains  {proxy: [...], direct: [...]}   replaces both lists
 #   POST ?op=unpair              forget the calling device
+#   GET  ?op=hop                 Multi Hop: {enabled, exit, exits} from the hub
+#   POST ?op=hop      {exit}     pick the exit ("" = none)
+#   GET  ?op=upgrade             {current, latest, available, state, error}
+#   POST ?op=upgrade             install the latest release (in the background)
+#   GET  ?op=upgrade_state       the same without asking GitHub (while installing)
 #
 # Everything but hello and pair needs "Authorization: Bearer <token>" (the
 # only request header uhttpd hands to CGI scripts). Tokens are stored
@@ -222,6 +227,28 @@ domains)
 	uci -q commit vpnhub_client
 	( $CLIENT apply >/dev/null 2>&1 & )
 	reply "200 OK" "$($CLIENT rules)"
+	;;
+hop)
+	need_auth
+	if [ "$REQUEST_METHOD" = POST ]; then
+		json_get_var exit exit
+		out=$($CLIENT hop set "$exit" 2>&1) || fail "400 Bad Request" "$out"
+		reply "200 OK" "$out"
+	fi
+	out=$($CLIENT hop --json 2>&1) || fail "502 Bad Gateway" "$out"
+	reply "200 OK" "$out"
+	;;
+upgrade)
+	need_auth
+	if [ "$REQUEST_METHOD" = POST ]; then
+		out=$($CLIENT upgrade now 2>&1) || fail "409 Conflict" "$out"
+		reply "202 Accepted" "$out"
+	fi
+	reply "200 OK" "$($CLIENT upgrade --json)"
+	;;
+upgrade_state)
+	need_auth
+	reply "200 OK" "$($CLIENT upgrade state)"
 	;;
 unpair)
 	need_auth; need_post

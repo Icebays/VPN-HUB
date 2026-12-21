@@ -225,6 +225,15 @@ struct RouterView: View {
     @State private var editing: LanDevice?
     @State private var adding = false
     @State private var forgetting = false
+    /// Multi Hop of the router's hub user ({enabled, exit, exits}); the
+    /// router asks the hub, so it loads once rather than every poll.
+    @State private var hop: [String: Any]?
+    @State private var hopError: String?
+    @State private var pickingExit = false
+    /// The router's VPN-HUB version and the latest release.
+    @State private var up: [String: Any]?
+    @State private var upError: String?
+    @State private var confirmUpgrade = false
 
     private var ref: RouterRef? { model.state.routers.first { $0.id == routerID } }
 
@@ -238,8 +247,10 @@ struct RouterView: View {
             if let s = status {
                 summary(s)
                 lines(s)
+                hopSection()
                 if let devices { lan(devices) }
                 settings(s)
+                upgradeSection()
             } else if error == nil {
                 Section {
                     HStack {
@@ -270,8 +281,12 @@ struct RouterView: View {
         .refreshable { await load() }
         .task {
             // Poll while the page is open, as the router changes on its own.
+            // The hub (Multi Hop) and GitHub (version) can be slow: not in the loop.
+            Task { await loadHop() }
+            Task { await loadUpgrade() }
             while !Task.isCancelled {
                 await load()
+                if up?["state"] as? String == "installing" { await loadUpgrade(offline: true) }
                 try? await Task.sleep(nanoseconds: 5_000_000_000)
             }
         }
@@ -287,6 +302,37 @@ struct RouterView: View {
                 let what = target == "hop" ? "經多跳出口" : target == "direct" ? "一定不經 VPN" : "一定經 VPN"
                 saveRules(rules.with(domain, target), "\(domain) \(what)")
             }
+        }
+        .sheet(isPresented: $pickingExit) {
+            HopExitPicker(
+                current: HopExitItem.one(hop?["exit"])?.id,
+                loader: {
+                    let j = try await model.router(routerID, "hop") as? [String: Any]
+                    hop = j
+                    return HopExitItem.list(j?["exits"])
+                },
+                saver: { id in
+                    do {
+                        hop = try await model.router(routerID, "setHop", ["exit": id]) as? [String: Any]
+                        model.say(id.isEmpty ? "已取消多跳" : "路由器已更改出口，正在重新載入設定")
+                        return true
+                    } catch {
+                        model.say(error.localizedDescription, error: true)
+                        return false
+                    }
+                }
+            )
+            .environmentObject(model)
+        }
+        .confirmationDialog("更新路由器到 \(up?["latest"] as? String ?? "")？", isPresented: $confirmUpgrade, titleVisibility: .visible) {
+            Button("更新") {
+                act(op: "upgrade", [:], "路由器正在更新") { r in
+                    if let r = r as? [String: Any] { up = (up ?? [:]).merging(r) { $1 } }
+                }
+            }
+            Button("稍後", role: .cancel) {}
+        } message: {
+            Text("路由器會下載新版本並重新安裝 VPN-HUB，設定和配對都會保留。期間網絡會中斷約一分鐘。")
         }
         .confirmationDialog("取消配對？", isPresented: $forgetting, titleVisibility: .visible) {
             Button("取消配對", role: .destructive) {
@@ -499,7 +545,117 @@ struct RouterView: View {
         .disabled(working)
     }
 
+    @ViewBuilder
+    private func hopSection() -> some View {
+        Section("多跳") {
+            if let h = hop {
+                if h["enabled"] as? Bool == true {
+                    let exit = HopExitItem.one(h["exit"])
+                    Button {
+                        pickingExit = true
+                    } label: {
+                        HStack(spacing: 12) {
+                            FlagView(code: exit?.country, width: 28)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(exit?.label ?? "選擇出口").foregroundStyle(.primary)
+                                Text(exit.map { e in e.error ?? (e.providerLabel + (e.ready ? "" : " · 準備中")) }
+                                    ?? "選好後，把裝置設為「多跳」或加入「經多跳出口」的網域")
+                                    .font(.caption)
+                                    .foregroundStyle(exit?.error != nil ? Color.orange : Color.secondary)
+                            }
+                            Spacer(minLength: 0)
+                            Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
+                        }
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(working)
+                } else {
+                    Text("管理員未為這部路由器的用戶開啟多跳。可以在「管理 → 伺服器 → 用戶」打開。")
+                        .foregroundStyle(.secondary)
+                }
+            } else if let hopError {
+                Button {
+                    Task { await loadHop() }
+                } label: {
+                    Label(hopError, systemImage: "exclamationmark.triangle")
+                }
+            } else {
+                HStack {
+                    Text("正在向伺服器查詢…").foregroundStyle(.secondary)
+                    Spacer()
+                    ProgressView()
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func upgradeSection() -> some View {
+        let installing = up?["state"] as? String == "installing"
+        Section {
+            HStack(spacing: 12) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("路由器版本")
+                    Text(upgradeText(installing)).font(.caption).foregroundStyle(.secondary)
+                }
+                Spacer(minLength: 0)
+                if installing {
+                    ProgressView()
+                } else if up?["available"] as? Bool == true {
+                    Button("更新") { confirmUpgrade = true }
+                        .buttonStyle(.borderedProminent)
+                        .disabled(working)
+                } else if up != nil {
+                    Button {
+                        Task { await loadUpgrade() }
+                    } label: {
+                        Image(systemName: "arrow.clockwise")
+                    }
+                    .buttonStyle(.borderless)
+                    .accessibilityLabel("檢查更新")
+                }
+            }
+        }
+    }
+
+    private func upgradeText(_ installing: Bool) -> String {
+        if upError == "old" { return "這部路由器的 VPN-HUB 未支援一鍵更新。請在路由器的 SSH 再執行一次安裝指令，之後就可以在 App 更新。" }
+        guard let u = up else { return upError ?? "正在檢查更新…" }
+        let latest = u["latest"] as? String ?? ""
+        if installing { return latest.isEmpty ? "正在更新，約一分鐘…" : "正在更新到 \(latest)，約一分鐘…" }
+        let cur = (u["current"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? "未知"
+        let err = (u["error"] as? String).flatMap { $0.isEmpty ? nil : "。上次更新失敗：\($0)" } ?? ""
+        if u["available"] as? Bool == true { return "目前 \(cur)，有新版本 \(latest)\(err)" }
+        return "目前 \(cur)\(latest.isEmpty ? "" : "（已是最新）")\(err)"
+    }
+
     // MARK: Calls
+
+    private func loadHop() async {
+        do {
+            hop = try await model.router(routerID, "hop") as? [String: Any]
+            hopError = nil
+        } catch {
+            hopError = error.localizedDescription
+        }
+    }
+
+    private func loadUpgrade(offline: Bool = false) async {
+        do {
+            var j = try await model.router(routerID, "upgradeStatus", offline ? ["offline": true] : [:]) as? [String: Any] ?? [:]
+            if offline, let latest = up?["latest"] as? String {
+                // Keep the release found before; done once it is installed.
+                j["latest"] = latest
+                j["available"] = !latest.isEmpty && (j["current"] as? String) != latest
+            }
+            up = j
+            upError = nil
+        } catch {
+            let text = error.localizedDescription
+            upError = text.contains("太舊") ? "old" : text
+        }
+    }
 
     private func load() async {
         do {

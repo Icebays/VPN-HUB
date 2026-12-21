@@ -62,7 +62,10 @@ var CSS = '' +
 
 return view.extend({
 	load: function() {
-		return Promise.all([ api('GET', '/api/status'), api('GET', '/api/reports').catch(function() { return []; }) ]);
+		return Promise.all([
+			api('GET', '/api/status'), api('GET', '/api/reports').catch(function() { return []; }),
+			api('GET', '/api/update').then(function(u) { this.up = u; }.bind(this)).catch(function() {})
+		]);
 	},
 
 	rotate: function(proto) {
@@ -74,6 +77,48 @@ return view.extend({
 				return this.refresh();
 			}.bind(this)).catch(function(e) { ui.addNotification(null, E('p', e.message), 'danger'); });
 		}.bind(this));
+	},
+
+	// One-tap update of the vpnhub server (the same updater as the panel).
+	updateCheck: function() {
+		return api('POST', '/api/update/check', {}).then(function(u) {
+			this.up = u;
+			if (u.kind == 'none') ui.addTimeLimitedNotification(null, E('p', '已是最新版本 ' + u.current), 3000, 'info');
+			return this.refresh();
+		}.bind(this)).catch(function(e) { ui.addNotification(null, E('p', e.message), 'danger'); });
+	},
+
+	updateNow: function() {
+		var u = this.up || {};
+		return ask('更新到 ' + u.latest + '？', '伺服器會下載新版本並重新啟動，用戶會斷線幾秒後自動重連。', '立即更新').then(function(ok) {
+			if (!ok) return;
+			return api('POST', '/api/update/apply', { when: 'now' }).then(function(st) {
+				this.up = st;
+				ui.addTimeLimitedNotification(null, E('p', '正在更新，伺服器稍後重新啟動'), 6000, 'info');
+				return this.refresh();
+			}.bind(this)).catch(function(e) { ui.addNotification(null, E('p', e.message), 'danger'); });
+		}.bind(this));
+	},
+
+	updateBox: function() {
+		var u = this.up;
+		if (!u) return '';
+		var text = '目前版本：' + (u.current || '—'), btn = '';
+		if (u.state == 'installing') text = '正在安裝 ' + (u.latest || '') + '…';
+		else if (u.state == 'restarting') text = '已安裝 ' + (u.latest || '') + '，正在重新啟動…';
+		else if (u.latest && u.kind != 'none') {
+			text += '，有新版本 ' + u.latest + (u.kind == 'hotfix' ? '（修正）' : '');
+			if (u.can_apply) btn = E('button', { 'class': 'btn cbi-button cbi-button-apply', 'click': ui.createHandlerFn(this, 'updateNow') }, '更新到 ' + u.latest);
+		} else if (u.latest) text += '（已是最新）';
+		if (u.error) text += '。上次更新失敗：' + u.error;
+		if (!u.can_apply && u.reason) text += '。' + u.reason;
+		return E('div', { 'class': 'cbi-section' }, [
+			E('h3', {}, '更新'),
+			E('div', { 'style': 'display:flex;gap:8px;align-items:center;flex-wrap:wrap' }, [
+				E('span', { 'style': 'flex:1' }, text), btn,
+				u.state == 'idle' || !u.state ? E('button', { 'class': 'btn cbi-button', 'click': ui.createHandlerFn(this, 'updateCheck') }, '檢查更新') : ''
+			])
+		]);
 	},
 
 	refresh: function() {
@@ -168,7 +213,8 @@ return view.extend({
 				s.direct_mode ? '' : E('div', { 'class': 'right', 'style': 'margin-top:8px' },
 					E('button', { 'class': 'btn cbi-button cbi-button-apply', 'click': ui.createHandlerFn(this, 'rotate', '') }, '立即輪換全部端口'))
 			]),
-			E('div', { 'class': 'cbi-section' }, [ E('h3', {}, '封鎖紀錄'), E('table', { 'class': 'table' }, repRows) ])
+			E('div', { 'class': 'cbi-section' }, [ E('h3', {}, '封鎖紀錄'), E('table', { 'class': 'table' }, repRows) ]),
+			this.updateBox()
 		]);
 	},
 

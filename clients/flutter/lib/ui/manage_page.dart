@@ -5,8 +5,10 @@ import 'package:material_ui/material_ui.dart';
 
 import '../controller.dart';
 import '../server_admin.dart';
+import '../core/hop.dart';
 import '../core/nfc.dart';
 import 'glass.dart';
+import 'hop_page.dart';
 import 'nfc_sheet.dart';
 import 'passkey_flow.dart';
 import 'router_page.dart';
@@ -948,10 +950,75 @@ class _UserPageState extends State<UserPage> with _Calls<UserPage> {
 
   String get _path => '/api/users/${Uri.encodeComponent(widget.userId)}';
 
+  /// The server's Multi Hop: are exits set up, and every exit.
+  bool? _hopReady;
+  List<HopExit> _exits = const [];
+
   @override
   void initState() {
     super.initState();
     _load();
+    _loadHop();
+  }
+
+  Future<void> _loadHop() async {
+    try {
+      final j = ((await api('GET', '/api/hop')) as Map?)?.cast<String, dynamic>() ?? const {};
+      final inUse = {for (final e in (j['in_use'] as List?) ?? const []) (e as Map)['id']: e.cast<String, dynamic>()};
+      if (!mounted) return;
+      setState(() {
+        _hopReady = j['nord'] != null || j['surfshark'] != null || ((j['custom'] as List?)?.isNotEmpty ?? false);
+        _exits = [
+          for (final e in (j['exits'] as List?) ?? const []) HopExit.fromJson({...(e as Map).cast<String, dynamic>(), ...?inUse[e['id']]}),
+        ];
+      });
+    } catch (_) {
+      // Servers before Multi Hop: no section.
+    }
+  }
+
+  Widget _hopCard(Map<String, dynamic> u) {
+    final on = u['multi_hop'] == true;
+    final id = u['hop_exit'] as String? ?? '';
+    final exit = _exits.where((e) => e.id == id).firstOrNull;
+    return Card(
+      margin: const EdgeInsets.only(top: 10),
+      child: _hopReady != true
+          ? const ListTile(
+              leading: Icon(Icons.public_off),
+              title: Text('多跳'),
+              subtitle: Text('先在管理面板的「設定 → 多跳」連接 NordVPN、Surfshark 或上載 WireGuard 檔案，才可以為用戶開啟。'),
+            )
+          : Column(
+              children: [
+                GlassSwitchTile(
+                  value: on,
+                  onChanged: (v) => _patch({'multi_hop': v}),
+                  title: const Text('多跳'),
+                  subtitle: Text('允許 ${u['name']} 經另一個國家的出口上網（包括配對了這個訂閱的路由器）'),
+                ),
+                if (on)
+                  ListTile(
+                    title: const Text('出口'),
+                    subtitle: Text(id.isEmpty ? '未選擇（用戶可以在 App 自己揀）' : hopExitLabel(exit) + (exit == null ? '' : ' · ${exit.providerLabel}')),
+                    trailing: const Icon(Icons.chevron_right),
+                    onTap: () => pickExit(
+                      context,
+                      load: () async {
+                        await _loadHop();
+                        return _exits;
+                      },
+                      current: id.isEmpty ? null : id,
+                      save: (next) async {
+                        await api('PATCH', _path, {'hop_exit': next});
+                        await _load();
+                        return _exits.where((e) => e.id == next).firstOrNull;
+                      },
+                    ),
+                  ),
+              ],
+            ),
+    );
   }
 
   Future<void> _load() async {
@@ -1096,6 +1163,7 @@ class _UserPageState extends State<UserPage> with _Calls<UserPage> {
                     ],
                   ),
                 ),
+                if (_hopReady != null) _hopCard(u),
                 const SizedBox(height: 10),
                 Card(
                   child: Column(

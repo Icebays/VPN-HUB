@@ -126,6 +126,55 @@ return view.extend({
 		]);
 	},
 
+	// One-tap update of this router's VPN-HUB files (vpnhub-client upgrade).
+	checkUpgrade: function(quiet) {
+		return fs.exec_direct(BIN, [ 'upgrade', quiet === 'state' ? 'state' : '--json' ], 'json').then(function(u) {
+			if (quiet === 'state' && this.up) {
+				u.latest = this.up.latest;
+				u.available = !!this.up.latest && u.current != this.up.latest;
+			}
+			this.up = u;
+			if (quiet !== true && quiet !== 'state' && !u.latest) fail(new Error('連不上 GitHub，稍後再試'));
+			return this.refresh();
+		}.bind(this)).catch(function(e) { if (quiet !== true) fail(e); });
+	},
+
+	upgrade: function() {
+		var u = this.up || {};
+		return ask('更新到 ' + u.latest + '？', '會下載新版本並重新安裝這部路由器的 VPN-HUB 檔案，設定和配對都會保留。期間網絡會中斷約一分鐘。', '更新').then(function(ok) {
+			if (!ok) return;
+			return fs.exec_direct(BIN, [ 'upgrade', 'now' ], 'json').then(function(st) {
+				this.up = Object.assign({}, u, st);
+				ui.addTimeLimitedNotification(null, E('p', '正在更新，完成後請重新整理這一頁'), 8000, 'info');
+				return this.refresh();
+			}.bind(this)).catch(fail);
+		}.bind(this));
+	},
+
+	upgradeBox: function() {
+		var u = this.up;
+		var text, btn = '';
+		if (!u) text = '正在檢查更新…';
+		else if (u.state == 'installing') text = '正在更新' + (u.latest ? '到 ' + u.latest : '') + '，完成後請重新整理這一頁…';
+		else {
+			text = '目前版本：' + (u.current || '未知（舊版安裝）');
+			if (u.error) text += '。上次更新失敗：' + u.error;
+			if (u.available) {
+				text += '。有新版本 ' + u.latest;
+				btn = E('button', { 'class': 'btn cbi-button cbi-button-apply', 'click': ui.createHandlerFn(this, 'upgrade') }, '更新到 ' + u.latest);
+			} else if (u.latest) text += '（已是最新）';
+		}
+		return E('div', { 'class': 'cbi-section', 'style': 'margin-top:2em' }, [
+			E('h3', {}, '更新'),
+			E('p', { 'class': 'cbi-section-descr' }, '從 GitHub 下載最新的 VPN-HUB 路由器版本（sing-box、客戶端和這些頁面），設定和配對都會保留。'),
+			E('div', { 'class': 'vh-row', 'style': 'display:flex;gap:8px;align-items:center;flex-wrap:wrap' }, [
+				E('span', { 'style': 'flex:1' }, text),
+				btn,
+				u && u.state != 'installing' ? E('button', { 'class': 'btn cbi-button', 'click': ui.createHandlerFn(this, 'checkUpgrade', false) }, '檢查更新') : ''
+			])
+		]);
+	},
+
 	importBox: function(first) {
 		return E('div', { 'class': 'cbi-section', 'style': 'margin-top:2em' }, [
 			E('h3', {}, first ? '匯入訂閱' : '更換訂閱'),
@@ -138,7 +187,7 @@ return view.extend({
 	},
 
 	body: function(s) {
-		if (!s.configured) return E('div', { 'id': 'vh-root' }, [ this.importBox(true), this.appBox(s) ]);
+		if (!s.configured) return E('div', { 'id': 'vh-root' }, [ this.importBox(true), this.appBox(s), this.upgradeBox() ]);
 		var st = s.state || {};
 		var cond = COND[s.running ? st.condition || 'unknown' : 'unknown'] || COND.unknown;
 		var nodes = st.nodes || [];
@@ -197,12 +246,18 @@ return view.extend({
 			]),
 			events.length ? E('div', { 'class': 'cbi-section' }, [ E('h3', {}, '最近動態'), E('ul', { 'class': 'vh-ev' }, events) ]) : '',
 			this.appBox(s),
+			this.upgradeBox(),
 			this.importBox(false)
 		]);
 	},
 
 	render: function(s) {
-		poll.add(this.refresh.bind(this), 10);
+		poll.add(function() {
+			// While an update runs, follow it (no GitHub lookups).
+			if (this.up && this.up.state == 'installing') return this.checkUpgrade('state');
+			return this.refresh();
+		}.bind(this), 10);
+		this.checkUpgrade(true);
 		return E([], [
 			E('style', {}, CSS),
 			E('h2', {}, 'VPN-HUB 客戶端'),

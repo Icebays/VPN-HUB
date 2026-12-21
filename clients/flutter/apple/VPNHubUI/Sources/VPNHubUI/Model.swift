@@ -104,6 +104,21 @@ struct HopExitItem: Decodable, Identifiable, Equatable {
     var score: Int { (ready && error == nil ? 0 : 1000) + (load ?? 50) }
 }
 
+extension HopExitItem {
+    /// Exits as the Dart side sends them (a JSON-like array).
+    static func list(_ any: Any?) -> [HopExitItem] {
+        guard let list = any, JSONSerialization.isValidJSONObject(list),
+              let data = try? JSONSerialization.data(withJSONObject: list)
+        else { return [] }
+        return (try? JSONDecoder().decode([HopExitItem].self, from: data)) ?? []
+    }
+
+    static func one(_ any: Any?) -> HopExitItem? {
+        guard let any else { return nil }
+        return list([any]).first
+    }
+}
+
 struct SettingsItem: Codable, Equatable {
     var desktopMode = "proxy"
     var bypassCN = true
@@ -484,11 +499,13 @@ public final class AppModel: ObservableObject {
 
     /// The exits this user may pick, from the hub.
     func hopExits() async throws -> [HopExitItem] {
-        let r = try await backend.call("hopExits", nil)
-        guard let list = r, JSONSerialization.isValidJSONObject(list),
-              let data = try? JSONSerialization.data(withJSONObject: list)
-        else { return [] }
-        return (try? JSONDecoder().decode([HopExitItem].self, from: data)) ?? []
+        HopExitItem.list(try await backend.call("hopExits", nil))
+    }
+
+    /// An admin's view of a server's Multi Hop: are exits set up, and every exit.
+    func serverHop(_ serverID: String) async throws -> (ready: Bool, exits: [HopExitItem]) {
+        let r = try await backend.call("serverHop", ["id": serverID]) as? [String: Any] ?? [:]
+        return (r["ready"] as? Bool ?? false, HopExitItem.list(r["exits"]))
     }
 
     /// Picks the exit; an empty id turns Multi Hop off.

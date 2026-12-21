@@ -130,6 +130,8 @@ struct HubUser: Decodable, Identifiable, Equatable {
     var appLink: String?
     var openUrl: String?
     var live: HubLive?
+    var multiHop: Bool?
+    var hopExit: String?
 
     var online: Bool { live?.online == true }
     var used: Int64 { live?.upload ?? upload ?? 0 }
@@ -885,6 +887,10 @@ struct UserView: View {
     @State private var resetting = false
     @State private var deleting = false
     @State private var working = false
+    /// The server's Multi Hop: nil until known (or before Multi Hop).
+    @State private var hopReady: Bool?
+    @State private var hopExits: [HopExitItem] = []
+    @State private var pickingExit = false
 
     var body: some View {
         Form {
@@ -975,6 +981,9 @@ struct UserView: View {
                         }
                     }
                 }
+                if let ready = hopReady {
+                    hopSection(u, ready: ready)
+                }
                 Section {
                     Toggle("啟用", isOn: Binding(get: { u.enabled != false }, set: { on in patch(["enabled": on]) }))
                         .disabled(working)
@@ -1019,6 +1028,23 @@ struct UserView: View {
                 try? await Task.sleep(nanoseconds: 5_000_000_000)
             }
         }
+        .task { await loadHop() }
+        .sheet(isPresented: $pickingExit) {
+            HopExitPicker(
+                current: (user?.hopExit ?? "").isEmpty ? nil : user?.hopExit,
+                loader: {
+                    let r = try await model.serverHop(serverID)
+                    hopExits = r.exits
+                    return r.exits
+                },
+                saver: { id in
+                    let ok = await call("PATCH", "", ["hop_exit": id])
+                    if ok { model.say(id.isEmpty ? "已取消出口" : "已更改出口") }
+                    return ok
+                }
+            )
+            .environmentObject(model)
+        }
         .confirmationDialog("重設「\(user?.name ?? "")」的連結？", isPresented: $resetting, titleVisibility: .visible) {
             Button("重設", role: .destructive) {
                 Task {
@@ -1044,6 +1070,49 @@ struct UserView: View {
 
     private var path: String {
         "/api/users/" + (userID.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? userID)
+    }
+
+    @ViewBuilder
+    private func hopSection(_ u: HubUser, ready: Bool) -> some View {
+        Section {
+            if ready {
+                Toggle(isOn: Binding(get: { u.multiHop == true }, set: { on in patch(["multi_hop": on]) })) {
+                    Text("多跳")
+                    Text("允許\(u.name)經另一個國家的出口上網（包括配對了這個訂閱的路由器）")
+                }
+                .disabled(working)
+                if u.multiHop == true {
+                    let id = u.hopExit ?? ""
+                    let exit = hopExits.first { $0.id == id }
+                    Button {
+                        pickingExit = true
+                    } label: {
+                        HStack {
+                            Text("出口").foregroundStyle(.primary)
+                            Spacer()
+                            Text(id.isEmpty ? "未選擇（用戶可在 App 自己揀）" : exit.map { "\($0.label) · \($0.providerLabel)" } ?? id)
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
+                            Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
+                        }
+                    }
+                    .disabled(working)
+                }
+            } else {
+                Text("先在管理面板的「設定 → 多跳」連接 NordVPN、Surfshark 或上載 WireGuard 檔案，才可以為用戶開啟。")
+                    .foregroundStyle(.secondary)
+            }
+        } header: {
+            Text("多跳")
+        }
+    }
+
+    private func loadHop() async {
+        // Servers before Multi Hop: no section.
+        if let r = try? await model.serverHop(serverID) {
+            hopReady = r.ready
+            hopExits = r.exits
+        }
     }
 
     private func load() async {
