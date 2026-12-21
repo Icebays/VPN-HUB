@@ -459,7 +459,7 @@ jobs:
       # VPN-HUB-Client-OpenWrt-<cpu>.tar.gz and VPN-HUB-Server-OpenWrt-<cpu>.tar.gz:
       # install script + LuCI files + binaries; used offline and by the online scripts.
       - name: Router bundles
-        run: UPX_BIN=/tmp/upx-5.0.2-amd64_linux/upx packaging/openwrt/make-bundles.sh sbslim dist out
+        run: VERSION="${RELEASE_TAG}" UPX_BIN=/tmp/upx-5.0.2-amd64_linux/upx packaging/openwrt/make-bundles.sh sbslim dist out
       - uses: actions/upload-artifact@v4
         with:
           name: openwrt

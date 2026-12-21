@@ -14,6 +14,8 @@
 # <sing-box dir>: sing-box-<cpu> from build-sing-box.sh.
 # <dist dir>: vpnhub-linux-<cpu>.tar.gz from server/scripts/build-release.sh.
 # UPX_BIN (optional) packs the server's vpnhub (about 2.5 MB instead of 9 MB).
+# VERSION (optional, e.g. v3.4.0) goes into each bundle as VERSION; the
+# router's `vpnhub-client upgrade` compares it with the latest release.
 set -euo pipefail
 
 SB=$(cd "${1:?sing-box dir}" && pwd)
@@ -22,6 +24,7 @@ OUT=${3:?out dir}
 shift 3
 CPUS=${*:-"amd64 arm64 armv7 mipsle-softfloat mips-softfloat"}
 UPX_BIN=${UPX_BIN:-}
+VERSION=${VERSION:-}
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)
 mkdir -p "$OUT"
 OUT=$(cd "$OUT" && pwd)
@@ -40,6 +43,7 @@ for cpu in $CPUS; do
   cp -r "$ROOT/clients/openwrt/." "$d/"
   install -m755 "$SB/sing-box-$cpu" "$d/sing-box"
   sed "s/@NAME@/$name/g" "$ROOT/packaging/openwrt/readme-client.txt" > "$d/使用方法.txt"
+  if [ -n "$VERSION" ]; then echo "$VERSION" > "$d/VERSION"; fi
   pack "$name"
 
   name=VPN-HUB-Server-OpenWrt-$cpu

@@ -175,6 +175,7 @@ install -Dm755 "$ROOT/clients/openwrt/vpnhub-client" "$r/usr/bin/vpnhub-client"
 install -Dm755 "$ROOT/clients/openwrt/files/vpnhub-client.init" "$r/etc/init.d/vpnhub-client"
 install -Dm755 "$ROOT/clients/openwrt/vpnhub-router-api" "$r/www/cgi-bin/vpnhub"
 install -Dm644 "$ROOT/clients/openwrt/files/compose.uc" "$r/usr/share/vpnhub-client/compose.uc"
+echo "v$VER" > "$r/usr/share/vpnhub-client/version"
 install -Dm644 "$ROOT/clients/openwrt/files/vpnhub-ddns.hotplug" "$r/etc/hotplug.d/iface/95-vpnhub-ddns"
 pkg vpnhub-client "$VER" all "sing-box-vpnhub, curl, ca-bundle, kmod-tun, ucode, ucode-mod-fs, ucode-mod-uci" \
   "VPN-HUB router client: whole-LAN proxy with automatic node selection and blocked-port reports" \

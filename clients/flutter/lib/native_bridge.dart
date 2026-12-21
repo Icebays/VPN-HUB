@@ -78,6 +78,13 @@ class NativeBridge {
     'at': e.lat != null && e.lon != null ? {'lon': e.lon, 'lat': e.lat} : _at(Spot(country: e.country)),
   };
 
+  /// A hub's answer about a user's (or a router's) Multi Hop.
+  Map<String, Object?> _hop(Map<String, dynamic> j) => {
+    'enabled': j['enabled'] == true,
+    'exit': j['exit'] is Map ? _exit(HopExit.fromJson((j['exit'] as Map).cast<String, dynamic>())) : null,
+    'exits': [for (final e in (j['exits'] as List?) ?? const []) _exit(HopExit.fromJson((e as Map).cast<String, dynamic>()))],
+  };
+
   Map<String, Object?> snapshot() {
     final d = c.diagnosis;
     final findings = d?.findings ?? const <Finding>[];
@@ -298,6 +305,20 @@ class NativeBridge {
         } on AdminException catch (e) {
           throw PlatformException(code: e.code ?? 'failed', message: e.message, details: e.details);
         }
+      case 'serverHop':
+        // An admin's view of Multi Hop: are exits set up, and every exit.
+        try {
+          final j = (await c.serverCall(_server(a['id']), 'GET', '/api/hop', null) as Map?)?.cast<String, dynamic>() ?? const {};
+          final inUse = {for (final e in (j['in_use'] as List?) ?? const []) (e as Map)['id']: e.cast<String, dynamic>()};
+          return {
+            'ready': j['nord'] != null || j['surfshark'] != null || ((j['custom'] as List?)?.isNotEmpty ?? false),
+            'exits': [
+              for (final e in (j['exits'] as List?) ?? const []) _exit(HopExit.fromJson({...(e as Map).cast<String, dynamic>(), ...?inUse[e['id']]})),
+            ],
+          };
+        } on AdminException catch (e) {
+          throw PlatformException(code: e.code ?? 'failed', message: e.message, details: e.details);
+        }
       case 'router':
         return _routerOp(RouterClient(_router(a['id'])), a['op'] as String, (a['args'] as Map?)?.cast<String, Object?>() ?? const {});
       default:
@@ -329,6 +350,14 @@ class NativeBridge {
         await r.settings((a['values'] as Map).cast<String, Object>());
       case 'device':
         await r.setDevice(a['mac'] as String, DeviceMode.parse(a['mode'] as String?), name: a['name'] as String?);
+      case 'hop':
+        return _hop(await r.hop());
+      case 'setHop':
+        return _hop(await r.setHop(a['exit'] as String? ?? ''));
+      case 'upgradeStatus':
+        return a['offline'] == true ? await r.upgradeState() : await r.upgradeStatus();
+      case 'upgrade':
+        return await r.upgrade();
       case 'domains':
         final rules = await r.setDomains(DomainRules.fromJson((a['rules'] as Map?)?.cast<String, dynamic>()));
         return rules.toJson();

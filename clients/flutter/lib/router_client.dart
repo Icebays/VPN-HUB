@@ -218,8 +218,8 @@ class RouterClient {
     return PairedRouter(id: data['id'] as String? ?? '', name: data['name'] as String? ?? 'OpenWrt', host: host, token: data['token'] as String);
   }
 
-  Future<dynamic> _call(String method, String op, [Object? body]) async {
-    final (status, data) = await _request(method, router.host, op, body: body, token: router.token);
+  Future<dynamic> _call(String method, String op, [Object? body, Duration timeout = const Duration(seconds: 6)]) async {
+    final (status, data) = await _request(method, router.host, op, body: body, token: router.token, timeout: timeout);
     if (status >= 300) throw RouterException(_error(status, data), status: status);
     return data;
   }
@@ -243,6 +243,23 @@ class RouterClient {
 
   /// Replaces both lists; returns them as the router saved them (normalised).
   Future<DomainRules> setDomains(DomainRules rules) async => DomainRules.fromJson((await _call('POST', 'domains', rules.toJson())) as Map<String, dynamic>?);
+
+  /// Multi Hop of the router's hub user: {enabled, exit, exits}. The router
+  /// asks the hub, so this can take a while.
+  Future<Map<String, dynamic>> hop() async => (await _call('GET', 'hop', null, const Duration(seconds: 50))) as Map<String, dynamic>;
+
+  /// Picks the router's exit ("" = none); the router reloads its profile.
+  Future<Map<String, dynamic>> setHop(String exit) async => (await _call('POST', 'hop', {'exit': exit}, const Duration(seconds: 50))) as Map<String, dynamic>;
+
+  /// The router's VPN-HUB version and the latest release:
+  /// {current, latest, available, state: idle|installing, error}.
+  Future<Map<String, dynamic>> upgradeStatus() async => (await _call('GET', 'upgrade', null, const Duration(seconds: 30))) as Map<String, dynamic>;
+
+  /// The same without asking GitHub (to follow an update).
+  Future<Map<String, dynamic>> upgradeState() async => (await _call('GET', 'upgrade_state')) as Map<String, dynamic>;
+
+  /// Installs the latest release on the router (in the background).
+  Future<Map<String, dynamic>> upgrade() async => (await _call('POST', 'upgrade', null, const Duration(seconds: 30))) as Map<String, dynamic>;
 
   /// Addresses worth asking: known routers, the router DNS name, and the
   /// usual gateway (.1) of each local network.

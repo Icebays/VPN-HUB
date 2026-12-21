@@ -11,6 +11,7 @@ import 'router_rules.dart';
 import 'scan_page.dart';
 import 'plat.dart';
 import 'glass.dart';
+import 'hop_page.dart';
 import 'theme.dart';
 
 /// Pairs this device with a router once: by the router's admin password
@@ -131,6 +132,15 @@ class _RouterPageState extends State<RouterPage> {
   bool _working = false;
   Timer? _poll;
 
+  /// Multi Hop of the router's hub user ({enabled, exit, exits}); the
+  /// router asks the hub, so this loads once, not every poll.
+  Map<String, dynamic>? _hop;
+  String? _hopError;
+
+  /// The router's VPN-HUB version and the latest release.
+  Map<String, dynamic>? _up;
+  String? _upError;
+
   @override
   void initState() {
     super.initState();
@@ -139,7 +149,92 @@ class _RouterPageState extends State<RouterPage> {
       final ips = {for (final i in l) ...i.addresses.map((a) => a.address)};
       if (mounted) setState(() => _myIps = ips);
     }, onError: (_) {});
-    _poll = Timer.periodic(const Duration(seconds: 5), (_) => _load());
+    _poll = Timer.periodic(const Duration(seconds: 5), (_) {
+      _load();
+      if (_up?['state'] == 'installing') _loadUpgrade(offline: true);
+    });
+    _loadHop();
+    _loadUpgrade();
+  }
+
+  Future<void> _loadHop() async {
+    try {
+      final j = await _api.hop();
+      if (mounted) {
+        setState(() {
+          _hop = j;
+          _hopError = null;
+        });
+      }
+    } catch (e) {
+      if (mounted) setState(() => _hopError = e is RouterException && e.status == 404 ? '路由器的 VPN-HUB 版本太舊，請先更新' : '$e');
+    }
+  }
+
+  Future<void> _loadUpgrade({bool offline = false}) async {
+    try {
+      final j = offline ? await _api.upgradeState() : await _api.upgradeStatus();
+      if (!mounted) return;
+      setState(() {
+        if (offline && _up != null) {
+          // Keep the latest release found before; done when it is installed.
+          final latest = _up!['latest'] as String?;
+          j['latest'] = latest;
+          j['available'] = latest != null && latest.isNotEmpty && j['current'] != latest;
+        }
+        _up = j;
+        _upError = null;
+      });
+    } catch (e) {
+      if (mounted) setState(() => _upError = e is RouterException && e.status == 404 ? 'old' : '$e');
+    }
+  }
+
+  static List<HopExit> _exits(Map<String, dynamic>? j) => [
+    for (final e in (j?['exits'] as List?) ?? const []) HopExit.fromJson((e as Map).cast<String, dynamic>()),
+  ];
+
+  static HopExit? _exitOf(Map<String, dynamic>? j) => j?['exit'] is Map ? HopExit.fromJson((j!['exit'] as Map).cast<String, dynamic>()) : null;
+
+  Future<void> _pickExit() async {
+    final changed = await pickExit(
+      context,
+      load: () async {
+        final j = await _api.hop();
+        if (mounted) setState(() => _hop = j);
+        return _exits(j);
+      },
+      current: _exitOf(_hop)?.id,
+      save: (id) async {
+        final j = await _api.setHop(id);
+        if (mounted) setState(() => _hop = j);
+        return _exitOf(j);
+      },
+    );
+    if (changed) {
+      await Future<void>.delayed(const Duration(seconds: 3));
+      await _load();
+    }
+  }
+
+  Future<void> _upgrade() async {
+    final latest = _up?['latest'];
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text('更新路由器到 $latest？'),
+        content: const Text('路由器會下載新版本並重新安裝 VPN-HUB，設定和配對都會保留。期間網絡會中斷約一分鐘。'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('稍後')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('更新')),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    await _do(() async {
+      final j = await _api.upgrade();
+      if (mounted) setState(() => _up = {...?_up, ...j});
+    }, '路由器正在更新');
   }
 
   @override
@@ -366,6 +461,7 @@ class _RouterPageState extends State<RouterPage> {
         ),
       ),
       if (_devices case final devices?) ..._lan(context, devices, t),
+      ..._hopSection(t),
       const SectionTitle('路由器設定'),
       Card(
         child: Padding(
@@ -423,6 +519,71 @@ class _RouterPageState extends State<RouterPage> {
               onTap: _working ? null : () => _do(_api.update, '路由器正在更新訂閱'),
             ),
           ],
+        ),
+      ),
+      ..._upgradeSection(t),
+    ];
+  }
+
+  List<Widget> _hopSection(TextTheme t) {
+    final h = _hop;
+    final exit = _exitOf(h);
+    final Widget tile;
+    if (h == null) {
+      tile = ListTile(
+        leading: const Icon(Icons.public),
+        title: const Text('多跳出口'),
+        subtitle: Text(_hopError ?? '正在向伺服器查詢…'),
+        trailing: _hopError == null ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2)) : null,
+        onTap: _hopError == null ? null : _loadHop,
+      );
+    } else if (h['enabled'] != true) {
+      tile = const ListTile(leading: Icon(Icons.public_off), title: Text('多跳未開啟'), subtitle: Text('管理員未為這部路由器的用戶開啟多跳。管理員可以在「管理 → 伺服器 → 用戶」打開。'));
+    } else {
+      tile = ListTile(
+        leading: const Icon(Icons.public),
+        title: const Text('多跳出口'),
+        subtitle: Text(
+          exit == null
+              ? '未選擇。選好出口後，把裝置設為「多跳」或加入「經多跳出口」的網域。'
+              : exit.error != null
+              ? '${hopExitLabel(exit)}：${exit.error}'
+              : '${hopExitLabel(exit)} · ${exit.providerLabel}${exit.ready ? '' : ' · 準備中'}',
+        ),
+        trailing: const Icon(Icons.chevron_right),
+        onTap: _working ? null : _pickExit,
+      );
+    }
+    return [const SectionTitle('多跳'), Card(clipBehavior: Clip.antiAlias, child: tile)];
+  }
+
+  List<Widget> _upgradeSection(TextTheme t) {
+    final u = _up;
+    final installing = u?['state'] == 'installing';
+    final String text;
+    if (_upError == 'old') {
+      text = '這部路由器的 VPN-HUB 未支援一鍵更新。請在路由器的 SSH 再執行一次安裝指令，之後就可以在 App 更新。';
+    } else if (u == null) {
+      text = _upError ?? '正在檢查更新…';
+    } else if (installing) {
+      text = '正在更新${u['latest'] != null ? '到 ${u['latest']}' : ''}，約一分鐘…';
+    } else {
+      final cur = (u['current'] as String?)?.isNotEmpty == true ? u['current'] : '未知';
+      final err = (u['error'] as String?)?.isNotEmpty == true ? '。上次更新失敗：${u['error']}' : '';
+      text = u['available'] == true ? '目前 $cur，有新版本 ${u['latest']}$err' : '目前 $cur${(u['latest'] as String?)?.isNotEmpty == true ? '（已是最新）' : ''}$err';
+    }
+    return [
+      const SizedBox(height: 10),
+      Card(
+        child: ListTile(
+          leading: installing ? const SizedBox(width: 24, height: 24, child: CircularProgressIndicator(strokeWidth: 2)) : const Icon(Icons.system_update_alt),
+          title: const Text('路由器版本'),
+          subtitle: Text(text),
+          trailing: u?['available'] == true && !installing
+              ? FilledButton(onPressed: _working ? null : _upgrade, child: const Text('更新'))
+              : u != null && !installing
+              ? IconButton(tooltip: '檢查更新', onPressed: _working ? null : _loadUpgrade, icon: const Icon(Icons.refresh))
+              : null,
         ),
       ),
     ];

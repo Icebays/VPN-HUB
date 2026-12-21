@@ -10,6 +10,8 @@ import AppKit
 ///   -windowFile /path  (macOS: writes the window number, for screencapture)
 ///   -dark YES  (macOS: dark appearance)
 ///   -server s1  (opens that server's page in 管理)
+///   -user u1  (with -server: opens that user's page)
+///   -router r1  (a paired router, its page open in 管理)
 ///   -lateMe YES  (the device's location arrives after 4 s, far away)
 ///   -hop YES  (Multi Hop on, with an exit in Seoul)
 ///   -VPNHubSheet lines|exits|hosts  (opens that picker on the home screen)
@@ -20,10 +22,13 @@ struct DemoApp: App {
     init() {
         let d = UserDefaults.standard
         let map = Bundle.main.url(forResource: "world", withExtension: "bin")
-        let backend = DemoBackend(status: d.string(forKey: "status") ?? "stopped", map: map, lateMe: d.bool(forKey: "lateMe"), hop: d.bool(forKey: "hop"))
+        let backend = DemoBackend(status: d.string(forKey: "status") ?? "stopped", map: map, lateMe: d.bool(forKey: "lateMe"), hop: d.bool(forKey: "hop"), paired: d.string(forKey: "router") != nil)
         let model = AppModel(backend: backend, demo: true)
         model.show(tab: d.string(forKey: "tab") ?? "home")
-        if let server = d.string(forKey: "server") { model.show(server: server) }
+        if let server = d.string(forKey: "server") {
+            if let user = d.string(forKey: "user") { model.show(user: user, server: server) } else { model.show(server: server) }
+        }
+        if let router = d.string(forKey: "router") { model.show(router: router) }
         _model = StateObject(wrappedValue: model)
     }
 

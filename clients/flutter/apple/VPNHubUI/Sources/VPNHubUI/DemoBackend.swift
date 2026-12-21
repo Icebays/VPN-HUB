@@ -38,7 +38,8 @@ public final class DemoBackend: Backend {
     private var hopExit = "surfshark:kr-seo"
 
     /// [status]: stopped, connecting or connected. [map]: world.bin.
-    public init(status: String = "stopped", map: URL? = nil, lateMe: Bool = false, hop: Bool = false) {
+    public init(status: String = "stopped", map: URL? = nil, lateMe: Bool = false, hop: Bool = false, paired: Bool = false) {
+        self.paired = paired
         self.status = status
         late = lateMe
         self.hop = hop
@@ -248,6 +249,8 @@ public final class DemoBackend: Backend {
             push()
         case "router":
             return try routerCall(a["op"] as? String ?? "")
+        case "serverHop":
+            return ["ready": true, "exits": Self.exitList] as [String: Any]
         case "signIn":
             try await Task.sleep(nanoseconds: 600_000_000)
             serverSignedIn = true
@@ -303,6 +306,10 @@ public final class DemoBackend: Backend {
                              "up_bps": up, "down_bps": down, "upload": total / 9, "download": total],
                 ]
                 if let expires { u["expires_at"] = iso(now.addingTimeInterval(expires)) }
+                if id == "u1" {
+                    u["multi_hop"] = true
+                    u["hop_exit"] = "surfshark:jp-tok"
+                }
                 return u
             }
             value = [
@@ -355,6 +362,13 @@ public final class DemoBackend: Backend {
                 ],
                 "rules": ["proxy": ["netflix.com", "openai.com"], "direct": ["bilibili.com"]],
             ] as [String: Any]
+        case "hop", "setHop":
+            let exits = Self.exitList
+            return ["enabled": true, "exit": exits.first { $0["country"] as? String == "JP" } ?? exits[0], "exits": exits] as [String: Any]
+        case "upgradeStatus":
+            return ["current": "v3.3.1", "latest": "v3.4.0", "available": true, "state": "idle"] as [String: Any]
+        case "upgrade":
+            return ["current": "v3.3.1", "latest": "v3.4.0", "available": true, "state": "installing"] as [String: Any]
         default:
             return nil
         }

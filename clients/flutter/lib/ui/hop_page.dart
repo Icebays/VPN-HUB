@@ -181,6 +181,26 @@ class _HopPageState extends State<HopPage> {
 /// countries, several hundred cities) and saves it. Used by the 多跳 page
 /// and the 國家 row on the home card.
 Future<void> pickHopExit(BuildContext context, AppController c) async {
+  await pickExit(
+    context,
+    load: c.hopExits,
+    current: c.active?.hopExit?.id,
+    save: (id) async {
+      await c.setHopExit(id);
+      return c.active?.hopExit;
+    },
+  );
+}
+
+/// Shows the exits [load] returns and saves the one picked with [save],
+/// which returns the exit now in use. Also used for a router's exit and,
+/// by an admin, for a user's. True when something was saved.
+Future<bool> pickExit(
+  BuildContext context, {
+  required Future<List<HopExit>> Function() load,
+  required String? current,
+  required Future<HopExit?> Function(String id) save,
+}) async {
   final messenger = ScaffoldMessenger.maybeOf(context);
   void say(String m, {bool bad = false}) => messenger?.showSnackBar(SnackBar(content: Text(m), backgroundColor: bad ? Hue.coral : null));
   final World? world = await World.load().then<World?>((w) => w, onError: (_) => null);
@@ -188,28 +208,29 @@ Future<void> pickHopExit(BuildContext context, AppController c) async {
   String label(HopExit? e) => hopExitLabel(e, e?.country == null ? null : countryName(e!.country));
   List<HopExit> list;
   try {
-    list = await c.hopExits();
+    list = await load();
   } catch (e) {
     say('$e', bad: true);
-    return;
+    return false;
   }
-  if (!context.mounted) return;
+  if (!context.mounted) return false;
   final id = await Navigator.of(context).push<String>(
     MaterialPageRoute(
-      builder: (_) => _ExitPicker(exits: list, current: c.active?.hopExit?.id, label: label, countryName: countryName),
+      builder: (_) => _ExitPicker(exits: list, current: current, label: label, countryName: countryName),
     ),
   );
-  if (id == null) return;
+  if (id == null) return false;
   try {
-    await c.setHopExit(id);
-    final e = c.active?.hopExit;
+    final e = await save(id);
     if (e != null && e.error != null) {
       say('出口未能連線：${e.error}', bad: true);
     } else {
-      say(id.isEmpty ? '已取消多跳' : '已改用 ${label(e)}');
+      say(id.isEmpty ? '已取消多跳' : '已改用 ${label(e ?? list.where((x) => x.id == id).firstOrNull)}');
     }
+    return true;
   } catch (e) {
     say('$e', bad: true);
+    return false;
   }
 }
 

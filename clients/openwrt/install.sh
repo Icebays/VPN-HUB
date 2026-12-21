@@ -119,6 +119,10 @@ if [ -f "$SELF_DIR/vpnhub-client" ]; then cp "$SELF_DIR/vpnhub-client" /usr/bin/
 else curl -fsSL -o /usr/bin/vpnhub-client "$RAW/vpnhub-client"; fi
 chmod 755 /usr/bin/vpnhub-client
 mkdir -p /etc/vpnhub-client
+# The release these files come from, for `vpnhub-client upgrade`.
+mkdir -p /usr/share/vpnhub-client
+if [ -f "$SELF_DIR/VERSION" ]; then cp "$SELF_DIR/VERSION" /usr/share/vpnhub-client/version
+elif [ -n "${RELEASE_TAG:-}" ]; then echo "$RELEASE_TAG" > /usr/share/vpnhub-client/version; fi
 
 # Per-device and per-domain rules (vpnhub-client device / domain)
 mkdir -p /usr/share/vpnhub-client
@@ -149,6 +153,7 @@ if [ -d /www/luci-static/resources ]; then
 usr/share/rpcd/acl.d/luci-app-vpnhub-client.json
 www/luci-static/resources/view/vpnhub-client/overview.js
 www/luci-static/resources/view/vpnhub-client/settings.js
+www/luci-static/resources/view/vpnhub-client/hop.js
 www/luci-static/resources/vpnhub-client/qrcode.js"
   for f in $LUCI_FILES; do
     mkdir -p "/$(dirname "$f")"
