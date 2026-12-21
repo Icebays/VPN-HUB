@@ -2,6 +2,15 @@
 
 App Store Connect 每一欄要填的內容，複製貼上就可以用。字數已按 Apple 的上限計好。
 
+**自動填寫**：GitHub Actions 的「App Store listing」可以經 App Store Connect API 自動填好大部分內容，包括文字、截圖、類別、年齡分級、價格、提供地區、版本和 build，以及審核備註。文字取自 `clients/flutter/ios/appstore/listing.json`。
+
+它不會幫你提交審核。下面幾樣要你自己在網站做：
+- App Privacy（API 做不到）
+- 審核聯絡人資料
+- 最後按 Submit
+
+把測試鏈接加到 repo secret `APPLE_REVIEW_LINK`，備註就會自動附上。
+
 帶 ⚠️ 的位置要你自己填，例如測試伺服器的鏈接。
 
 ## 1. App 資料（App Information）

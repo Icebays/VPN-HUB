@@ -55,7 +55,8 @@ def token():
 
 
 def call(method, path, body=None):
-    req = urllib.request.Request(API + path, method=method, data=json.dumps(body).encode() if body else None)
+    url = API.rsplit("/v1", 1)[0] + path if path.startswith("/v2/") else API + path
+    req = urllib.request.Request(url, method=method, data=json.dumps(body).encode() if body else None)
     req.add_header("Authorization", "Bearer " + token())
     req.add_header("Content-Type", "application/json")
     try:
