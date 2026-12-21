@@ -104,20 +104,20 @@ shoot() { # name appearance status tab detent [extra args]; a failure skips the 
 if [ "${ONLY:-}" = store ]; then
   big=$(find_sim '^ +iPhone [0-9]+ Pro Max \(' tail)
   if [ -n "$big" ] && use "$big"; then
-    shoot store-iphone-1 light connected home small
-    shoot store-iphone-2 light connected home small -hop YES
-    shoot store-iphone-3 light connected home medium -hop YES -VPNHubSheet exits
-    shoot store-iphone-4 light connected home medium -VPNHubSheet lines
-    shoot store-iphone-5 light stopped manage medium
-    shoot store-iphone-6 dark connected home small
+    shoot store-iphone-1 light connected home small -store YES
+    shoot store-iphone-2 light connected home small -hop YES -store YES
+    shoot store-iphone-3 light connected home medium -hop YES -VPNHubSheet exits -store YES
+    shoot store-iphone-4 light connected home medium -VPNHubSheet lines -store YES
+    shoot store-iphone-5 light stopped manage medium -store YES
+    shoot store-iphone-6 dark connected home small -store YES
     done_with
   fi
   pad=$(find_sim '^ +iPad Pro 13-inch' tail)
   if [ -n "$pad" ] && use "$pad"; then
-    shoot store-ipad-1 light connected home medium
-    shoot store-ipad-2 light connected home medium -hop YES
-    shoot store-ipad-3 light stopped manage medium
-    shoot store-ipad-4 dark connected home medium
+    shoot store-ipad-1 light connected home medium -store YES
+    shoot store-ipad-2 light connected home medium -hop YES -store YES
+    shoot store-ipad-3 light stopped manage medium -store YES
+    shoot store-ipad-4 dark connected home medium -store YES
     done_with
   fi
   step "finished"
