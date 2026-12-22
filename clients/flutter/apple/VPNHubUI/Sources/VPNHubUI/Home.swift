@@ -282,7 +282,13 @@ struct PhoneHome: View {
                     .padding(.top, geo.clear(of: CGRect(x: 0, y: 0, width: geo.size.width, height: 56), below: 6))
                     Spacer()
                 }
-
+            }
+            .frame(width: geo.size.width, height: geo.size.height)
+            // An overlay, so the card never sizes the screen: full height,
+            // it runs taller than the room above the tab bar, and as part
+            // of the stack it made the stack taller and pushed the buttons
+            // down behind the tab bar or off the screen.
+            .overlay(alignment: .bottom) {
                 // Under the tab bar too: its height is the bottom safe area.
                 let under = max(geo.safeAreaInsets.bottom - edge, 0)
                 panel(h, under: under)
