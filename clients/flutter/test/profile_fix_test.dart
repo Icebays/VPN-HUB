@@ -37,6 +37,43 @@ void main() {
     expect(fixProfile('not json'), 'not json');
   });
 
+  group('DNS backup', () {
+    Map<String, dynamic> dnsOf(Map<String, dynamic> remote) =>
+        (jsonDecode(
+              fixProfile(
+                jsonEncode({
+                  'dns': {
+                    'servers': [remote],
+                    'rules': <dynamic>[],
+                    'final': 'remote',
+                  },
+                }),
+              ),
+            ) as Map)['dns']
+            as Map<String, dynamic>;
+
+    test('1.1.1.1 is asked together with another server, then the hub', () {
+      final dns = dnsOf({'type': 'https', 'tag': 'remote', 'server': '1.1.1.1', 'detour': 'proxy'});
+      expect([for (final s in dns['servers'] as List) s['tag']], ['remote', 'remote-2', 'remote-hub']);
+      expect((dns['servers'] as List).every((s) => s['detour'] == 'proxy'), isTrue, reason: 'never outside the tunnel');
+      expect(
+        [
+          for (final r in dns['rules'] as List)
+            if (r['action'] == 'evaluate') r['server'],
+        ],
+        ['remote', 'remote-2'],
+      );
+      expect(dns['final'], 'remote-hub');
+      final again = jsonEncode({'dns': dns});
+      expect(fixProfile(again), again, reason: 'added once');
+    });
+
+    test("the admin's own DNS server is not raced by another", () {
+      final dns = dnsOf({'type': 'https', 'tag': 'remote', 'server': '9.9.9.9', 'detour': 'proxy'});
+      expect([for (final s in dns['servers'] as List) s['tag']], ['remote', 'remote-hub']);
+    });
+  });
+
   group('directToHub', () {
     String cfg() => jsonEncode({
       'outbounds': [

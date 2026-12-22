@@ -98,3 +98,20 @@ func TestClientConfigHop(t *testing.T) {
 		t.Errorf("clash: %v", err)
 	}
 }
+
+// A hub that cannot reach 1.1.1.1 must not leave its users without names.
+func TestDNSBackup(t *testing.T) {
+	servers, rules := dnsBackup(core.DefaultRemoteDNS)
+	if len(servers) != 2 || len(rules) != 6 {
+		t.Fatalf("default: %d servers, %d rules", len(servers), len(rules))
+	}
+	for _, s := range servers {
+		if s["detour"] != tagProxy {
+			t.Errorf("%v is asked outside the tunnel", s["tag"])
+		}
+	}
+	servers, _ = dnsBackup("https://9.9.9.9/dns-query")
+	if len(servers) != 1 || servers[0]["tag"] != tagHubDNS {
+		t.Errorf("a server the admin chose must not be raced: %v", servers)
+	}
+}

@@ -46,7 +46,7 @@ func DefaultSettings() *Settings {
 		},
 		Update: UpdateSettings{AutoHotfix: true, AutoMajor: true, Window: "03:00-05:00", Repo: "icebays/vpn-hub"},
 		Client: ClientSettings{
-			RemoteDNS:           "https://1.1.1.1/dns-query",
+			RemoteDNS:           DefaultRemoteDNS,
 			LocalDNS:            "223.5.5.5",
 			BypassCN:            true,
 			URLTestURL:          "https://www.gstatic.com/generate_204",
@@ -56,6 +56,9 @@ func DefaultSettings() *Settings {
 		},
 	}
 }
+
+// DefaultRemoteDNS is the DNS server clients ask through the tunnel.
+const DefaultRemoteDNS = "https://1.1.1.1/dns-query"
 
 // DirectMode is true when no firewall redirect is available: clients then
 // connect straight to the internal ports and rotation is impossible.
