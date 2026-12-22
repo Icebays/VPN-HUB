@@ -52,12 +52,10 @@ bool isQuicReject(dynamic r) {
 }
 
 /// Sends this device's connections to the hub's own panel and
-/// subscription ([subUrl]'s host and port) straight to the hub, not
-/// through the tunnel. Many clouds (AWS, GCP, Oracle...) do not route a
-/// machine's traffic to its own public address back to it, so through the
-/// hub the app could neither manage it nor fetch the new ports after a
-/// rotation (no internet until the VPN was turned off). The hub also
-/// handles this since v3.4.2; this covers older hubs.
+/// subscription ([subUrl]'s host and port) straight to the hub, as with
+/// the VPN off, rather than through the tunnel and back into the hub.
+/// Managing the hub while connected to it failed, while it worked with the
+/// VPN off or through a Multi Hop exit.
 String directToHub(String configJson, String subUrl) {
   final u = Uri.tryParse(subUrl);
   if (u == null || u.host.isEmpty) return configJson;
