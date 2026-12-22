@@ -112,7 +112,15 @@ if (dns && (length(direct.domains) || length(remote_domains))) {
 	let dr = dns.rules ??= [];
 	let first = [];
 	if (length(direct.domains) && tags.local) push(first, { domain_suffix: direct.domains, action: 'route', server: 'local' });
-	if (length(remote_domains) && tags.remote) push(first, { domain_suffix: remote_domains, action: 'route', server: 'remote' });
+	if (length(remote_domains) && tags.remote) {
+		// Ahead of the mainland rule, with the profile's own fallbacks (a
+		// rule per DNS server asked, then its answer); tags are unique.
+		for (let r in dr) {
+			if (r.action == 'evaluate') push(first, { ...r, tag: r.tag + '-listed', domain_suffix: remote_domains });
+			else if (r.match_response) push(first, { ...r, match_response: r.match_response + '-listed', domain_suffix: remote_domains });
+		}
+		push(first, { domain_suffix: remote_domains, action: 'route', server: dns.final ?? 'remote' });
+	}
 	splice(dr, 0, 0, ...first);
 }
 

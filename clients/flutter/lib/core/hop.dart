@@ -138,7 +138,7 @@ String applyHop(String configJson, HopMode mode, List<String> domains) {
     final dns = cfg['dns'];
     if (dns is Map<String, dynamic>) {
       for (final s in (dns['servers'] as List?) ?? const []) {
-        if (s is Map && s['tag'] == 'remote' && s['detour'] == 'proxy') s['detour'] = 'hop';
+        if (s is Map && s['detour'] == 'proxy') s['detour'] = 'hop';
       }
     }
   }

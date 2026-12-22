@@ -223,6 +223,7 @@ func ServerConfig(s *core.Settings, st *core.State, now time.Time) ([]byte, erro
 		endpoints = append(endpoints, ex.endpoint)
 		dnsServers = append(dnsServers, ex.dns)
 	}
+	dnsRules := []M{}
 	for _, h := range hops {
 		if h.exit == "" {
 			// The exit is not ready (account removed, no server):
@@ -233,12 +234,17 @@ func ServerConfig(s *core.Settings, st *core.State, now time.Time) ([]byte, erro
 		tag := HopOutbound(h.user)
 		outbounds = append(outbounds, M{"type": "selector", "tag": tag, "outbounds": []string{h.exit}})
 		rules = append(rules, M{"auth_user": []string{h.id.Name}, "action": "route", "outbound": tag})
+		// Names a hop user leaves to the hub (a desktop's proxy mode does)
+		// are looked up where the traffic comes out, not here.
+		dnsRules = append(dnsRules, M{"auth_user": []string{h.id.Name}, "action": "route", "server": "dns-" + h.exit})
 	}
 
 	cfg := M{
 		"log": M{"level": orDefault(s.SingBox.LogLevel, "warn"), "timestamp": true},
 		"dns": M{
 			"servers": dnsServers,
+			"rules":   dnsRules,
+			"final":   "local",
 		},
 		"inbounds":  nonNil(inbounds),
 		"outbounds": outbounds,

@@ -27,6 +27,7 @@ String fixProfile(String configJson) {
     dns['strategy'] = 'ipv4_only';
     changed = true;
   }
+  if (dns is Map<String, dynamic> && _addDnsBackup(dns)) changed = true;
   final route = cfg['route'];
   if (route is Map<String, dynamic>) {
     final rules = (route['rules'] as List?)?.cast<dynamic>() ?? <dynamic>[];
@@ -36,6 +37,32 @@ String fixProfile(String configJson) {
     }
   }
   return changed ? const JsonEncoder.withIndent('  ').convert(cfg) : configJson;
+}
+
+/// Keeps names resolving when the hub cannot reach the remote DNS server,
+/// as the hub's own profiles do (dnsBackup in gen/client.go, which explains
+/// it). Profiles that already have it are left as they are.
+bool _addDnsBackup(Map<String, dynamic> dns) {
+  final servers = (dns['servers'] as List?)?.whereType<Map>().toList() ?? const [];
+  final remote = servers.where((s) => s['tag'] == 'remote').firstOrNull;
+  if (remote == null || dns['final'] != 'remote' || servers.any((s) => s['tag'] == 'remote-hub')) return false;
+  final detour = remote['detour'];
+  if (detour == null) return false;
+  final byDefault = remote['type'] == 'https' && remote['server'] == '1.1.1.1' && remote['path'] == null;
+  final tags = ['remote', if (byDefault) 'remote-2'];
+  dns['servers'] = [
+    ...servers,
+    if (byDefault) {'type': 'https', 'tag': 'remote-2', 'server': '8.8.8.8', 'detour': detour},
+    {'type': 'tcp', 'tag': 'remote-hub', 'server': '8.8.8.8', 'detour': detour},
+  ];
+  dns['rules'] = [
+    ...(dns['rules'] as List?) ?? const [],
+    for (final t in tags) {'action': 'evaluate', 'tag': t, 'server': t, 'timeout': '3s'},
+    for (final t in tags)
+      for (final code in ['NOERROR', 'NXDOMAIN']) {'match_response': t, 'response_rcode': code, 'action': 'respond', 'race': true},
+  ];
+  dns['final'] = 'remote-hub';
+  return true;
 }
 
 const quicReject = {

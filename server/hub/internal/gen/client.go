@@ -161,6 +161,37 @@ func dnsServer(tag, addr string) M {
 	return m
 }
 
+// tagHubDNS is answered by the hub's own resolver: the hub takes every DNS
+// query that comes out of the tunnel, wherever it is addressed.
+const tagHubDNS = "remote-hub"
+
+// dnsBackup keeps names resolving when the hub cannot reach the remote DNS
+// server. That server alone answered every name, so a hub whose provider
+// drops 1.1.1.1 left its users without internet on every line, while a
+// Multi Hop exit, which asks from another country, worked. The app does the
+// same to profiles from older hubs (profile_fix.dart).
+//
+// The default server is asked together with a second one and the first
+// answer is used; a server the admin chose (a filter, say) is asked alone.
+// The hub's resolver, which may be the provider's, comes last.
+func dnsBackup(remote string) (servers, rules []M) {
+	tags := []string{"remote"}
+	if remote == core.DefaultRemoteDNS {
+		servers = append(servers, M{"type": "https", "tag": "remote-2", "server": "8.8.8.8", "detour": tagProxy})
+		tags = append(tags, "remote-2")
+	}
+	servers = append(servers, M{"type": "tcp", "tag": tagHubDNS, "server": "8.8.8.8", "detour": tagProxy})
+	for _, t := range tags {
+		rules = append(rules, M{"action": "evaluate", "tag": t, "server": t, "timeout": "3s"})
+	}
+	for _, t := range tags {
+		for _, code := range []string{"NOERROR", "NXDOMAIN"} {
+			rules = append(rules, M{"match_response": t, "response_rcode": code, "action": "respond", "race": true})
+		}
+	}
+	return servers, rules
+}
+
 // ClientConfig renders a full sing-box client profile for user u.
 func ClientConfig(s *core.Settings, st *core.State, u *core.User, o ClientOptions) ([]byte, error) {
 	if o.MixedPort == 0 {
@@ -289,6 +320,7 @@ func ClientConfig(s *core.Settings, st *core.State, u *core.User, o ClientOption
 
 	remote := dnsServer("remote", s.Client.RemoteDNS)
 	remote["detour"] = tagProxy
+	backup, backupRules := dnsBackup(s.Client.RemoteDNS)
 	route := M{
 		"rules":                   rules,
 		"final":                   tagProxy,
@@ -304,9 +336,9 @@ func ClientConfig(s *core.Settings, st *core.State, u *core.User, o ClientOption
 	cfg := M{
 		"log": M{"level": "warn", "timestamp": true},
 		"dns": M{
-			"servers": []M{remote, dnsServer("local", s.Client.LocalDNS), {"type": "local", "tag": "system"}},
-			"rules":   dnsRules,
-			"final":   "remote",
+			"servers": append([]M{remote, dnsServer("local", s.Client.LocalDNS), {"type": "local", "tag": "system"}}, backup...),
+			"rules":   append(dnsRules, backupRules...),
+			"final":   tagHubDNS,
 			// IPv4 addresses only: phones often have IPv6 (mainland and
 			// Hong Kong mobile networks) while many servers, Docker ones
 			// included, do not. An app given an IPv6 address connects to
