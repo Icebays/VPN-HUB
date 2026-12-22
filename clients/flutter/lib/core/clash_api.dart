@@ -6,6 +6,8 @@ import 'dart:io';
 class ClashApi {
   ClashApi(this.secret, {this.port = 9090});
 
+  static const testUrl = 'https://www.gstatic.com/generate_204';
+
   final String secret;
   final int port;
 
@@ -47,7 +49,7 @@ class ClashApi {
   ///
   /// [url] must be https: sing-box silently replaces http URLs with its
   /// default test URL.
-  Future<int?> delay(String name, {String url = 'https://www.gstatic.com/generate_204', int timeoutMs = 6000}) async {
+  Future<int?> delay(String name, {String url = testUrl, int timeoutMs = 6000}) async {
     try {
       final j = await _call(
         'GET',

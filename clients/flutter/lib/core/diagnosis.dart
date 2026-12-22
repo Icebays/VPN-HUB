@@ -86,6 +86,9 @@ const _bias = {
   Preference.stealth: {'vless-reality': 0, 'hysteria2': 60, 'shadowsocks': 150, 'vmess-ws': 200, 'wireguard': 600, 'openvpn': 800},
 };
 
+/// The cost of [proto] under [preference]; lines are tried in this order.
+int protoBias(String? proto, Preference preference) => _bias[preference]![proto] ?? 100;
+
 /// A node needs at least this share of successful probes to be selected.
 const minSuccessRate = 0.6;
 

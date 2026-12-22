@@ -212,7 +212,9 @@ func ClientConfig(s *core.Settings, st *core.State, u *core.User, o ClientOption
 	if len(proxyTags) > 0 {
 		groups = append(groups, M{
 			"type": "urltest", "tag": tagAuto, "outbounds": proxyTags,
-			"url": s.Client.URLTestURL, "interval": "3m", "tolerance": 100, "idle_timeout": "30m",
+			// Only these tests notice a line that is silently dropped,
+			// and until then there is no internet.
+			"url": s.Client.URLTestURL, "interval": "30s", "tolerance": 100, "idle_timeout": "5m",
 			// Switching node only affects new connections: open ones (a
 			// video call, a download) are not cut every time a probe
 			// finds a slightly faster node.
@@ -222,7 +224,7 @@ func ClientConfig(s *core.Settings, st *core.State, u *core.User, o ClientOption
 	if len(hopTags) > 0 {
 		groups = append(groups, M{
 			"type": "urltest", "tag": TagHop, "outbounds": hopTags,
-			"url": s.Client.URLTestURL, "interval": "5m", "tolerance": 150, "idle_timeout": "30m",
+			"url": s.Client.URLTestURL, "interval": "30s", "tolerance": 150, "idle_timeout": "5m",
 			"interrupt_exist_connections": false,
 		})
 	}
@@ -322,7 +324,13 @@ func ClientConfig(s *core.Settings, st *core.State, u *core.User, o ClientOption
 		},
 	}
 	if len(ruleSets) > 0 {
-		cfg["http_clients"] = []M{{"tag": "via-proxy", "detour": tagProxy}}
+		// Not `proxy`: with a WireGuard or OpenVPN line picked there, the
+		// tunnel is not up yet when the core fetches the lists to start.
+		via := tagProxy
+		if len(proxyTags) > 0 {
+			via = tagAuto
+		}
+		cfg["http_clients"] = []M{{"tag": "via-proxy", "detour": via}}
 	}
 	if len(endpoints) > 0 {
 		cfg["endpoints"] = endpoints
