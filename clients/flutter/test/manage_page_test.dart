@@ -10,7 +10,11 @@ void main() {
     final c = controller()
       ..servers.add(AdminServer(id: 's1', name: '香港 HKT', url: 'https://203.0.113.10:8443/k3v9', username: 'admin', token: 't'))
       ..servers.add(AdminServer(id: 's2', name: '東京', url: 'https://198.51.100.7:8443/x', username: 'admin', token: ''));
-    await tester.pumpWidget(MaterialApp(home: Scaffold(body: ManagePage(controller: c))));
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(body: ManagePage(controller: c)),
+      ),
+    );
     expect(find.text('香港 HKT'), findsOneWidget);
     expect(find.text('admin · 203.0.113.10'), findsOneWidget);
     expect(find.text('登入已過期，按這裏重新登入'), findsOneWidget);

@@ -205,10 +205,15 @@ func ServerConfig(s *core.Settings, st *core.State, now time.Time) ([]byte, erro
 	rules := []M{
 		{"action": "sniff"},
 		{"protocol": "dns", "action": "hijack-dns"},
+	}
+	if r := selfRule(s); r != nil {
+		rules = append(rules, r)
+	}
+	rules = append(rules, []M{
 		// Never let VPN users reach the server's LAN / loopback.
 		{"ip_is_private": true, "action": "reject"},
 		{"protocol": "bittorrent", "action": "reject"},
-	}
+	}...)
 	for _, u := range users {
 		tag := UserOutbound(u)
 		outbounds = append(outbounds, M{"type": "direct", "tag": tag})
@@ -255,6 +260,52 @@ func ServerConfig(s *core.Settings, st *core.State, now time.Time) ([]byte, erro
 		cfg["endpoints"] = endpoints
 	}
 	return json.MarshalIndent(cfg, "", "  ")
+}
+
+// selfRule sends users' connections to the hub's own panel (and
+// subscription) to the panel on this machine. Many clouds (AWS, GCP,
+// Oracle...) do not route a machine's traffic to its own public address
+// back to it: through the hub, the app could not manage the hub, nor fetch
+// the new ports after a rotation, which left it without internet until
+// the VPN was turned off. Through a Multi Hop exit it worked.
+func selfRule(s *core.Settings) M {
+	host, port, err := net.SplitHostPort(s.Panel.Listen)
+	if err != nil {
+		return nil
+	}
+	p, err := strconv.Atoi(port)
+	if err != nil || p <= 0 {
+		return nil
+	}
+	target := "127.0.0.1"
+	if a, err := netip.ParseAddr(host); err == nil && !a.IsUnspecified() {
+		target = a.String()
+	}
+	var ips, domains []string
+	seen := map[string]bool{}
+	for _, h := range []string{s.PublicHost, s.Panel.Domain, s.DDNS.Domain} {
+		h = strings.ToLower(strings.Trim(strings.TrimSpace(h), "[]"))
+		if h == "" || seen[h] {
+			continue
+		}
+		seen[h] = true
+		if a, err := netip.ParseAddr(h); err == nil {
+			ips = append(ips, netip.PrefixFrom(a, a.BitLen()).String())
+		} else {
+			domains = append(domains, h)
+		}
+	}
+	if len(ips) == 0 && len(domains) == 0 {
+		return nil
+	}
+	r := M{"port": []int{p}, "action": "route", "outbound": "direct", "override_address": target}
+	if len(ips) > 0 {
+		r["ip_cidr"] = ips
+	}
+	if len(domains) > 0 {
+		r["domain"] = domains
+	}
+	return r
 }
 
 func nonNil(v []M) []M {

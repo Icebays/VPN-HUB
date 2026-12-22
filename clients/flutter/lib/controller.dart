@@ -313,7 +313,7 @@ class AppController extends ChangeNotifier {
       await hub.refreshInfo();
       await _save();
     } catch (_) {}
-    return withNode(applyHop(fixProfile(cfg), p.hopEnabled ? settings.hopMode : HopMode.off, settings.hopDomains), p);
+    return withNode(applyHop(directToHub(fixProfile(cfg), p.subUrl), p.hopEnabled ? settings.hopMode : HopMode.off, settings.hopDomains), p);
   }
 
   /// Lines the running profile's "proxy" selector offers.
