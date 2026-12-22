@@ -51,7 +51,9 @@ Profile _profile() => Profile(
   ],
 );
 
-String? _default(String cfg) => ((jsonDecode(cfg) as Map)['outbounds'] as List).first['default'] as String?;
+Map _out(String cfg, String tag) => ((jsonDecode(cfg) as Map)['outbounds'] as List).firstWhere((o) => o['tag'] == tag) as Map;
+String? _default(String cfg) => _out(cfg, 'proxy')['default'] as String?;
+List _pick(String cfg) => _out(cfg, 'pick')['outbounds'] as List;
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -67,7 +69,39 @@ void main() {
       ..settings.selection = SelectionMode.manual
       ..settings.node = 'Shadowsocks'
       ..settings.nodeProto = 'shadowsocks';
-    expect(_default(c.withNode(jsonEncode(_cfg), c.active!)), 'Shadowsocks');
+    final cfg = c.withNode(jsonEncode(_cfg), c.active!);
+    expect(_default(cfg), 'pick');
+    expect(_pick(cfg).first, 'Shadowsocks');
+  });
+
+  test('the line picked has the others behind it, never a way around the VPN', () {
+    final c = make(CountingCore())
+      ..settings.selection = SelectionMode.manual
+      ..settings.node = 'Shadowsocks'
+      ..settings.nodeProto = 'shadowsocks';
+    final cfg = c.withNode(jsonEncode(_cfg), c.active!);
+    expect(_pick(cfg), ['Shadowsocks', 'VLESS-Reality', 'Hysteria2 20443']);
+    expect(_out(cfg, 'pick')['type'], 'urltest');
+    expect(_out(cfg, 'proxy')['outbounds'], contains('pick'));
+    expect(_pick(c.withNode(cfg, c.active!)), _pick(cfg), reason: 'done twice, the same');
+  });
+
+  test('the rule lists do not wait for the picked tunnel', () {
+    final c = make(CountingCore())..settings.selection = SelectionMode.manual;
+    final j = jsonDecode(jsonEncode(_cfg)) as Map;
+    (j['outbounds'] as List).add({
+      'type': 'urltest',
+      'tag': 'auto',
+      'outbounds': ['VLESS-Reality'],
+      'interval': '3m',
+      'idle_timeout': '30m',
+    });
+    j['http_clients'] = [
+      {'tag': 'via-proxy', 'detour': 'proxy'},
+    ];
+    final cfg = c.withNode(jsonEncode(j), c.active!);
+    expect((jsonDecode(cfg) as Map)['http_clients'][0]['detour'], 'auto');
+    expect(_out(cfg, 'auto')['interval'], '30s');
   });
 
   test('a rotation renamed the line: the same protocol is used', () {
@@ -75,14 +109,16 @@ void main() {
       ..settings.selection = SelectionMode.manual
       ..settings.node = 'Hysteria2 30000'
       ..settings.nodeProto = 'hysteria2';
-    expect(_default(c.withNode(jsonEncode(_cfg), c.active!)), 'Hysteria2 20443');
+    expect(_pick(c.withNode(jsonEncode(_cfg), c.active!)).first, 'Hysteria2 20443');
   });
 
-  test('auto and smart start on auto', () {
+  test('auto starts on auto, smart on the preferred line', () {
     final c = make(CountingCore())..settings.selection = SelectionMode.auto;
     expect(_default(c.withNode(jsonEncode(_cfg), c.active!)), 'auto');
     c.settings.selection = SelectionMode.smart;
-    expect(_default(c.withNode(jsonEncode(_cfg), c.active!)), 'auto');
+    final cfg = c.withNode(jsonEncode(_cfg), c.active!);
+    expect(_default(cfg), 'pick');
+    expect(_pick(cfg).first, 'VLESS-Reality');
   });
 
   test('picking a line before connecting is kept for the connection', () async {

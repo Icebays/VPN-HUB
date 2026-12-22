@@ -340,54 +340,141 @@ class AppController extends ChangeNotifier {
     return pick != null && options.contains(pick) ? pick : null;
   }
 
-  /// Writes the line to start on into the profile, so the core comes up
-  /// on it rather than on the profile's default ("auto", which is usually
-  /// VLESS-Reality, the fastest). sing-box's cache may still bring back an
-  /// older choice: [_applyNode] checks once the core is up.
+  /// Every line that can carry traffic, the one to run on first: the
+  /// user's pick (or, in smart mode, the line it was on), then other lines
+  /// of that protocol, then the rest by preference.
+  List<String> _pickOrder(Profile p) {
+    final want = _wantedNode(p, _nodeOptions, smart: true);
+    final proto = want == null ? null : p.nodeByTag(want)?.proto;
+    int rank(String t) {
+      final pr = p.nodeByTag(t)?.proto;
+      if (t == want) return -2;
+      if (proto != null && pr == proto) return -1;
+      return protoBias(pr, settings.preference);
+    }
+
+    final lines = [
+      for (final t in _nodeOptions)
+        if (t != 'auto' && t != 'direct') t,
+    ];
+    final at = {for (final (i, t) in lines.indexed) t: i};
+    return lines..sort((a, b) => rank(a) != rank(b) ? rank(a) - rank(b) : at[a]! - at[b]!);
+  }
+
+  /// Puts the line to run on into the profile, at the head of a `pick`
+  /// group that the core itself keeps alive: it stays on that line while
+  /// the line answers and moves to the next one when it does not. A line
+  /// written straight into `proxy` would leave the device without internet
+  /// once blocked, with nobody to change it while the app is suspended.
   @visibleForTesting
   String withNode(String cfg, Profile p) {
     try {
       final j = jsonDecode(cfg) as Map<String, dynamic>;
-      final sel = (j['outbounds'] as List?)?.whereType<Map<String, dynamic>>().where((o) => o['tag'] == 'proxy' && o['type'] == 'selector').firstOrNull;
+      final outs = j['outbounds'] as List;
+      final maps = outs.whereType<Map<String, dynamic>>();
+      final sel = maps.where((o) => o['tag'] == 'proxy' && o['type'] == 'selector').firstOrNull;
       if (sel == null) return cfg;
-      _nodeOptions = [for (final o in (sel['outbounds'] as List? ?? const [])) '$o'];
-      final want = _wantedNode(p, _nodeOptions);
-      if (want == null || sel['default'] == want) return cfg;
-      sel['default'] = want;
+      _nodeOptions = [
+        for (final o in (sel['outbounds'] as List? ?? const []))
+          if (o != _pick) '$o',
+      ];
+      final auto = maps.where((o) => o['tag'] == 'auto').firstOrNull;
+      // A silently blocked line is only noticed by these tests.
+      const pace = {'interval': '30s', 'idle_timeout': '5m'};
+      for (final g in maps) {
+        if (g['type'] == 'urltest') g.addAll(pace);
+      }
+      final lines = _pickOrder(p);
+      if (lines.isNotEmpty) {
+        outs
+          ..removeWhere((o) => o is Map && o['tag'] == _pick)
+          ..insert(0, <String, dynamic>{
+            'type': 'urltest',
+            'tag': _pick,
+            'outbounds': lines,
+            'url': auto?['url'] ?? ClashApi.testUrl,
+            ...pace,
+            // Far above any delay: a faster line is no reason to leave.
+            'tolerance': 30000,
+            'interrupt_exist_connections': false,
+          });
+        sel['outbounds'] = [..._nodeOptions, _pick];
+        sel['default'] = settings.selection == SelectionMode.auto && _nodeOptions.contains('auto') ? 'auto' : _pick;
+      }
+      // The rule lists are fetched while the core starts, when a WireGuard
+      // or OpenVPN line is not up yet; going through it, the start failed.
+      if (auto != null) {
+        for (final c in (j['http_clients'] as List?) ?? const []) {
+          if (c is Map && c['detour'] == 'proxy') c['detour'] = 'auto';
+        }
+      }
       return const JsonEncoder.withIndent('  ').convert(j);
     } catch (_) {
       return cfg;
     }
   }
 
+  /// The group [withNode] adds.
+  static const _pick = 'pick';
+
+  /// What `proxy` is on: a line, or "auto".
+  Future<String?> _line() async {
+    final now = await clash.now('proxy');
+    return now == _pick ? clash.now(_pick) : now;
+  }
+
+  /// Moves the `pick` group to [tag] if that line answers. The group only
+  /// leaves a line whose last test failed, so the others' results are
+  /// dropped (a test that cannot finish does that); the core tests them
+  /// again within its interval.
+  Future<bool> _steer(String tag) async {
+    if (await clash.now('proxy') != _pick) await clash.select('proxy', _pick);
+    final cur = await clash.now(_pick);
+    if (cur == tag) return true;
+    if (await clash.delay(tag, timeoutMs: 5000) == null) return false;
+    Future<void> drop(String t) => clash.delay(t, timeoutMs: 1);
+    await Future.wait([
+      for (final t in _nodeOptions)
+        if (t != 'auto' && t != 'direct' && t != tag && t != cur) drop(t),
+    ]);
+    if (cur != null) await drop(cur);
+    return await clash.now(_pick) == tag;
+  }
+
+  String _lineLabel(Profile p, String? tag) {
+    final n = tag == null ? null : p.nodeByTag(tag);
+    return n == null ? (tag ?? '其他線路') : '${NodeInfo.protoLabel(n.proto)} ${n.portLabel}';
+  }
+
   /// Once the core is up: puts it on the wanted line and checks that it
-  /// is there, retrying while the core's controller starts.
+  /// is there, retrying while the core's controller and the line start.
+  /// When the line picked does not answer, says so: the core is on
+  /// another one, so the device still has internet.
   Future<void> _applyNode() async {
     final p = active;
     if (p == null) return;
-    final want = _wantedNode(p, _nodeOptions, smart: true);
-    for (var i = 0; i < 6; i++) {
+    final group = settings.selection == SelectionMode.auto ? 'auto' : _pick;
+    final want = settings.selection == SelectionMode.manual ? _wantedNode(p, _nodeOptions) : null;
+    var up = false;
+    final since = DateTime.now();
+    for (var i = 0; i < 12 && DateTime.now().difference(since) < const Duration(seconds: 12); i++) {
       if (!connected) return;
       try {
-        if (want == null) {
-          selectedNode = await clash.now('proxy');
-          notifyListeners();
-          return;
-        }
-        if (await clash.now('proxy') != want) {
-          await clash.select('proxy', want);
+        // sing-box's cache may have brought back an older choice.
+        if (await clash.now('proxy') != group) {
+          await clash.select('proxy', group);
           await clash.closeConnections();
         }
-        if (await clash.now('proxy') == want) {
-          selectedNode = want;
-          if (settings.selection == SelectionMode.manual) {
-            final n = p.nodeByTag(want);
+        up = true;
+        if (want == null || await _steer(want)) {
+          selectedNode = await _line();
+          if (want != null) {
             if (settings.node != want) {
               // Found again by protocol after a rotation.
               settings.node = want;
               await _save();
             }
-            _log('使用線路：${n == null ? want : '${NodeInfo.protoLabel(n.proto)} ${n.portLabel}'}');
+            _log('使用線路：${_lineLabel(p, want)}');
           }
           notifyListeners();
           return;
@@ -395,7 +482,11 @@ class AppController extends ChangeNotifier {
       } catch (_) {}
       await Future<void>.delayed(const Duration(milliseconds: 700));
     }
-    _log('未能切換到所選線路，請再揀一次', warn: true);
+    if (!connected) return;
+    try {
+      selectedNode = await _line();
+    } catch (_) {}
+    _log(up && want != null ? '${_lineLabel(p, want)} 連不上，暫時使用 ${_lineLabel(p, selectedNode)}' : '未能切換到所選線路，請再揀一次', warn: true);
     notifyListeners();
   }
 
@@ -812,7 +903,7 @@ class AppController extends ChangeNotifier {
 
   Future<bool> _runningOn(String tag) async {
     try {
-      return await clash.now('proxy') == tag;
+      return await _line() == tag;
     } catch (_) {
       return false;
     }
@@ -822,7 +913,7 @@ class AppController extends ChangeNotifier {
     final p = active;
     if (p == null || !connected) return;
     try {
-      selectedNode = await clash.now('proxy');
+      selectedNode = await _line();
       autoNode = await clash.now('auto');
     } catch (_) {}
     await Future.wait(
@@ -965,7 +1056,7 @@ class AppController extends ChangeNotifier {
       if (!connected) return;
       String? current;
       try {
-        current = await clash.now('proxy');
+        current = await _line();
         autoNode = await clash.now('auto');
       } catch (_) {}
       final d = diagnose(probes: probes, localOk: localOk, current: current, preference: settings.preference);
@@ -975,6 +1066,7 @@ class AppController extends ChangeNotifier {
       for (final pr in probes) {
         delays[pr.node.tag] = pr.median;
       }
+      final previousLine = selectedNode;
       selectedNode = current;
       if (d.condition != previous) {
         switch (d.condition) {
@@ -990,10 +1082,21 @@ class AppController extends ChangeNotifier {
 
       // Selection.
       if (settings.selection == SelectionMode.smart && d.best != null && d.best != current) {
-        await clash.select('proxy', d.best!);
-        selectedNode = d.best;
-        final n = p.nodeByTag(d.best!);
-        _log('智能選擇：${n == null ? d.best : '${NodeInfo.protoLabel(n.proto)} ${n.portLabel}'}');
+        if (await _steer(d.best!)) _log('智能選擇：${_lineLabel(p, d.best)}');
+        selectedNode = await _line();
+      } else if (settings.selection == SelectionMode.manual) {
+        // The core left a line that stopped answering: say so, and go back
+        // once the line has recovered.
+        final want = _wantedNode(p, _nodeOptions);
+        if (want != null && want != current) {
+          final ok = probes.where((e) => e.node.tag == want).firstOrNull?.successRate == 1;
+          if (ok && await _steer(want)) {
+            _log('${_lineLabel(p, want)} 已恢復，轉回所選線路');
+          } else if (current != previousLine) {
+            _log('${_lineLabel(p, want)} 連不上，暫時使用 ${_lineLabel(p, current)}', warn: true);
+          }
+          selectedNode = await _line();
+        }
       } else if (settings.selection == SelectionMode.auto && current != 'auto') {
         await clash.select('proxy', 'auto');
         selectedNode = 'auto';

@@ -255,6 +255,17 @@ analyse() {
 	}'
 }
 
+# The line picked by hand if its last tests passed, or a line of the same
+# protocol that did; empty when none did.
+manual_node() {
+	awk -F '\t' -v want="$(cfg node)" -v pr="$(cfg node_proto)" '
+		FNR == NR { if ($1 == "N" && $5 >= 0) ok[$2] = 1; next }
+		!($1 in ok) { next }
+		$1 == want { hit = $1 }
+		pr != "" && $2 == pr && same == "" { same = $1 }
+		END { print (hit != "" ? hit : same) }' "$RUN/analysis" $(ls "$RUN"/probe.*)
+}
+
 cmd_check() {
 	[ -n "$SUB_URL" ] || exit 0
 	[ "$ENABLED" = 0 ] && exit 0
@@ -308,6 +319,15 @@ cmd_check() {
 			[ -z "$(api PUT /proxies/proxy "{\"name\":$(jstr "$best")}")" ] && { event info "智能選擇：$best"; cur=$best; }
 		elif [ "$SELECTION" = auto ] && [ "$cur" != auto ]; then
 			api PUT /proxies/proxy '{"name":"auto"}' >/dev/null && cur=auto
+		elif [ "$SELECTION" = manual ]; then
+			# The line picked, or one of its protocol after a rotation
+			# renamed it. While none answers use the best one, so the
+			# network keeps its internet, and go back once one does.
+			want=$(manual_node)
+			[ -n "$want" ] || want=$best
+			if [ -n "$want" ] && [ "$want" != "$cur" ] && [ -n "$(cfg node)" ]; then
+				[ -z "$(api PUT /proxies/proxy "{\"name\":$(jstr "$want")}")" ] && { event info "使用線路：$want（所選：$(cfg node)）"; cur=$want; }
+			fi
 		fi
 	fi
 
@@ -389,7 +409,9 @@ cmd_select() {
 		*)
 			r=$(api PUT /proxies/proxy "{\"name\":$(jstr "$1")}")
 			[ -z "$r" ] || { echo "cannot select $1: $r"; exit 1; }
-			cfg_set selection manual; uci -q commit vpnhub_client
+			cfg_set selection manual; cfg_set node "$1"
+			cfg_set node_proto "$(cat "$RUN"/probe.* 2>/dev/null | awk -F '\t' -v t="$1" '$1 == t { print $2; exit }')"
+			uci -q commit vpnhub_client
 			event info "手動選擇：$1"
 			;;
 	esac
