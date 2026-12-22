@@ -36,4 +36,46 @@ void main() {
     expect(fixProfile(cfg), cfg);
     expect(fixProfile('not json'), 'not json');
   });
+
+  group('directToHub', () {
+    String cfg() => jsonEncode({
+      'outbounds': [
+        {'type': 'selector', 'tag': 'proxy'},
+        {'type': 'direct', 'tag': 'direct'},
+      ],
+      'route': {
+        'rules': [
+          {'action': 'sniff'},
+          {'protocol': 'dns', 'action': 'hijack-dns'},
+          {'ip_is_private': true, 'outbound': 'direct'},
+        ],
+        'final': 'proxy',
+      },
+    });
+    List rules(String c) => (jsonDecode(c) as Map)['route']['rules'] as List;
+
+    test('the hub by IP goes direct, after sniffing', () {
+      final out = directToHub(cfg(), 'https://203.0.113.10:8443/s/abc');
+      final r = rules(out);
+      expect(r[2], {
+        'ip_cidr': ['203.0.113.10/32'],
+        'port': [8443],
+        'action': 'route',
+        'outbound': 'direct',
+      });
+      expect(r.length, 4);
+      expect(directToHub(out, 'https://203.0.113.10:8443/s/abc'), out, reason: 'added once');
+    });
+
+    test('the hub by name, default port', () {
+      final r = rules(directToHub(cfg(), 'https://VPN.example.com/s/abc'));
+      expect(r[2]['domain'], ['vpn.example.com']);
+      expect(r[2]['port'], [443]);
+    });
+
+    test('nothing to do without a direct outbound or a route', () {
+      expect(directToHub('{"outbounds":[]}', 'https://h/s/x'), '{"outbounds":[]}');
+      expect(directToHub('nope', 'https://h/s/x'), 'nope');
+    });
+  });
 }

@@ -82,3 +82,43 @@ func user2(a, b *core.User, name string) *core.User {
 	}
 	return b
 }
+
+// The apps test every line every few minutes: those tests do not say
+// which line is in use.
+func TestStatsProtocolIgnoresLatencyTests(t *testing.T) {
+	set := core.DefaultSettings()
+	set.PublicHost = "203.0.113.10"
+	store, _, err := core.Init(t.TempDir(), set, "admin", "pw")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var amy *core.User
+	if err := store.Update(func(s *core.Settings, st *core.State) error {
+		var err error
+		amy, err = core.AddUser(s, st, "amy", "", nil)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	conn := func(id, typ, host string) clashConn {
+		c := clashConn{ID: id, Chains: []string{gen.UserOutbound(amy)}}
+		c.Metadata.Type, c.Metadata.Host = typ, host
+		return c
+	}
+	s := NewStats(store)
+	s.apply([]clashConn{
+		conn("1", "shadowsocks/"+gen.TagSS, "www.youtube.com"),
+		conn("2", "vless/"+gen.TagVLESS, "www.gstatic.com"),
+		conn("3", "hysteria2/"+gen.TagHy2, "www.gstatic.com"),
+	}, nil, time.Second)
+	var u core.User
+	store.Read(func(_ *core.Settings, st *core.State) { u = *st.FindUser(amy.ID) })
+	if l := s.Snapshot(&u); len(l.Protocols) != 1 || l.Protocols[0] != "Shadowsocks" || l.Conns != 3 {
+		t.Fatalf("live = %+v", l)
+	}
+	// Only tests open: they are all there is to show.
+	s.apply([]clashConn{conn("2", "vless/"+gen.TagVLESS, "www.gstatic.com")}, nil, time.Second)
+	if l := s.Snapshot(&u); len(l.Protocols) != 1 || l.Protocols[0] != "VLESS-Reality" {
+		t.Fatalf("live = %+v", l)
+	}
+}

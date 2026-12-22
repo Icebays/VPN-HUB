@@ -53,15 +53,9 @@ void main() {
     expect(s.toJson().containsKey('password'), isFalse);
     expect(jsonEncode(s.toJson()).contains('secret-pass'), isFalse);
 
-    await expectLater(
-      AdminClient.login(url, 'admin', 'nope'),
-      throwsA(isA<AdminException>().having((e) => e.message, 'message', '用戶名或密碼錯誤')),
-    );
+    await expectLater(AdminClient.login(url, 'admin', 'nope'), throwsA(isA<AdminException>().having((e) => e.message, 'message', '用戶名或密碼錯誤')));
 
     s.token = 'old';
-    await expectLater(
-      AdminClient(s).call('GET', '/api/status'),
-      throwsA(isA<AdminException>().having((e) => e.code, 'code', 'expired')),
-    );
+    await expectLater(AdminClient(s).call('GET', '/api/status'), throwsA(isA<AdminException>().having((e) => e.code, 'code', 'expired')));
   });
 }

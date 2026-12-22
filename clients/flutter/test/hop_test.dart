@@ -11,8 +11,17 @@ Map<String, dynamic> _profile({bool hop = true}) => {
     ],
   },
   'outbounds': [
-    {'type': 'selector', 'tag': 'proxy', 'outbounds': ['auto']},
-    if (hop) {'type': 'urltest', 'tag': 'hop', 'outbounds': ['多跳 VLESS-Reality 443']},
+    {
+      'type': 'selector',
+      'tag': 'proxy',
+      'outbounds': ['auto'],
+    },
+    if (hop)
+      {
+        'type': 'urltest',
+        'tag': 'hop',
+        'outbounds': ['多跳 VLESS-Reality 443'],
+      },
     {'type': 'direct', 'tag': 'direct'},
   ],
   'route': {
@@ -20,7 +29,10 @@ Map<String, dynamic> _profile({bool hop = true}) => {
       {'action': 'sniff'},
       {'protocol': 'dns', 'action': 'hijack-dns'},
       {'ip_is_private': true, 'outbound': 'direct'},
-      {'rule_set': ['geosite-cn', 'geoip-cn'], 'outbound': 'direct'},
+      {
+        'rule_set': ['geosite-cn', 'geoip-cn'],
+        'outbound': 'direct',
+      },
     ],
     'final': 'proxy',
   },

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"net/url"
 	"sort"
 	"strings"
 	"sync"
@@ -63,6 +64,7 @@ type clashConn struct {
 	Metadata struct {
 		Type     string `json:"type"` // "vless/vless-reality-in"
 		SourceIP string `json:"sourceIP"`
+		Host     string `json:"host"` // sniffed domain, if any
 	} `json:"metadata"`
 }
 
@@ -124,7 +126,11 @@ func (s *Stats) poll(dt time.Duration) {
 func (s *Stats) apply(conns []clashConn, err error, dt time.Duration) {
 	// Outbound tag -> user id.
 	owner := map[string]string{}
-	s.store.Read(func(_ *core.Settings, st *core.State) {
+	probes := map[string]bool{"www.gstatic.com": true, "cp.cloudflare.com": true}
+	s.store.Read(func(set *core.Settings, st *core.State) {
+		if u, err := url.Parse(set.Client.URLTestURL); err == nil && u.Hostname() != "" {
+			probes[strings.ToLower(u.Hostname())] = true
+		}
 		for _, u := range st.Users {
 			owner[gen.UserOutbound(u)] = u.ID
 			owner[gen.HopOutbound(u)] = u.ID
@@ -140,8 +146,12 @@ func (s *Stats) apply(conns []clashConn, err error, dt time.Duration) {
 	}
 	s.lastErr = ""
 	type acc struct {
-		live    Live
-		protos  map[string]bool
+		live   Live
+		protos map[string]bool
+		// Protocols seen only in the apps' latency tests: the apps test
+		// every line every few minutes, which said nothing about the line
+		// in use (it showed VLESS-Reality whatever line was picked).
+		probed  map[string]bool
 		devices map[string]bool
 	}
 	users := map[string]*acc{}
@@ -159,7 +169,7 @@ func (s *Stats) apply(conns []clashConn, err error, dt time.Duration) {
 		}
 		a := users[uid]
 		if a == nil {
-			a = &acc{protos: map[string]bool{}, devices: map[string]bool{}}
+			a = &acc{protos: map[string]bool{}, probed: map[string]bool{}, devices: map[string]bool{}}
 			users[uid] = a
 		}
 		prev := s.conns[c.ID]
@@ -171,7 +181,11 @@ func (s *Stats) apply(conns []clashConn, err error, dt time.Duration) {
 		a.live.UpBps += up
 		a.live.DownBps += down
 		if _, tag, ok := strings.Cut(c.Metadata.Type, "/"); ok {
-			a.protos[gen.InboundLabel(tag)] = true
+			if probes[strings.ToLower(c.Metadata.Host)] {
+				a.probed[gen.InboundLabel(tag)] = true
+			} else {
+				a.protos[gen.InboundLabel(tag)] = true
+			}
 		}
 		if c.Metadata.SourceIP != "" {
 			a.devices[c.Metadata.SourceIP] = true
@@ -188,7 +202,11 @@ func (s *Stats) apply(conns []clashConn, err error, dt time.Duration) {
 		l.Online = true
 		l.UpBps = int64(float64(l.UpBps) / secs)
 		l.DownBps = int64(float64(l.DownBps) / secs)
-		for p := range a.protos {
+		shown := a.protos
+		if len(shown) == 0 {
+			shown = a.probed // only tests open now: better than nothing
+		}
+		for p := range shown {
 			l.Protocols = append(l.Protocols, p)
 		}
 		sort.Strings(l.Protocols)
