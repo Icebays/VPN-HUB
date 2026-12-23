@@ -41,9 +41,11 @@ const (
 func HopTag(nodeTag string) string { return "多跳 " + nodeTag }
 
 // HopNodes are the proxy nodes a Multi Hop user reaches the exit through
-// (WireGuard and OpenVPN tunnels carry one identity only).
+// (WireGuard and OpenVPN tunnels carry one identity only). A user who may
+// hop but has picked no exit has none: the app sends everything through
+// them when it finds any, and there is nowhere to send it on to.
 func HopNodes(s *core.Settings, st *core.State, u *core.User) []Node {
-	if !u.MultiHop {
+	if !u.MultiHop || u.HopExit == "" {
 		return nil
 	}
 	var out []Node

@@ -99,6 +99,43 @@ func TestClientConfigHop(t *testing.T) {
 	}
 }
 
+// Allowed to hop, no exit picked: the profile must not offer the hop lines
+// (the app sends everything through them), and a profile from before, which
+// still has them, leaves from the hub rather than being refused.
+func TestHopWithoutExit(t *testing.T) {
+	s, st, alice := hopStore(t)
+	u := st.FindUser(alice.ID)
+	u.HopExit = ""
+	cfg, err := ClientConfig(s, st, u, ClientOptions{Mode: "tun", Platform: "ios"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(cfg), `"tag": "hop"`) || strings.Contains(string(cfg), "多跳") {
+		t.Error("hop lines without an exit")
+	}
+	singBoxCheck(t, "client-hop-none", cfg)
+	cfg, err = ServerConfig(s, st, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var m struct {
+		Route struct {
+			Rules []map[string]any `json:"rules"`
+		} `json:"route"`
+	}
+	_ = json.Unmarshal(cfg, &m)
+	got := ""
+	for _, r := range m.Route.Rules {
+		if us, ok := r["auth_user"].([]any); ok && us[0] == core.HopName(u) {
+			got, _ = r["outbound"].(string)
+		}
+	}
+	if got != UserOutbound(u) {
+		t.Errorf("hop identity without an exit goes to %q, want %q", got, UserOutbound(u))
+	}
+	singBoxCheck(t, "server-hop-none", cfg)
+}
+
 // A hub that cannot reach 1.1.1.1 must not leave its users without names.
 func TestDNSBackup(t *testing.T) {
 	servers, rules := dnsBackup(core.DefaultRemoteDNS)
