@@ -1003,7 +1003,8 @@ function diagnose_run() {
 	write_json(DIAG, d);
 
 	const w = wan_info();
-	if (!step('link', '寬頻接駁', w.present && w.link && w.up, !w.present ? '沒有設定 WAN' : !w.link ? '網線沒有訊號' : !w.up ? `未取得地址（${uc(w.proto)}）` : `${uc(w.proto)} ${w.ip}`)) {
+	const proto = w.proto == 'pppoe' ? 'PPPoE' : uc(w.proto ?? '');
+	if (!step('link', '寬頻接駁', w.present && w.link && w.up, !w.present ? '沒有設定 WAN' : !w.link ? '網線沒有訊號' : !w.up ? `未取得地址（${proto}）` : `${proto} ${w.ip}`)) {
 		if (w.present && !w.link) return done('cable', '寬頻線未接好', '路由器的 WAN 插口沒有訊號。檢查網線是否插好、寬頻機是否開著。', ['wan']);
 		if (w.proto == 'pppoe') return done('pppoe', '寬頻登入失敗', '路由器撥號未成功。檢查寬頻用戶名和密碼，或者重新啟動寬頻機。', ['wan', 'reboot']);
 		return done('wan', '寬頻未連接', '路由器向寬頻機拿不到地址。重新啟動寬頻機，等兩分鐘再試。', ['wan', 'reboot']);

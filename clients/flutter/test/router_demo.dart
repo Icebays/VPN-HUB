@@ -227,7 +227,7 @@ Map<String, Object?> demoAnswers({bool setup = false, bool pending = false}) => 
   'diagnose': {
     'state': 'done',
     'steps': [
-      {'id': 'link', 'name': '寬頻接駁', 'ok': true, 'detail': 'PPPOE 203.0.113.24'},
+      {'id': 'link', 'name': '寬頻接駁', 'ok': true, 'detail': 'PPPoE 203.0.113.24'},
       {'id': 'internet', 'name': '互聯網', 'ok': true, 'detail': '連得到'},
       {'id': 'dns', 'name': '域名解析（DNS）', 'ok': false, 'detail': '192.0.2.1'},
     ],

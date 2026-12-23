@@ -449,7 +449,7 @@ public final class DemoBackend: Backend {
             return [
                 "state": "done",
                 "steps": [
-                    ["name": "寬頻接駁", "ok": true, "detail": "PPPOE 203.0.113.24"], ["name": "互聯網", "ok": true, "detail": "連得到"],
+                    ["name": "寬頻接駁", "ok": true, "detail": "PPPoE 203.0.113.24"], ["name": "互聯網", "ok": true, "detail": "連得到"],
                     ["name": "域名解析（DNS）", "ok": false, "detail": "192.0.2.1"],
                 ] as [[String: Any]],
                 "verdict": [
