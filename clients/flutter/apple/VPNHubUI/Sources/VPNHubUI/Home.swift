@@ -77,13 +77,21 @@ struct LineChip: View {
                     .font(.system(size: 14, weight: .semibold))
                     .foregroundStyle(Color.brand)
                 VStack(alignment: .leading, spacing: 0) {
-                    HStack(spacing: 4) {
-                        Text(L("線路")).foregroundStyle(.secondary)
-                        Circle().fill(cond.1).frame(width: 6, height: 6)
-                        Text(s.connected ? cond.0 : L("未連接")).foregroundStyle(s.connected ? cond.1 : Color.secondary)
+                    // Without the word where it does not fit.
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: 4) {
+                            Text(L("線路")).foregroundStyle(.secondary)
+                            Circle().fill(cond.1).frame(width: 6, height: 6)
+                            Text(s.connected ? cond.0 : L("未連接")).foregroundStyle(s.connected ? cond.1 : Color.secondary)
+                        }
+                        HStack(spacing: 4) {
+                            Text(L("線路")).foregroundStyle(.secondary)
+                            Circle().fill(cond.1).frame(width: 6, height: 6)
+                        }
                     }
+                    .lineLimit(1)
                     .font(.caption2.weight(.medium))
-                    Text(name).font(.subheadline.weight(.bold)).lineLimit(1)
+                    Text(name).font(.subheadline.weight(.bold)).lineLimit(1).fixedSize()
                 }
                 Image(systemName: "chevron.down").font(.caption.weight(.bold)).foregroundStyle(.secondary)
             }

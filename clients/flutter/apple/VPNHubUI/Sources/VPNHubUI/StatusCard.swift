@@ -17,17 +17,15 @@ struct MapChips: View {
                     .onTapGesture { toggle() }
                     .accessibilityHidden(true)
             }
-            HStack(alignment: .top) {
-                Spacer()
-                LineChip { sheet = .lines }
-            }
-            .padding(margins)
-            .opacity(open ? 0 : 1)
-            .allowsHitTesting(!open)
-            .accessibilityHidden(open)
-            HStack(alignment: .top) {
+            HStack(alignment: .top, spacing: 8) {
                 StatusCard(open: open, toggle: toggle)
-                Spacer(minLength: 0)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                if !open {
+                    // Its room first; the state shortens itself to fit.
+                    LineChip { sheet = .lines }
+                        .layoutPriority(1)
+                        .transition(.opacity)
+                }
             }
             .padding(margins)
         }
@@ -84,15 +82,24 @@ struct StatusCard: View {
     var body: some View {
         let s = model.state
         let phase = s.phase
-        let place: String? = phase == .on
-            ? s.active?.place.map { L("經\($0)連線") }
-            : s.mePlace.map { L("你在\($0)") }
+        let place = phase == .on ? s.active?.place : s.mePlace
+        let text = place.map { phase == .on ? L("經\($0)連線") : L("你在\($0)") } ?? phase.title
         VStack(alignment: .leading, spacing: 0) {
             Button(action: toggle) {
                 HStack(spacing: 7) {
                     Image(systemName: phase.symbol).foregroundStyle(phase.tone)
-                    Text(place ?? phase.title).lineLimit(1)
-                    if open { Spacer(minLength: 8) }
+                    if open {
+                        Text(text).lineLimit(1).minimumScaleFactor(0.8)
+                        Spacer(minLength: 8)
+                    } else {
+                        // Beside the line button in a narrow space: just
+                        // the place, or only the symbol.
+                        ViewThatFits(in: .horizontal) {
+                            Text(text).lineLimit(1)
+                            Text(place ?? phase.title).lineLimit(1)
+                            Color.clear.frame(width: 0, height: 0)
+                        }
+                    }
                     Image(systemName: "chevron.down")
                         .font(.caption.weight(.bold))
                         .foregroundStyle(.secondary)
@@ -105,6 +112,7 @@ struct StatusCard: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .accessibilityLabel(text)
             .accessibilityHint(open ? L("收起") : L("顯示連接資料"))
             if open {
                 details
@@ -114,7 +122,7 @@ struct StatusCard: View {
             }
         }
         .frame(maxWidth: open ? 300 : nil, alignment: .leading)
-        .fixedSize(horizontal: !open, vertical: true)
+        .fixedSize(horizontal: false, vertical: true)
         .clipShape(RoundedRectangle(cornerRadius: open ? 28 : 20, style: .continuous))
         .glassBackground(RoundedRectangle(cornerRadius: open ? 28 : 20, style: .continuous))
         .task(id: open) {
