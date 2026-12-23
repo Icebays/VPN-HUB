@@ -483,15 +483,11 @@ class _MapPainter extends CustomPainter {
     final target = pins.where((p) => p.$1.id == selected).firstOrNull;
     final on = phase == MapPhase.on;
 
-    // In the same city as the server there would be no line to see: the
-    // phone moves a little aside as it connects.
-    final here = me != null && target != null && phase != MapPhase.idle ? _aside(me!, target.$2, arc) : me;
-
     // The lines from the phone to the server and on to the exit, drawn
     // as they fly; once connected, small dots drift along them.
     final ex = exit;
     final lines = <(Offset, Offset, Color)>[
-      if (here != null && target != null) (here, target.$2, on ? Hue.ok : Hue.accent),
+      if (me != null && target != null) (me!, target.$2, on ? Hue.ok : Hue.accent),
       if (target != null && ex != null) (target.$2, ex.$2, on ? _exitColour : Hue.accent),
     ];
     if (phase != MapPhase.idle && arc > 0) {
@@ -534,11 +530,11 @@ class _MapPainter extends CustomPainter {
     }
 
     // The phone: a ring, red while unprotected.
-    if (here != null) {
+    if (me != null) {
       final c = on ? Hue.muted : Hue.coral;
-      canvas.drawCircle(here, 9, Paint()..color = c.withValues(alpha: .16));
+      canvas.drawCircle(me!, 9, Paint()..color = c.withValues(alpha: .16));
       canvas.drawCircle(
-        here,
+        me!,
         6,
         Paint()
           ..style = PaintingStyle.stroke
@@ -562,28 +558,18 @@ class _MapPainter extends CustomPainter {
     // then the phone, then the others where there is room.
     final taken = <Rect>[
       for (final (_, o) in pins) Rect.fromCircle(center: o, radius: 7),
-      if (here != null) Rect.fromCircle(center: here, radius: 9),
+      if (me != null) Rect.fromCircle(center: me!, radius: 9),
       if (ex != null) Rect.fromCircle(center: ex.$2, radius: 9),
     ];
     if (target != null) _label(canvas, size, taken, target.$2, target.$1.label, force: true);
     if (ex != null && phase != MapPhase.idle && arc >= .5) _label(canvas, size, taken, ex.$2, ex.$1.label, force: true);
-    if (here != null && (!on || here != me)) _label(canvas, size, taken, here, tr('你的位置'), muted: true, force: target == null);
+    if (me != null && !on) _label(canvas, size, taken, me!, tr('你的位置'), muted: true, force: target == null);
     for (final (p, o) in pins) {
       if (p.id != selected && pins.length <= 8) _label(canvas, size, taken, o, p.label, muted: true);
     }
   }
 
   static const _exitColour = Color(0xFF7C6CF2);
-
-  /// [me], at least [_apart] from [server] once the line has flown.
-  static Offset _aside(Offset me, Offset server, double arc) {
-    final d = me - server, far = d.distance;
-    if (far >= _apart) return me;
-    final way = far < 2 ? const Offset(-.9, .436) : d / far;
-    return server + way * ui.lerpDouble(far, _apart, Curves.easeOutCubic.transform(math.min(1, arc * 2)))!;
-  }
-
-  static const _apart = 72.0;
 
   /// A line bent upwards, like a flight path.
   static Path _bend(Offset a, Offset b) {

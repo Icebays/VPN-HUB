@@ -56,7 +56,6 @@ void main() {
       ('on-dark', true, true, Brightness.dark, 'en', const Size(400, 860)),
       ('off', false, false, Brightness.light, 'zh-Hant', const Size(400, 860)),
       ('hop', true, true, Brightness.light, 'yue', const Size(400, 860)),
-      ('near', true, false, Brightness.light, 'zh-Hant', const Size(400, 860)),
       ('small', true, true, Brightness.light, 'zh-Hant', const Size(360, 640)),
       ('small-en', true, true, Brightness.light, 'en', const Size(360, 640)),
       ('wide', true, true, Brightness.light, 'en', const Size(1180, 820)),
@@ -92,7 +91,7 @@ void main() {
         ..activeId = 'a';
       await t.runAsync(c.load);
       c
-        ..me = name == 'near' ? const Spot(country: 'HK', colo: 'HKG') : const Spot(country: 'TH', colo: 'BKK')
+        ..me = const Spot(country: 'TH', colo: 'BKK')
         ..settings.language = language;
       setLanguage(language);
       if (on) {
