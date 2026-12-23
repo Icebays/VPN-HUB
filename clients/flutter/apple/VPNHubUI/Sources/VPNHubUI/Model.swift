@@ -379,7 +379,9 @@ public final class AppModel: ObservableObject {
     /// Starts a new router's first-time setup, which needs no password.
     func setUp(_ r: LanRouterItem) {
         Task {
-            if r.paired || (await run("pairRouter", ["host": r.host, "claim": true], failure: L("未能開始設定")).succeeded) { show(router: r.id) }
+            var ready = r.paired
+            if !ready { ready = await run("pairRouter", ["host": r.host, "claim": true], failure: L("未能開始設定")).succeeded }
+            if ready { show(router: r.id) }
         }
     }
 

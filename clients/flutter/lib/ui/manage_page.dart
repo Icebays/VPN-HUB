@@ -1347,7 +1347,7 @@ class _PasskeysPageState extends State<_PasskeysPage> with _Calls<_PasskeysPage>
 
   Future<void> _setRequired(bool on) async {
     final ok = on
-        ? await confirm(tr('登入時需要通行密鑰？'), tr('其他已登入的瀏覽器和 App 會被登出，要用密碼加通行密鑰再登入。這部手機會保持登入。'), tr('開啟'))
+        ? await confirm(tr('登入時需要通行密鑰？'), tr('其他已登入的瀏覽器和 App 會被登出，要用密碼加通行密鑰再登入。這部手機會保持登入。'), tr('開啟通行密鑰'))
         : await confirm(tr('關閉通行密鑰？'), tr('之後只用密碼就可以登入。'), tr('關閉'));
     if (!ok) return;
     await act(() => api('PUT', '/api/passkeys/required', {'required': on}), on ? tr('已開啟通行密鑰') : tr('已關閉通行密鑰'));

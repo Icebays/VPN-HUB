@@ -194,7 +194,7 @@ struct PasskeysView: View {
         .task { await load() }
         .refreshable { await load() }
         .confirmationDialog(L("登入時需要通行密鑰？"), isPresented: $confirmOn, titleVisibility: .visible) {
-            Button(L("開啟")) { Task { await setRequired(true) } }
+            Button(L("開啟通行密鑰")) { Task { await setRequired(true) } }
         } message: {
             Text(L("其他已登入的瀏覽器和 App 會被登出，要用密碼加通行密鑰再登入。這部裝置會保持登入。"))
         }
