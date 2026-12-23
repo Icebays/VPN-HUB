@@ -49,6 +49,16 @@ sh VPN-HUB-Client-OpenWrt-arm64/install.sh 'vpnhub://import?...'
 
 ## @TAG@ 有甚麼新東西
 
+**新功能（v3.6.1）**
+
+- **按地圖左上角的狀態按鈕，它會原地放大成卡片**（iPhone、iPad、Mac、Android、Windows、Linux 一樣），顯示：
+  - 主機 IP、出口 IP、本機網絡 IP，各有國旗和地區；開了多跳時，出口 IP 就是出口國家的 IP。
+  - 內網 IP，以及即時下載和上載速度。
+  - 再按一次，或按地圖其他地方，就會縮回按鈕。
+- iPhone Duo：英文介面下，地圖上的按鈕放不下時會縮短，不再折行。
+- 查詢 IP 用 Cloudflare 公開的 `cdn-cgi/trace`，只在卡片打開時查詢，不會儲存。
+- 只需要更新 App。
+
 **新功能（v3.6.0）**
 
 - **App 可以設定整部路由器**：「管理」→ 路由器，分「總覽」、「一般」、「進階」三頁。
