@@ -67,42 +67,54 @@ class SetRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = Theme.of(context).textTheme;
     final arrow = chevron ?? (onTap != null && trailing == null && !danger);
+    // A row that does something at once, rather than opening a page.
+    final action = onTap != null && trailing == null && leading == null && value == null && !arrow && !danger;
     return InkWell(
       onTap: onTap,
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(minHeight: 52),
-        child: Padding(
-          padding: EdgeInsets.fromLTRB(16, 9, arrow ? 10 : 16, 9),
-          child: Row(
-            children: [
-              if (leading != null) ...[leading!, const SizedBox(width: 14)],
-              Expanded(
-                flex: 3,
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(title, style: t.bodyLarge?.copyWith(color: danger ? Hue.coral : null)),
-                    if (detail != null) Text(detail!, style: t.bodySmall),
-                  ],
-                ),
-              ),
-              if (value != null)
-                Flexible(
-                  flex: 4,
-                  child: Padding(
-                    padding: const EdgeInsets.only(left: 12),
-                    child: Text(
-                      value!,
-                      textAlign: TextAlign.end,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: t.bodyLarge?.copyWith(color: valueColor ?? Hue.muted),
-                    ),
+      child: LayoutBuilder(
+        builder: (context, box) => ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 52),
+          child: Padding(
+            padding: EdgeInsets.fromLTRB(16, 9, arrow ? 10 : 16, 9),
+            child: Row(
+              children: [
+                if (leading != null) ...[leading!, const SizedBox(width: 14)],
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        title,
+                        style: t.bodyLarge?.copyWith(
+                          color: danger
+                              ? Hue.coral
+                              : action
+                              ? Hue.accent
+                              : null,
+                        ),
+                      ),
+                      if (detail != null) Text(detail!, style: t.bodySmall),
+                    ],
                   ),
                 ),
-              if (trailing != null) Padding(padding: const EdgeInsets.only(left: 12), child: trailing),
-              if (arrow) Icon(Icons.chevron_right, color: Hue.muted, size: 22),
-            ],
+                if (value != null)
+                  ConstrainedBox(
+                    constraints: BoxConstraints(maxWidth: box.maxWidth * .58),
+                    child: Padding(
+                      padding: const EdgeInsets.only(left: 12),
+                      child: Text(
+                        value!,
+                        textAlign: TextAlign.end,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: t.bodyLarge?.copyWith(color: valueColor ?? Hue.muted),
+                      ),
+                    ),
+                  ),
+                if (trailing != null) Padding(padding: const EdgeInsets.only(left: 8), child: trailing),
+                if (arrow) Icon(Icons.chevron_right, color: Hue.muted, size: 22),
+              ],
+            ),
           ),
         ),
       ),

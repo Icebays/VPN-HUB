@@ -30,19 +30,10 @@ enum DeviceMode: String, CaseIterable, Identifiable {
 
     var help: String {
         switch self {
-        case .global: "所有流量都經 VPN"
-        case .split: "跟路由器的分流規則"
-        case .direct: "不經 VPN，走普通網絡"
-        case .hop: "經主機再到多跳出口國家"
-        }
-    }
-
-    var color: Color {
-        switch self {
-        case .global: Color.brand
-        case .split: .teal
-        case .direct: .secondary
-        case .hop: .purple
+        case .global: "全部經 VPN"
+        case .split: "國內網站直連，其他經 VPN"
+        case .direct: "不經 VPN"
+        case .hop: "經主機再到出口國家"
         }
     }
 }
@@ -54,6 +45,14 @@ struct LanDevice: Identifiable, Equatable {
     var hostname: String
     var mode: DeviceMode
     var online: Bool
+    var paused = false
+    /// Without internet now: paused, or in its daily time.
+    var blocked = false
+    var pausedUntil = 0
+    var schedule: DaySchedule?
+    /// Bytes [up, down].
+    var today = [0, 0]
+    var month = [0, 0]
     var id: String { mac }
 
     /// The name given in the app, else the device's own.
@@ -66,7 +65,41 @@ struct LanDevice: Identifiable, Equatable {
         hostname = d["hostname"] as? String ?? ""
         mode = DeviceMode(rawValue: d["mode"] as? String ?? "") ?? .split
         online = d["online"] as? Bool ?? false
+        paused = d["paused"] as? Bool ?? false
+        blocked = d["blocked"] as? Bool ?? false
+        pausedUntil = int(d["paused_until"])
+        schedule = (d["schedule"] as? [String: Any]).map(DaySchedule.init)
+        let u = d["usage"] as? [String: Any]
+        today = ints(u?["today"])
+        month = ints(u?["month"])
     }
+}
+
+/// A daily time without internet.
+struct DaySchedule: Equatable {
+    var enabled = false
+    var from = "23:00"
+    var to = "07:00"
+    /// 0 is Sunday.
+    var days: Set<Int> = Set(0...6)
+
+    init() {}
+
+    init(_ d: [String: Any]) {
+        enabled = d["enabled"] as? Bool ?? false
+        from = d["from"] as? String ?? from
+        to = d["to"] as? String ?? to
+        if let l = d["days"] as? [Any] { days = Set(l.map { int($0) }) }
+    }
+
+    var json: [String: Any] { ["enabled": enabled, "from": from, "to": to, "days": days.sorted()] }
+}
+
+/// Numbers from the Dart side (or the demo), whatever they are boxed as.
+func int(_ v: Any?) -> Int { (v as? NSNumber)?.intValue ?? 0 }
+func ints(_ v: Any?) -> [Int] {
+    let l = (v as? [Any] ?? []).map { int($0) }
+    return l.count == 2 ? l : [0, 0]
 }
 
 struct DomainRules: Equatable {
@@ -210,21 +243,61 @@ struct PairRouterView: View {
 
 // MARK: - The router's page
 
+/// The pages behind the rows.
+enum RouterPage: String {
+    case wifi, guest, qr, wan, services, ports, ddns, subscription, password, reset, notices, backups, diagnose
+}
+
+/// A paired router: 總覽 (how it is), 一般 (what people change) and 進階.
+/// In its first-time setup, the steps of that instead.
 struct RouterView: View {
+    @EnvironmentObject var model: AppModel
+    let routerID: String
+    /// Stays on once the router is seen in setup, until it is back with
+    /// its new settings: in between it is out of reach.
+    @State private var setup = false
+
+    private var name: String { model.state.routers.first { $0.id == routerID }?.name ?? "OpenWrt" }
+
+    var body: some View {
+        Group {
+            if setup {
+                RouterSetupView(routerID: routerID)
+            } else {
+                RouterMainView(routerID: routerID, name: name)
+            }
+        }
+        .onAppear { look(model.state.lanRouter) }
+        .onChange(of: model.state.lanRouter) { look($0) }
+    }
+
+    private func look(_ r: LanRouterItem?) {
+        guard let r, r.id == routerID else { return }
+        setup = r.setup
+    }
+}
+
+struct RouterMainView: View {
     @EnvironmentObject var model: AppModel
     @Environment(\.dismiss) private var dismiss
     let routerID: String
-    /// Shown as a sheet (with 完成) rather than pushed.
-    var asSheet = true
+    let name: String
 
+    /// `-routerTab N` in the demo.
+    @State private var tab = UserDefaults.standard.integer(forKey: "routerTab")
     @State private var status: [String: Any]?
-    @State private var devices: [LanDevice]?
+    /// The router itself; nil with [old] when its VPN-HUB is from before
+    /// these pages.
+    @State private var sys: [String: Any]?
+    @State private var old = false
+    @State private var devices: [LanDevice] = []
+    @State private var defaultMode: DeviceMode?
     @State private var rules = DomainRules()
     @State private var error: String?
     @State private var working = false
-    @State private var editing: LanDevice?
     @State private var adding = false
     @State private var forgetting = false
+    @State private var rebooting = false
     /// Multi Hop of the router's hub user ({enabled, exit, exits}); the
     /// router asks the hub, so it loads once rather than every poll.
     @State private var hop: [String: Any]?
@@ -234,142 +307,287 @@ struct RouterView: View {
     @State private var up: [String: Any]?
     @State private var upError: String?
     @State private var confirmUpgrade = false
-
-    private var ref: RouterRef? { model.state.routers.first { $0.id == routerID } }
+    @State private var pending: PendingChange?
+    /// For the screenshots: a page to open at once.
+    @State private var opened = false
 
     var body: some View {
-        Form {
-            if let error {
-                Section {
-                    Label(error, systemImage: "wifi.slash").foregroundStyle(.red)
+        sheets(dialogs(form))
+            .task {
+                // Poll while the page is open, as the router changes on its own.
+                // The hub (Multi Hop) and GitHub (version) can be slow: not in the loop.
+                Task { await loadHop() }
+                Task { await loadUpgrade() }
+                if model.demo, UserDefaults.standard.string(forKey: "routerPage") != nil { opened = true }
+                while !Task.isCancelled {
+                    await load()
+                    if up?["state"] as? String == "installing" { await loadUpgrade(offline: true) }
+                    try? await Task.sleep(nanoseconds: 5_000_000_000)
                 }
+            }
+            .navigationDestination(isPresented: $opened) {
+                page(RouterPage(rawValue: UserDefaults.standard.string(forKey: "routerPage") ?? "") ?? .wifi)
+            }
+    }
+
+    private var form: some View {
+        Form {
+            Section {
+                Picker("頁面", selection: $tab) {
+                    Text("總覽").tag(0)
+                    Text("一般").tag(1)
+                    Text("進階").tag(2)
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .listRowBackground(Color.clear)
+                .listRowInsets(EdgeInsets())
+            }
+            if let error {
+                Section { Text(error).foregroundStyle(.red) }
+            }
+            if old {
+                Section { version } footer: { Text("更新後才可以在 App 設定 Wi-Fi、寬頻、端口等。") }
             }
             if let s = status {
-                summary(s)
-                lines(s)
-                hopSection()
-                if let devices { lan(devices) }
-                settings(s)
-                upgradeSection()
-            } else if error == nil {
-                Section {
-                    HStack {
-                        Spacer()
-                        ProgressView()
-                        Spacer()
-                    }
-                    .padding(.vertical, 30)
+                switch tab {
+                case 0: overview(s)
+                case 1: general(s)
+                default: advanced(s)
                 }
+            } else if error == nil {
+                Section { ProgressView().frame(maxWidth: .infinity).padding(.vertical, 30) }
             }
-            Section {
-                Button("取消配對", role: .destructive) { forgetting = true }
+            if tab == 2 {
+                Section {
+                    if status != nil, !old {
+                        NavigationLink { page(.reset) } label: { Text("重設路由器").foregroundStyle(.red) }
+                    }
+                    Button("取消配對", role: .destructive) { forgetting = true }
+                }
             }
         }
         .formStyle(.grouped)
-        .navigationTitle(ref?.name ?? "路由器")
-        .modifier(PushedPage(title: ref?.name ?? "路由器", shown: !asSheet))
+        .navigationTitle(name)
+        .pushedPage(name)
         #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
         #endif
-        .toolbar {
-            if asSheet {
-                ToolbarItem(placement: .confirmationAction) {
-                    BarButton("完成", symbol: "checkmark") { dismiss() }
-                }
-            }
-        }
         .refreshable { await load() }
-        .task {
-            // Poll while the page is open, as the router changes on its own.
-            // The hub (Multi Hop) and GitHub (version) can be slow: not in the loop.
-            Task { await loadHop() }
-            Task { await loadUpgrade() }
-            while !Task.isCancelled {
-                await load()
-                if up?["state"] as? String == "installing" { await loadUpgrade(offline: true) }
-                try? await Task.sleep(nanoseconds: 5_000_000_000)
-            }
-        }
-        .sheet(item: $editing) { d in
-            DeviceSheet(device: d, bypassCN: status?["bypass_cn"] as? Bool != false, multiHop: rules.multiHop) { mode, name in
-                editing = nil
-                save(d, mode, name)
-            }
-        }
-        .sheet(isPresented: $adding) {
-            AddDomainSheet(multiHop: rules.multiHop) { domain, target in
-                adding = false
-                let what = target == "hop" ? "經多跳出口" : target == "direct" ? "一定不經 VPN" : "一定經 VPN"
-                saveRules(rules.with(domain, target), "\(domain) \(what)")
-            }
-        }
-        .sheet(isPresented: $pickingExit) {
-            HopExitPicker(
-                current: HopExitItem.one(hop?["exit"])?.id,
-                loader: {
-                    let j = try await model.router(routerID, "hop") as? [String: Any]
-                    hop = j
-                    return HopExitItem.list(j?["exits"])
-                },
-                saver: { id in
-                    do {
-                        hop = try await model.router(routerID, "setHop", ["exit": id]) as? [String: Any]
-                        model.say(id.isEmpty ? "已取消多跳" : "路由器已更改出口，正在重新載入設定")
-                        return true
-                    } catch {
-                        model.say(error.localizedDescription, error: true)
-                        return false
+    }
+
+    private func dialogs(_ v: some View) -> some View {
+        v
+            .confirmationDialog("更新路由器到 \(up?["latest"] as? String ?? "")？", isPresented: $confirmUpgrade, titleVisibility: .visible) {
+                Button("更新") {
+                    act("upgrade", [:], "路由器正在更新") { r in
+                        if let r = r as? [String: Any] { up = (up ?? [:]).merging(r) { $1 } }
                     }
                 }
-            )
-            .environmentObject(model)
-        }
-        .confirmationDialog("更新路由器到 \(up?["latest"] as? String ?? "")？", isPresented: $confirmUpgrade, titleVisibility: .visible) {
-            Button("更新") {
-                act(op: "upgrade", [:], "路由器正在更新") { r in
-                    if let r = r as? [String: Any] { up = (up ?? [:]).merging(r) { $1 } }
+                Button("取消", role: .cancel) {}
+            } message: {
+                Text("設定和配對會保留，網絡會中斷約一分鐘。")
+            }
+            .confirmationDialog("取消配對？", isPresented: $forgetting, titleVisibility: .visible) {
+                Button("取消配對", role: .destructive) {
+                    Task {
+                        if await model.run("forgetRouter", ["id": routerID]).succeeded { dismiss() }
+                    }
+                }
+                Button("保留", role: .cancel) {}
+            } message: {
+                Text("這部裝置將不能再控制路由器，需要重新配對。")
+            }
+            .confirmationDialog("重新啟動路由器？", isPresented: $rebooting, titleVisibility: .visible) {
+                Button("重新啟動") { act("post", ["name": "reboot"], "路由器正在重新啟動") }
+                Button("取消", role: .cancel) {}
+            } message: {
+                Text("網絡會中斷約一分鐘。")
+            }
+    }
+
+    private func sheets(_ v: some View) -> some View {
+        v
+            .sheet(isPresented: $adding) {
+                AddDomainSheet(multiHop: rules.multiHop) { domain, target in
+                    adding = false
+                    saveRules(rules.with(domain, target), "已加入 \(domain)")
                 }
             }
-            Button("稍後", role: .cancel) {}
-        } message: {
-            Text("路由器會下載新版本並重新安裝 VPN-HUB，設定和配對都會保留。期間網絡會中斷約一分鐘。")
-        }
-        .confirmationDialog("取消配對？", isPresented: $forgetting, titleVisibility: .visible) {
-            Button("取消配對", role: .destructive) {
-                Task {
-                    if await model.run("forgetRouter", ["id": routerID]).succeeded { dismiss() }
+            .sheet(item: $pending) { p in
+                KeepChangeView(routerID: routerID, change: p) { _ in
+                    pending = nil
+                    Task { await load() }
                 }
+                .environmentObject(model)
             }
-            Button("保留", role: .cancel) {}
-        } message: {
-            Text("這部裝置將不能再控制路由器，需要重新配對。")
+            .sheet(isPresented: $pickingExit) {
+                HopExitPicker(
+                    current: HopExitItem.one(hop?["exit"])?.id,
+                    loader: {
+                        let j = try await model.router(routerID, "hop") as? [String: Any]
+                        hop = j
+                        return HopExitItem.list(j?["exits"])
+                    },
+                    saver: { id in
+                        do {
+                            hop = try await model.router(routerID, "setHop", ["exit": id]) as? [String: Any]
+                            model.say(id.isEmpty ? "已取消多跳" : "路由器已更改出口，正在重新載入設定")
+                            return true
+                        } catch {
+                            model.say(error.localizedDescription, error: true)
+                            return false
+                        }
+                    }
+                )
+                .environmentObject(model)
+            }
+    }
+
+    @ViewBuilder
+    private func page(_ p: RouterPage) -> some View {
+        switch p {
+        case .wifi: RouterWifiView(routerID: routerID)
+        case .guest: RouterGuestView(routerID: routerID)
+        case .qr: RouterQRView(routerID: routerID)
+        case .wan: RouterWanView(routerID: routerID)
+        case .services: RouterServicesView(routerID: routerID, multiHop: rules.multiHop)
+        case .ports: RouterPortsView(routerID: routerID, devices: devices)
+        case .ddns: RouterDdnsView(routerID: routerID)
+        case .subscription: RouterImportView(routerID: routerID)
+        case .password: RouterPasswordView(routerID: routerID)
+        case .reset: RouterResetView(routerID: routerID, name: name)
+        case .notices: RouterNoticesView(routerID: routerID)
+        case .backups: RouterBackupsView(routerID: routerID, name: name)
+        case .diagnose: RouterDiagnoseView(routerID: routerID)
         }
     }
 
-    // MARK: Sections
+    private func link(_ title: String, _ p: RouterPage, value: String? = nil, color: Color = .secondary) -> some View {
+        NavigationLink {
+            page(p)
+        } label: {
+            ValueRow(title, value ?? "", color: color)
+        }
+    }
+
+    // MARK: 總覽
 
     @ViewBuilder
-    private func summary(_ s: [String: Any]) -> some View {
-        let st = s["state"] as? [String: Any] ?? [:]
-        let running = s["running"] as? Bool == true
+    private func overview(_ s: [String: Any]) -> some View {
         let enabled = s["enabled"] as? Bool != false
-        let current = s["current"] as? String ?? ""
-        let (condText, condColor) = routerCondition(st["condition"] as? String)
+        let cond = condition(s)
+        if let p = sys?["pending"] as? [String: Any] {
+            Section {
+                Button("新的 Wi-Fi 設定未確認") { pending = PendingChange(p) }
+            } footer: {
+                Text("不確認的話，路由器會自動還原。")
+            }
+        }
         Section {
-            Toggle(isOn: Binding(get: { enabled }, set: { v in set("enabled", v, v ? "已啟用" : "已停用") })) {
-                Label {
-                    Text(running ? "整個網絡已經翻牆" : enabled ? "路由器 VPN 沒有運行" : "路由器 VPN 已停用")
-                        .font(.headline)
-                } icon: {
-                    Image(systemName: "wifi.router.fill").foregroundStyle(running ? .green : .secondary)
+            Toggle("VPN", isOn: Binding(get: { enabled }, set: { v in set("enabled", v, v ? "已啟用" : "已停用") }))
+                .disabled(working)
+            ValueRow("狀態", cond.0, color: cond.1)
+            ValueRow("線路", line(s))
+            if let hub = s["hub"] as? String, !hub.isEmpty { ValueRow("主機", hub) }
+        }
+        if let sys, let w = sys["wan"] as? [String: Any] {
+            let on = w["up"] as? Bool == true
+            Section("寬頻") {
+                link("狀態", .wan, value: wanText(w), color: on ? .green : .red)
+                if on {
+                    ValueRow("IP", "\(w["ip"] as? String ?? "")\(w["public"] as? Bool == true ? "" : "（內網）")")
+                    ValueRow("連接時間", spanText(int(w["uptime"])))
                 }
             }
-            .disabled(working)
-            HStack(spacing: 6) {
-                Tag(text: "網絡\(condText)", color: condColor)
-                if !current.isEmpty { Tag(text: current, color: .primary) }
-                Tag(text: "伺服器 \(s["hub"] as? String ?? "")", color: .secondary)
+            let used = ints(sys["today"])
+            Section("今日") {
+                ValueRow("下載", bytesText(used[1]))
+                ValueRow("上載", bytesText(used[0]))
+                ValueRow("在線裝置", "\(int(sys["online"]))")
             }
+            Section {
+                link("診斷網絡", .diagnose)
+                if sys["wifi"] as? Bool == true { link("Wi-Fi 二維碼", .qr) }
+                link("通知", .notices, value: (sys["notice"] as? [String: Any])?["title"] as? String)
+            }
+            Section("路由器") {
+                if let m = sys["model"] as? String, !m.isEmpty { ValueRow("型號", m) }
+                ValueRow("系統", (sys["firmware"] as? String ?? "").split(separator: " ").prefix(2).joined(separator: " "))
+                ValueRow("開機時間", spanText(int(sys["uptime"])))
+            }
+        }
+    }
+
+    private func condition(_ s: [String: Any]) -> (String, Color) {
+        if s["enabled"] as? Bool == false { return ("已關閉", .secondary) }
+        if s["running"] as? Bool != true { return ("沒有運行", .red) }
+        return routerCondition((s["state"] as? [String: Any])?["condition"] as? String)
+    }
+
+    private func line(_ s: [String: Any]) -> String {
+        let current = s["current"] as? String ?? ""
+        let nodes = (s["state"] as? [String: Any])?["nodes"] as? [[String: Any]] ?? []
+        guard let n = nodes.first(where: { $0["tag"] as? String == current }) else { return current.isEmpty ? "未連接" : current }
+        let ms = n["delay"] == nil ? -1 : int(n["delay"])
+        return protoLabel(n["proto"] as? String ?? "") + (ms < 0 ? "" : "  \(ms) ms")
+    }
+
+    // MARK: 一般
+
+    @ViewBuilder
+    private func general(_ s: [String: Any]) -> some View {
+        if let sys, sys["wifi"] as? Bool == true {
+            let names = sys["ssids"] as? [String] ?? []
+            Section {
+                link("Wi-Fi", .wifi, value: names.isEmpty ? "已關閉" : names.joined(separator: "、"))
+                link("訪客 Wi-Fi", .guest)
+            }
+        }
+        deviceSection(s)
+        lines(s)
+        Section {
+            hopRow
+            if sys != nil { link("常用服務", .services) }
+        }
+        rulesSection
+    }
+
+    @ViewBuilder
+    private func deviceSection(_ s: [String: Any]) -> some View {
+        let sorted = devices.sorted {
+            $0.online != $1.online ? $0.online : $0.label.lowercased() < $1.label.lowercased()
+        }
+        Section("裝置") {
+            if sorted.isEmpty { Text("未見到任何裝置").foregroundStyle(.secondary) }
+            ForEach(sorted) { d in
+                NavigationLink {
+                    RouterDeviceView(routerID: routerID, device: d, bypassCN: s["bypass_cn"] as? Bool != false, multiHop: rules.multiHop, net: sys != nil)
+                } label: {
+                    deviceRow(d)
+                }
+            }
+            if let m = defaultMode {
+                Picker("新裝置", selection: Binding(get: { m }, set: { v in
+                    act("post", ["name": "default_mode", "body": ["mode": v.rawValue]], "新裝置會用\(v.label)")
+                })) {
+                    ForEach([DeviceMode.split, .global, .direct]) { Text($0.label).tag($0) }
+                }
+                .disabled(working)
+            }
+        }
+    }
+
+    private func deviceRow(_ d: LanDevice) -> some View {
+        let state = d.blocked ? (d.paused ? "已暫停" : "定時斷網") : d.mode.label
+        let under = (d.online ? d.ip : "離線") + (d.today[1] > 0 ? "  今日 \(bytesText(d.today[1]))" : "")
+        return HStack {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(d.label).lineLimit(1)
+                Text(under).font(.caption).foregroundStyle(.secondary)
+            }
+            Spacer()
+            Text(state).foregroundStyle(d.blocked ? Color.red : Color.secondary)
         }
     }
 
@@ -379,31 +597,26 @@ struct RouterView: View {
         let nodes = st["nodes"] as? [[String: Any]] ?? []
         let running = s["running"] as? Bool == true
         let current = s["current"] as? String ?? ""
-        let smart = (s["selection"] as? String ?? "smart") == "smart"
+        let selection = s["selection"] as? String ?? "smart"
         Section {
-            if nodes.isEmpty { Text("尚未偵測").foregroundStyle(.secondary) }
+            Picker("選擇方式", selection: Binding(get: { selection }, set: { v in
+                if v == "manual" {
+                    model.say("在下面點選一條線路就是手動")
+                } else {
+                    act("select", ["node": v], v == "smart" ? "已改為智能選擇" : "已改為最低延遲")
+                }
+            })) {
+                Text("智能").tag("smart")
+                Text("最低延遲").tag("auto")
+                Text("手動").tag("manual")
+            }
+            .disabled(working)
             ForEach(nodes.indices, id: \.self) { i in
-                let n = nodes[i]
-                let tag = n["tag"] as? String ?? ""
-                let delay = (n["delay"] as? NSNumber)?.intValue ?? -1
+                let tag = nodes[i]["tag"] as? String ?? ""
                 Button {
-                    act(op: "select", ["node": tag], "已切換（手動模式）")
+                    act("select", ["node": tag], "已切換（手動模式）")
                 } label: {
-                    HStack {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(protoLabel(n["proto"] as? String ?? "")).foregroundStyle(.primary)
-                            Text("\((n["network"] as? String ?? "").uppercased()) \(String(describing: n["port"] ?? ""))")
-                                .font(.caption).foregroundStyle(.secondary)
-                        }
-                        Spacer()
-                        if tag == current { Tag(text: "使用中", color: Color.brand) }
-                        if smart && tag == st["best"] as? String { Tag(text: "最佳", color: Color.brand) }
-                        if n["suspect"] as? Bool == true { Tag(text: "疑似被封", color: .red) }
-                        Text(delay < 0 ? "逾時" : "\(delay) ms")
-                            .font(.subheadline.monospacedDigit())
-                            .foregroundStyle(delay < 0 ? Color.red : Color.secondary)
-                    }
-                    .contentShape(Rectangle())
+                    nodeRow(nodes[i], current: tag == current)
                 }
                 .buttonStyle(.plain)
                 .disabled(!running || tag == current || working)
@@ -412,87 +625,89 @@ struct RouterView: View {
             HStack {
                 Text("線路")
                 Spacer()
-                Button {
-                    act(op: "check", [:], "路由器正在偵測，約 15 秒")
-                } label: {
-                    Label("立即偵測", systemImage: "dot.radiowaves.left.and.right")
-                        .font(.footnote.weight(.semibold))
-                }
-                .disabled(working)
+                Button("偵測") { act("check", [:], "路由器正在偵測，約 15 秒") }
+                    .font(.footnote.weight(.semibold))
+                    .disabled(working)
             }
         }
     }
 
-    @ViewBuilder
-    private func lan(_ devices: [LanDevice]) -> some View {
-        let sorted = devices.sorted {
-            $0.online != $1.online ? $0.online : $0.label.lowercased() < $1.label.lowercased()
+    private func nodeRow(_ n: [String: Any], current: Bool) -> some View {
+        let delay = n["delay"] == nil ? -1 : int(n["delay"])
+        return HStack {
+            Image(systemName: "checkmark").fontWeight(.semibold).foregroundStyle(Color.brand).opacity(current ? 1 : 0)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(protoLabel(n["proto"] as? String ?? "")).foregroundStyle(.primary)
+                Text("\((n["network"] as? String ?? "").uppercased()) \(String(int(n["port"])))\(n["suspect"] as? Bool == true ? "  疑似被封" : "")")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            Spacer()
+            Text(delay < 0 ? "逾時" : "\(delay) ms")
+                .monospacedDigit()
+                .foregroundStyle(delay < 0 ? Color.red : Color.secondary)
         }
-        Section {
-            if sorted.isEmpty { Text("未見到任何裝置").foregroundStyle(.secondary) }
-            ForEach(sorted) { d in
+        .contentShape(Rectangle())
+    }
+
+    @ViewBuilder
+    private var hopRow: some View {
+        if let h = hop {
+            if h["enabled"] as? Bool == true {
+                let exit = HopExitItem.one(h["exit"])
                 Button {
-                    editing = d
+                    pickingExit = true
                 } label: {
-                    HStack(spacing: 12) {
-                        Image(systemName: d.online ? "laptopcomputer.and.iphone" : "desktopcomputer")
-                            .foregroundStyle(d.online ? .primary : .secondary)
-                            .frame(width: 28)
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(d.label).foregroundStyle(.primary).lineLimit(1)
-                            Text(d.online ? d.ip : "離線").font(.caption).foregroundStyle(.secondary)
-                        }
+                    HStack {
+                        Text("多跳出口").foregroundStyle(.primary)
                         Spacer()
-                        Tag(text: d.mode.label, color: d.mode.color)
+                        if exit != nil { FlagView(code: exit?.country, width: 24) }
+                        Text(exit?.label ?? "未選擇").foregroundStyle(.secondary)
+                        Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
                     }
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .disabled(working)
+            } else {
+                ValueRow("多跳出口", "管理員未開啟")
             }
-        } header: {
-            HStack {
-                Text("裝置")
-                Spacer()
-                Text("\(devices.filter(\.online).count) 部在線")
+        } else if hopError != nil {
+            Button {
+                Task { await loadHop() }
+            } label: {
+                ValueRow("多跳出口", "讀取失敗")
             }
-        } footer: {
-            Text(rules.multiHop
-                ? "點選裝置可設定：全局（全部經 VPN）、分流（跟路由器規則）、直連（不用 VPN）或多跳（經主機再到出口國家）。"
-                : "點選裝置可設定：全局（全部經 VPN）、分流（跟路由器規則）或直連（不用 VPN）。")
+            .buttonStyle(.plain)
+        } else {
+            ValueRow("多跳出口", "…")
         }
+    }
 
+    private var rulesSection: some View {
         Section {
-            ruleRows("一定經 VPN", rules.proxy)
-            ruleRows("一定不經 VPN", rules.direct)
-            if rules.multiHop || !rules.hop.isEmpty {
-                ruleRows("經多跳出口", rules.hop)
-            }
+            if rules.proxy.isEmpty, rules.direct.isEmpty, rules.hop.isEmpty { Text("沒有規則").foregroundStyle(.secondary) }
+            ruleRows(rules.proxy, "經 VPN")
+            ruleRows(rules.direct, "不經 VPN")
+            ruleRows(rules.hop, "多跳")
         } header: {
             HStack {
                 Text("網域規則")
                 Spacer()
-                Button {
-                    adding = true
-                } label: {
-                    Label("新增", systemImage: "plus").font(.footnote.weight(.semibold))
-                }
-                .disabled(working)
+                Button("新增") { adding = true }
+                    .font(.footnote.weight(.semibold))
+                    .disabled(working)
             }
         } footer: {
-            Text("規則對所有分流和全局裝置生效；設為直連的裝置一律不經 VPN。")
+            Text("設為直連的裝置不受規則影響。")
         }
     }
 
-    @ViewBuilder
-    private func ruleRows(_ title: String, _ list: [String]) -> some View {
-        LabeledContent(title) {
-            if list.isEmpty { Text("未有規則") }
-        }
+    private func ruleRows(_ list: [String], _ to: String) -> some View {
         ForEach(list, id: \.self) { d in
             HStack {
-                Text(d).font(.body.monospaced())
+                Text(d).lineLimit(1)
                 Spacer()
+                Text(to).foregroundStyle(.secondary)
                 Button(role: .destructive) {
                     saveRules(rules.without(d), "已刪除 \(d)")
                 } label: {
@@ -500,134 +715,93 @@ struct RouterView: View {
                 }
                 .buttonStyle(.borderless)
                 .foregroundStyle(.red)
-                .accessibilityLabel("刪除 \(d)")
+                .accessibilityLabel("刪除")
                 .disabled(working)
             }
-            .padding(.leading, 12)
         }
     }
 
+    // MARK: 進階
+
     @ViewBuilder
-    private func settings(_ s: [String: Any]) -> some View {
-        let selection = s["selection"] as? String ?? "smart"
-        let preference = s["preference"] as? String ?? "balanced"
-        Section("路由器設定") {
-            Picker("線路選擇", selection: Binding(get: { selection }, set: { v in
-                if v == "manual" {
-                    model.say("在上面的線路列表點選節點即可手動選擇")
-                } else {
-                    act(op: "select", ["node": v], v == "smart" ? "已改為智能選擇" : "已改為最低延遲")
-                }
-            })) {
-                Text("智能").tag("smart")
-                Text("最低延遲").tag("auto")
-                Text("手動").tag("manual")
+    private func advanced(_ s: [String: Any]) -> some View {
+        Section("網絡") {
+            if let sys {
+                let proto = (sys["wan"] as? [String: Any])?["proto"] as? String ?? ""
+                link("寬頻", .wan, value: WanMode(rawValue: proto)?.label)
+                link("端口開放", .ports)
+                link("DDNS", .ddns)
             }
-            Picker("智能選擇偏好", selection: Binding(get: { preference }, set: { v in set("preference", v, "已更新偏好") })) {
+            if let host = model.state.routers.first(where: { $0.id == routerID })?.host, let url = URL(string: "http://\(host)/") {
+                Link(destination: url) { ValueRow("路由器網頁", host) }
+                    .foregroundStyle(.primary)
+            }
+        }
+        vpnSection(s)
+        Section("系統") {
+            if sys != nil {
+                link("通知", .notices)
+                link("備份", .backups)
+                link("路由器密碼", .password)
+            }
+            if !old { version }
+            if sys != nil {
+                Button("重新啟動") { rebooting = true }.disabled(working)
+            }
+        }
+    }
+
+    private func vpnSection(_ s: [String: Any]) -> some View {
+        Section("VPN") {
+            if sys != nil { link("訂閱", .subscription, value: s["hub"] as? String) }
+            Button("更新訂閱") { act("update", [:], "路由器正在更新訂閱") }
+            Picker("智能選擇偏好", selection: Binding(get: { s["preference"] as? String ?? "balanced" }, set: { v in set("preference", v, "已更新偏好") })) {
                 Text("平衡").tag("balanced")
                 Text("速度優先").tag("speed")
                 Text("隱蔽優先").tag("stealth")
             }
-            Toggle(isOn: Binding(get: { s["bypass_cn"] as? Bool != false }, set: { v in set("bypass_cn", v, "已更新，路由器正在重新連接") })) {
-                Text("國內網站直連")
-                Text("中國大陸網站和 IP 不經過代理")
-            }
+            Toggle("國內網站直連", isOn: Binding(get: { s["bypass_cn"] as? Bool != false }, set: { v in set("bypass_cn", v, "已更新，路由器正在重新連接") }))
             Toggle(isOn: Binding(get: { s["auto_report"] as? Bool != false }, set: { v in set("auto_report", v, "已更新") })) {
                 Text("自動回報封鎖")
-                Text("端口或協議連續兩次失敗時通知伺服器更換端口")
-            }
-            Button {
-                act(op: "update", [:], "路由器正在更新訂閱")
-            } label: {
-                Label("更新訂閱", systemImage: "arrow.triangle.2.circlepath")
+                Text("線路連續失敗時通知主機換端口")
             }
         }
         .disabled(working)
     }
 
     @ViewBuilder
-    private func hopSection() -> some View {
-        Section("多跳") {
-            if let h = hop {
-                if h["enabled"] as? Bool == true {
-                    let exit = HopExitItem.one(h["exit"])
-                    Button {
-                        pickingExit = true
-                    } label: {
-                        HStack(spacing: 12) {
-                            FlagView(code: exit?.country, width: 28)
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(exit?.label ?? "選擇出口").foregroundStyle(.primary)
-                                Text(exit.map { e in e.error ?? (e.providerLabel + (e.ready ? "" : " · 準備中")) }
-                                    ?? "選好後，把裝置設為「多跳」或加入「經多跳出口」的網域")
-                                    .font(.caption)
-                                    .foregroundStyle(exit?.error != nil ? Color.orange : Color.secondary)
-                            }
-                            Spacer(minLength: 0)
-                            Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
-                        }
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .disabled(working)
-                } else {
-                    Text("管理員未為這部路由器的用戶開啟多跳。可以在「管理 → 伺服器 → 用戶」打開。")
-                        .foregroundStyle(.secondary)
-                }
-            } else if let hopError {
-                Button {
-                    Task { await loadHop() }
-                } label: {
-                    Label(hopError, systemImage: "exclamationmark.triangle")
-                }
-            } else {
-                HStack {
-                    Text("正在向伺服器查詢…").foregroundStyle(.secondary)
-                    Spacer()
-                    ProgressView()
-                }
-            }
-        }
-    }
-
-    @ViewBuilder
-    private func upgradeSection() -> some View {
+    private var version: some View {
         let installing = up?["state"] as? String == "installing"
-        Section {
-            HStack(spacing: 12) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("路由器版本")
-                    Text(upgradeText(installing)).font(.caption).foregroundStyle(.secondary)
+        HStack(spacing: 12) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("路由器版本")
+                Text(upgradeText(installing)).font(.caption).foregroundStyle(.secondary)
+            }
+            Spacer(minLength: 0)
+            if installing {
+                ProgressView()
+            } else if up?["available"] as? Bool == true {
+                Button("更新") { confirmUpgrade = true }.buttonStyle(.borderedProminent).disabled(working)
+            } else if up != nil {
+                Button {
+                    Task { await loadUpgrade() }
+                } label: {
+                    Image(systemName: "arrow.clockwise")
                 }
-                Spacer(minLength: 0)
-                if installing {
-                    ProgressView()
-                } else if up?["available"] as? Bool == true {
-                    Button("更新") { confirmUpgrade = true }
-                        .buttonStyle(.borderedProminent)
-                        .disabled(working)
-                } else if up != nil {
-                    Button {
-                        Task { await loadUpgrade() }
-                    } label: {
-                        Image(systemName: "arrow.clockwise")
-                    }
-                    .buttonStyle(.borderless)
-                    .accessibilityLabel("檢查更新")
-                }
+                .buttonStyle(.borderless)
+                .accessibilityLabel("檢查更新")
             }
         }
     }
 
     private func upgradeText(_ installing: Bool) -> String {
-        if upError == "old" { return "這部路由器的 VPN-HUB 未支援一鍵更新。請在路由器的 SSH 再執行一次安裝指令，之後就可以在 App 更新。" }
-        guard let u = up else { return upError ?? "正在檢查更新…" }
+        if upError == "404" { return "這個版本不支援一鍵更新。請用 SSH 再執行一次安裝指令。" }
+        guard let u = up else { return upError == nil ? "正在檢查更新…" : "讀取失敗" }
+        if installing { return "正在更新，約一分鐘" }
         let latest = u["latest"] as? String ?? ""
-        if installing { return latest.isEmpty ? "正在更新，約一分鐘…" : "正在更新到 \(latest)，約一分鐘…" }
         let cur = (u["current"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? "未知"
-        let err = (u["error"] as? String).flatMap { $0.isEmpty ? nil : "。上次更新失敗：\($0)" } ?? ""
-        if u["available"] as? Bool == true { return "目前 \(cur)，有新版本 \(latest)\(err)" }
-        return "目前 \(cur)\(latest.isEmpty ? "" : "（已是最新）")\(err)"
+        if let err = u["error"] as? String, !err.isEmpty { return "上次更新失敗：\(err)" }
+        return u["available"] as? Bool == true ? "\(cur)，可更新到 \(latest)" : cur
     }
 
     // MARK: Calls
@@ -648,18 +822,25 @@ struct RouterView: View {
                 // Keep the release found before; done once it is installed.
                 j["latest"] = latest
                 j["available"] = !latest.isEmpty && (j["current"] as? String) != latest
+                if j["state"] as? String != "installing" { old = false }
             }
             up = j
             upError = nil
         } catch {
-            let text = error.localizedDescription
-            upError = text.contains("太舊") ? "old" : text
+            upError = (error as? BackendError)?.code ?? "failed"
         }
     }
 
     private func load() async {
         do {
             let s = try await model.router(routerID, "status") as? [String: Any]
+            if !old {
+                do {
+                    sys = try await model.routerGet(routerID, "system")
+                } catch let e as BackendError where e.code == "404" {
+                    old = true
+                } catch {}
+            }
             status = s
             error = nil
             // Older routers have no LAN API: keep the page without it.
@@ -668,15 +849,16 @@ struct RouterView: View {
                 if list != devices { devices = list }
                 let r = DomainRules(lan["rules"] as? [String: Any])
                 if r != rules { rules = r }
+                defaultMode = (lan["default_mode"] as? String).flatMap(DeviceMode.init(rawValue:))
             }
         } catch {
-            let host = ref?.host ?? ""
+            if Task.isCancelled { return }
             let text = error.localizedDescription
-            self.error = text.isEmpty ? "連不上路由器（\(host)）。請確認已連上它的 Wi-Fi。" : text
+            self.error = text.isEmpty ? "連不上路由器，請確認已連上它的 Wi-Fi" : text
         }
     }
 
-    private func act(op: String, _ args: [String: Any], _ done: String, after: (@MainActor (Any?) -> Void)? = nil) {
+    private func act(_ op: String, _ args: [String: Any], _ done: String, after: (@MainActor (Any?) -> Void)? = nil) {
         working = true
         Task {
             defer { working = false }
@@ -693,20 +875,11 @@ struct RouterView: View {
     }
 
     private func set(_ key: String, _ value: Any, _ done: String) {
-        act(op: "settings", ["values": [key: value]], done)
-    }
-
-    private func save(_ d: LanDevice, _ mode: DeviceMode, _ name: String) {
-        let renamed = name != (d.name.isEmpty ? d.hostname : d.name)
-        guard mode != d.mode || renamed else { return }
-        let who = name.isEmpty ? d.label : name
-        var args: [String: Any] = ["mac": d.mac, "mode": mode.rawValue]
-        if renamed { args["name"] = name }
-        act(op: "device", args, mode == d.mode ? "已改名為「\(who)」" : "「\(who)」改為\(mode.label)，路由器正在套用")
+        act("settings", ["values": [key: value]], done)
     }
 
     private func saveRules(_ r: DomainRules, _ done: String) {
-        act(op: "domains", ["rules": r.json], done) { saved in
+        act("domains", ["rules": r.json], done) { saved in
             rules = DomainRules(saved as? [String: Any])
         }
     }
@@ -716,81 +889,13 @@ func routerCondition(_ c: String?) -> (String, Color) {
     switch c {
     case "normal": ("正常", .green)
     case "udpRestricted": ("UDP 受限", .orange)
-    case "serverUnreachable": ("伺服器無法連接", .red)
-    case "offline": ("路由器沒有網絡", .red)
-    default: ("未偵測", .secondary)
+    case "serverUnreachable": ("主機連不到", .red)
+    case "offline": ("沒有網絡", .red)
+    default: ("運行中", .green)
     }
 }
 
-// MARK: - Device and domain sheets
-
-struct DeviceSheet: View {
-    @Environment(\.dismiss) private var dismiss
-    let device: LanDevice
-    let bypassCN: Bool
-    var multiHop = false
-    let onSave: (DeviceMode, String) -> Void
-
-    @State private var mode: DeviceMode
-    @State private var name: String
-
-    init(device: LanDevice, bypassCN: Bool, multiHop: Bool = false, onSave: @escaping (DeviceMode, String) -> Void) {
-        self.device = device
-        self.bypassCN = bypassCN
-        self.multiHop = multiHop
-        self.onSave = onSave
-        _mode = State(initialValue: device.mode)
-        _name = State(initialValue: device.name.isEmpty ? device.hostname : device.name)
-    }
-
-    var body: some View {
-        NavigationStack {
-            Form {
-                Section {
-                    TextField("名稱", text: $name)
-                } footer: {
-                    Text([device.ip, device.mac.uppercased()].filter { !$0.isEmpty }.joined(separator: "　"))
-                }
-                Section("上網方式") {
-                    ForEach(DeviceMode.allCases.filter { $0 != .hop || multiHop || device.mode == .hop }) { m in
-                        Button {
-                            mode = m
-                        } label: {
-                            HStack {
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text(m.label).foregroundStyle(.primary)
-                                    Text(m == .split && !bypassCN ? "跟路由器的分流規則。「國內網站直連」已關閉，目前等同全局" : m.help)
-                                        .font(.caption).foregroundStyle(.secondary)
-                                }
-                                Spacer()
-                                if m == mode {
-                                    Image(systemName: "checkmark").foregroundStyle(Color.brand).fontWeight(.semibold)
-                                }
-                            }
-                            .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                    }
-                }
-            }
-            .formStyle(.grouped)
-            .navigationTitle(device.label)
-            #if os(iOS)
-            .navigationBarTitleDisplayMode(.inline)
-            #endif
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) { BarButton("取消", symbol: "xmark") { dismiss() } }
-                ToolbarItem(placement: .confirmationAction) {
-                    BarButton("儲存", symbol: "checkmark") { onSave(mode, name.trimmingCharacters(in: .whitespaces)) }
-                }
-            }
-        }
-        .presentationDetents([.medium, .large])
-        #if os(macOS)
-        .frame(width: 360, height: 420)
-        #endif
-    }
-}
+// MARK: - Adding a domain
 
 struct AddDomainSheet: View {
     @Environment(\.dismiss) private var dismiss

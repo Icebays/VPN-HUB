@@ -1,0 +1,256 @@
+import SwiftUI
+
+/// First-time setup of a router (new, or reset): internet, Wi-Fi, its
+/// password, the VPN. The same steps as the page the router shows by
+/// itself on its setup Wi-Fi.
+struct RouterSetupView: View {
+    @EnvironmentObject var model: AppModel
+    @Environment(\.dismiss) private var dismiss
+    let routerID: String
+
+    private enum Step: Int { case wan, wifi, password, vpn, done }
+
+    @StateObject private var task = RouterTask()
+    @State private var info: [String: Any]?
+    @State private var step = Step.wan
+    @State private var f: [String: String] = ["netmask": "255.255.255.0"]
+    @State private var proto = WanMode.dhcp
+    @State private var encryption = "psk2"
+    @State private var mode = DeviceMode.split
+    /// The subscription of this device to give the router; "" for a link.
+    @State private var profile = ""
+    @State private var scanning = false
+
+    private var wan: [String: Any] { info?["wan"] as? [String: Any] ?? [:] }
+    private var isUp: Bool { wan["up"] as? Bool == true }
+    private var hasWifi: Bool { info?["wifi"] as? Bool == true }
+
+    private func field(_ k: String) -> Binding<String> { Binding(get: { f[k] ?? "" }, set: { f[k] = $0 }) }
+    private func v(_ k: String) -> String { (f[k] ?? "").trimmingCharacters(in: .whitespaces) }
+
+    private var title: String {
+        switch step {
+        case .wan: "連接寬頻"
+        case .wifi: "設定 Wi-Fi"
+        case .password: "路由器密碼"
+        case .vpn: "加入 VPN"
+        case .done: "設定完成"
+        }
+    }
+
+    private var action: String {
+        switch step {
+        case .wan: isUp ? "下一步" : "略過"
+        case .vpn: "完成設定"
+        case .done: "關閉"
+        default: "下一步"
+        }
+    }
+
+    var body: some View {
+        RouterForm(title: title, task: task, loading: info == nil) {
+            switch step {
+            case .wan: wanRows
+            case .wifi: wifiRows
+            case .password: passwordRows
+            case .vpn: vpnRows
+            case .done: doneRows
+            }
+            Section {
+                Button(action: next) {
+                    Text(action).fontWeight(.semibold).frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.borderedProminent)
+                .controlSize(.large)
+                .disabled(task.busy)
+                if step != .wan, step != .done {
+                    Button { go(-1) } label: { Text("上一步").frame(maxWidth: .infinity) }.disabled(task.busy)
+                }
+            }
+            .listRowBackground(Color.clear)
+            .listRowSeparator(.hidden)
+        }
+        .task { await poll() }
+        #if os(iOS)
+        .sheet(isPresented: $scanning) {
+            ScannerView { text in
+                scanning = false
+                f["link"] = text
+            }
+        }
+        #endif
+    }
+
+    // MARK: Steps
+
+    @ViewBuilder
+    private var wanRows: some View {
+        Section {
+            ValueRow("狀態", wanText(wan), color: isUp ? .green : .orange)
+            if isUp { ValueRow("IP", wan["ip"] as? String ?? "") }
+        }
+        if !isUp, wan["present"] as? Bool == true {
+            Section {
+                Picker("上網方式", selection: $proto) { ForEach(WanMode.allCases) { Text($0.label).tag($0) } }
+                if proto == .pppoe {
+                    FieldLine("用戶名", field("username"))
+                    FieldLine("密碼", field("password"))
+                }
+                if proto == .fixed {
+                    FieldLine("IP 地址", field("ipaddr"), kind: .number)
+                    FieldLine("子網掩碼", field("netmask"), kind: .number)
+                    FieldLine("閘道", field("gateway"), kind: .number)
+                    FieldLine("DNS", field("dns"), prompt: "選填", kind: .number)
+                }
+                Button("連接", action: connect).disabled(task.busy)
+            } footer: {
+                Text("不肯定的話選自動。寬頻商給了你用戶名和密碼，就選 PPPoE。")
+            }
+        }
+    }
+
+    private var wifiRows: some View {
+        Section {
+            FieldLine("名稱", field("ssid"))
+            FieldLine("密碼", field("key"))
+            if info?["wpa3"] as? Bool == true {
+                Picker("加密", selection: $encryption) {
+                    ForEach(["psk2", "sae-mixed", "sae"], id: \.self) { Text(encryptionLabel($0)).tag($0) }
+                }
+            }
+        } footer: {
+            Text("密碼最少 8 個字。頻道和各頻段的名稱之後可以再改。")
+        }
+    }
+
+    private var passwordRows: some View {
+        Section {
+            FieldLine("路由器密碼", field("router"))
+        } footer: {
+            Text(info?["password_set"] as? Bool == true ? "已經有密碼。留空就保留現在的密碼。" : "用來登入路由器和重設設定，不是 Wi-Fi 密碼。最少 6 個字。")
+        }
+    }
+
+    @ViewBuilder
+    private var vpnRows: some View {
+        let profiles = model.state.profiles
+        if info?["configured"] as? Bool != true {
+            Section {
+                if !profiles.isEmpty {
+                    Picker("使用", selection: $profile) {
+                        ForEach(profiles) { Text($0.name).tag($0.id) }
+                        Text("其他連結").tag("")
+                    }
+                }
+                if profile.isEmpty {
+                    FieldLine("連結", field("link"), prompt: "vpnhub://import?…")
+                    #if os(iOS)
+                    Button("掃描二維碼") { scanning = true }
+                    #endif
+                }
+            } header: {
+                Text("訂閱")
+            } footer: {
+                Text("未有連結可以留空，之後再加。")
+            }
+        }
+        Section {
+            Picker("裝置的上網方式", selection: $mode) {
+                ForEach([DeviceMode.split, .global, .direct]) { Text($0.label).tag($0) }
+            }
+        } footer: {
+            Text(mode.help)
+        }
+    }
+
+    @ViewBuilder
+    private var doneRows: some View {
+        Section { Text(hasWifi ? "路由器正在換上新的 Wi-Fi，約 20 秒。到系統設定連接它，再返回這裏。" : "路由器正在套用設定，約 20 秒。") }
+        if hasWifi {
+            Section {
+                ValueRow("名稱", v("ssid"))
+                ValueRow("密碼", f["key"] ?? "")
+                Button("複製密碼") { copyText(f["key"] ?? "") }
+            }
+        }
+    }
+
+    // MARK: Actions
+
+    /// Follows the broadband while it connects, and looks for the router
+    /// again when it is set up (RouterView then shows its own page).
+    private func poll() async {
+        if profile.isEmpty { profile = model.state.activeId ?? "" }
+        while !Task.isCancelled {
+            if step == .wan, !task.busy {
+                do {
+                    let j = try await model.routerGet(routerID, "setup")
+                    if j["setup"] as? Bool == true { info = j }
+                } catch {
+                    if info == nil { task.error = error.localizedDescription }
+                }
+            } else if step == .done {
+                _ = try? await model.backend.call("scanRouter", nil)
+            }
+            try? await Task.sleep(nanoseconds: 3_000_000_000)
+        }
+    }
+
+    private func go(_ by: Int) {
+        task.error = nil
+        var n = step.rawValue + by
+        if n == Step.wifi.rawValue, !hasWifi { n += by }
+        step = Step(rawValue: n) ?? step
+    }
+
+    private func matches(_ k: String, _ pattern: String) -> Bool { (f[k] ?? "").range(of: pattern, options: .regularExpression) != nil }
+
+    private func next() {
+        switch step {
+        case .wan:
+            go(1)
+        case .wifi:
+            if v("ssid").isEmpty {
+                task.error = "請輸入 Wi-Fi 名稱"
+            } else if !matches("key", "^[ -~]{8,63}$") {
+                task.error = "密碼要 8 至 63 個英文字母、數字或符號"
+            } else {
+                go(1)
+            }
+        case .password:
+            let keep = (f["router"] ?? "").isEmpty && info?["password_set"] as? Bool == true
+            if keep || matches("router", "^[ -~]{6,100}$") {
+                go(1)
+            } else {
+                task.error = "密碼要最少 6 個英文字母、數字或符號"
+            }
+        case .vpn:
+            finish()
+        case .done:
+            dismiss()
+        }
+    }
+
+    private func connect() {
+        task.run {
+            var b: [String: Any] = ["proto": proto.rawValue, "password": f["password"] ?? ""]
+            for k in ["username", "ipaddr", "netmask", "gateway", "dns"] { b[k] = v(k) }
+            try await model.routerPost(routerID, "setup_wan", b)
+            model.say("正在連接")
+        }
+    }
+
+    private func finish() {
+        task.run {
+            var link = ""
+            if info?["configured"] as? Bool != true {
+                link = profile.isEmpty ? v("link") : try await model.router(routerID, "profileLink", ["profile": profile]) as? String ?? ""
+            }
+            try await model.routerPost(routerID, "setup_finish", [
+                "ssid": v("ssid"), "key": f["key"] ?? "", "encryption": encryption, "password": f["router"] ?? "",
+                "link": link, "default_mode": mode.rawValue, "tz_offset": TimeZone.current.secondsFromGMT() / 60,
+            ])
+            step = .done
+        }
+    }
+}

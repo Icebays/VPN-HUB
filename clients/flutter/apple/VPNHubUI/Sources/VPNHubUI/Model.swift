@@ -171,6 +171,9 @@ struct LanRouterItem: Decodable, Equatable {
     var name: String
     var host: String
     var paired: Bool
+    /// In its first-time setup: new, or reset.
+    var setup = false
+    var model = ""
 }
 
 struct EventItem: Decodable, Identifiable, Equatable {
@@ -365,6 +368,13 @@ public final class AppModel: ObservableObject {
         startRouter = id
     }
 
+    /// Starts a new router's first-time setup, which needs no password.
+    func setUp(_ r: LanRouterItem) {
+        Task {
+            if r.paired || (await run("pairRouter", ["host": r.host, "claim": true], failure: "未能開始設定").succeeded) { show(router: r.id) }
+        }
+    }
+
     /// The first state has arrived.
     @Published private(set) var ready = false
 
@@ -507,6 +517,8 @@ public final class AppModel: ObservableObject {
         Task {
             if let text = await run("openLink", ["link": url.absoluteString]).value as? String {
                 say(text)
+                // From the router's first-time setup page: go on with it here.
+                if url.host == "router", let r = state.lanRouter, r.setup { show(router: r.id) }
             }
         }
     }

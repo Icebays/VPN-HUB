@@ -454,7 +454,9 @@ struct RouterBanner: View {
     var body: some View {
         if let r = model.state.lanRouter {
             Button {
-                if r.paired {
+                if r.setup {
+                    model.setUp(r)
+                } else if r.paired {
                     model.tab = .manage
                 } else {
                     picker = .pairRouter
@@ -465,12 +467,12 @@ struct RouterBanner: View {
                         .font(.title3)
                         .foregroundStyle(Color.brand)
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("VPN-HUB 路由器「\(r.name)」").font(.subheadline.weight(.semibold))
-                        Text(r.paired ? "已配對 · 按此查看線路和修改設定" : "配對後可在 App 控制路由器（只需一次）")
+                        Text(r.setup ? "找到新路由器" : "VPN-HUB 路由器「\(r.name)」").font(.subheadline.weight(.semibold))
+                        Text(r.setup ? (r.model.isEmpty ? r.host : r.model) : r.paired ? "已配對" : "配對後可在 App 控制路由器")
                             .font(.caption).foregroundStyle(.secondary)
                     }
                     Spacer(minLength: 0)
-                    Text(r.paired ? "管理" : "配對").font(.subheadline.weight(.semibold)).foregroundStyle(Color.brand)
+                    Text(r.setup ? "開始設定" : r.paired ? "管理" : "配對").font(.subheadline.weight(.semibold)).foregroundStyle(Color.brand)
                 }
                 .contentShape(Rectangle())
             }

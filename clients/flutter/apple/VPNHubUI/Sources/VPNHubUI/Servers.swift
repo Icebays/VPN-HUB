@@ -283,7 +283,7 @@ struct ManageTab: View {
                 } else {
                     ForEach(s.routers) { r in
                         NavigationLink {
-                            RouterView(routerID: r.id, asSheet: false)
+                            RouterView(routerID: r.id)
                         } label: {
                             HStack(spacing: 12) {
                                 RowIcon(symbol: "wifi.router", tint: .green)
@@ -307,7 +307,7 @@ struct ManageTab: View {
             ServerView(serverID: model.startServer ?? "")
         }
         .navigationDestination(isPresented: Binding(get: { model.startRouter != nil }, set: { if !$0 { model.startRouter = nil } })) {
-            RouterView(routerID: model.startRouter ?? "", asSheet: false)
+            RouterView(routerID: model.startRouter ?? "")
         }
         .sheet(isPresented: $adding) {
             SignInView(server: nil).environmentObject(model)
@@ -347,9 +347,9 @@ struct ManageTab: View {
         .padding(.vertical, 2)
         if let lan {
             Button {
-                pairing = true
+                if lan.setup { model.setUp(lan) } else { pairing = true }
             } label: {
-                Label("配對「\(lan.name)」（\(lan.host)）", systemImage: "link")
+                Label(lan.setup ? "設定新路由器" : "配對「\(lan.name)」（\(lan.host)）", systemImage: lan.setup ? "wifi.router" : "link")
             }
         } else {
             Label("連上 VPN-HUB 路由器的 Wi-Fi 後，這裡和連接頁會出現配對按鈕。", systemImage: "wifi")
@@ -372,6 +372,10 @@ struct PushedPage: ViewModifier {
     @Environment(\.dismiss) private var dismiss
     var title: String
     var shown = true
+    /// What saves the page, on the right.
+    var action: String?
+    var busy = false
+    var onAction: () -> Void = {}
 
     @ViewBuilder
     func body(content: Content) -> some View {
@@ -395,6 +399,11 @@ struct PushedPage: ViewModifier {
                     }
                     .buttonStyle(.borderless)
                     Spacer()
+                    if busy {
+                        ProgressView().controlSize(.small)
+                    } else if let action {
+                        Button(action, action: onAction).buttonStyle(.borderless)
+                    }
                 }
             }
             .padding(.horizontal, 12)

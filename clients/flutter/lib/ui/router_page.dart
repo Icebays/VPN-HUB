@@ -489,7 +489,7 @@ class _RouterPageState extends State<RouterPage> {
               onTap: () => _open(WanPage(api: _api)),
             ),
             if (w['up'] == true) SetRow('IP', value: '${w['ip']}${w['public'] == true ? '' : '（內網）'}'),
-            if (w['up'] == true) SetRow('已連接', value: spanText(w['uptime'] as num? ?? 0)),
+            if (w['up'] == true) SetRow('連接時間', value: spanText(w['uptime'] as num? ?? 0)),
           ],
         ),
         Group(
@@ -516,7 +516,7 @@ class _RouterPageState extends State<RouterPage> {
           children: [
             if ((sys['model'] as String? ?? '').isNotEmpty) SetRow('型號', value: sys['model'] as String),
             SetRow('系統', value: (sys['firmware'] as String? ?? '').split(' ').take(2).join(' ')),
-            SetRow('已開機', value: spanText(sys['uptime'] as num? ?? 0)),
+            SetRow('開機時間', value: spanText(sys['uptime'] as num? ?? 0)),
           ],
         ),
       ],

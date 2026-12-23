@@ -224,6 +224,7 @@ class NativeBridge {
         final host = Uri.tryParse(link)?.host;
         if (host == 'router') {
           final r = await c.pairRouterLink(link);
+          await c.scanRouter();
           return '已和路由器「${r.name}」配對';
         }
         // The passkey page returning: the sign-in finishes through
@@ -275,6 +276,8 @@ class NativeBridge {
       case 'pairRouterLink':
         final r = await c.pairRouterLink(a['link'] as String);
         return {'id': r.id, 'name': r.name};
+      case 'scanRouter':
+        await c.scanRouter();
       case 'forgetRouter':
         await c.forgetRouter(_router(a['id']));
       case 'signIn':
@@ -324,7 +327,13 @@ class NativeBridge {
       case 'router':
         final r = _router(a['id']);
         final op = a['op'] as String, args = (a['args'] as Map?)?.cast<String, Object?>() ?? const <String, Object?>{};
-        return _routerOp(r, c.routerClient(r), op, args);
+        try {
+          return await _routerOp(r, c.routerClient(r), op, args);
+        } on RouterException catch (e) {
+          // The status tells the pages apart: 404 (before this feature), 410
+          // (a change already undone)…
+          throw PlatformException(code: e.code ?? '${e.status}', message: e.message);
+        }
       default:
         throw MissingPluginException(method);
     }
@@ -364,9 +373,12 @@ class NativeBridge {
         await c.routerBackups.remove(a['backup'] as String);
         return c.routerBackups.list();
       case 'reset':
-        final j = await r.post('reset', {'password': a['password']});
+        return r.post('reset', {'password': a['password']});
+      // After a reset the router no longer knows this device.
+      case 'drop':
         await c.dropRouter(paired);
-        return j;
+      case 'profileLink':
+        return c.linkOf(_profile(a['profile']));
       case 'importProfile':
         return r.post('import', {'link': await c.linkOf(_profile(a['profile']))});
       case 'check':
