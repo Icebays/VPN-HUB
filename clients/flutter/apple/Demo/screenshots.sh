@@ -97,7 +97,8 @@ shoot() { # name appearance status tab detent [extra args]; a failure skips the 
     step "launch failed: ios-$1"
     return 0
   fi
-  sleep 8
+  # The App Store ones wait longer: the map draws a second hop last.
+  case "$1" in store-*) sleep 16 ;; *) sleep 8 ;; esac
   local try
   for try in 1 2; do
     if ! snap "$udid" "$out/ios-$1.png" ${snap_args[@]+"${snap_args[@]}"}; then step "no screenshot: ios-$1"; return 0; fi
