@@ -121,7 +121,8 @@ jobs:
       - name: Archive
         run: |
           flutter build ios --release --config-only --no-codesign \
-            --build-name "${{ steps.version.outputs.name }}" --build-number "${{ steps.version.outputs.number }}"
+            --build-name "${{ steps.version.outputs.name }}" --build-number "${{ steps.version.outputs.number }}" \
+            --dart-define=APP_VERSION="${{ steps.version.outputs.name }}"
           # In a file, so the per-SDK identity setting is read as one setting.
           cat > "$RUNNER_TEMP/signing.xcconfig" <<EOF
           CODE_SIGN_STYLE = Manual

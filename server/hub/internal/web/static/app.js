@@ -742,7 +742,10 @@ async function loadSettings() {
       <div class="grid-3" style="display:grid;gap:16px">
         ${inp("cl_remote", c.remote_dns, "海外 DNS")}
         ${inp("cl_local", c.local_dns, "國內 DNS")}
-        ${inp("cl_update", c.update_interval_hours, "訂閱更新間隔（小時）", "number")}</div>`) +
+        ${inp("cl_update", c.update_interval_hours, "訂閱更新間隔（小時）", "number")}</div>
+      <div class="grid-2" style="display:grid;gap:16px">
+        ${inp("cl_min", c.min_app_version || "", "App 最低版本", "text", "例如 3.6.1；留空就不限。更舊的 App 要更新才能連接（有 30 分鐘下載）；3.6.0 或之前的 App 會即時不能連接")}
+        ${inp("cl_min_ios", c.min_ios_version || "", "iPhone App 最低版本", "text", "App Store 較遲上架，等新版本可以下載後才填")}</div>`) +
     group("面板與防火牆", "修改監聽地址、面板路徑或防火牆後端後，需要重新啟動 vpnhub 才生效。",
       `<div class="grid-2" style="display:grid;gap:16px">
         ${inp("pn_listen", s.panel.listen, "監聽地址")}
@@ -812,7 +815,7 @@ $("#settings-form").addEventListener("submit", async (e) => {
   Object.assign(p.vmess_ws, { enabled: on("vm_on"), port: num(g("vm_port")), path: g("vm_path"), host: g("vm_host") });
   Object.assign(p.wireguard, { enabled: on("wg_on"), port: num(g("wg_port")), subnet: g("wg_subnet"), dns: g("wg_dns") });
   Object.assign(p.openvpn, { enabled: on("ov_on"), port: num(g("ov_port")), network: g("ov_net"), subnet: g("ov_subnet") });
-  Object.assign(s.client, { bypass_cn: on("cl_bypass"), remote_dns: g("cl_remote"), local_dns: g("cl_local"), update_interval_hours: num(g("cl_update")) });
+  Object.assign(s.client, { bypass_cn: on("cl_bypass"), remote_dns: g("cl_remote"), local_dns: g("cl_local"), update_interval_hours: num(g("cl_update")), min_app_version: g("cl_min").trim(), min_ios_version: g("cl_min_ios").trim() });
   Object.assign(s.panel, { listen: g("pn_listen"), path: g("pn_path"), tls: g("pn_tls"), domain: g("pn_domain"), public_url: g("pn_public").trim(), trusted_proxies: g("pn_proxies").trim(), ios_app_url: g("pn_ios").trim(), android_app_url: g("pn_android").trim() });
   Object.assign(s.firewall, { backend: g("fw_backend"), hide_internal_ports: on("fw_hide") });
   s.ddns = Object.assign(s.ddns || {}, {

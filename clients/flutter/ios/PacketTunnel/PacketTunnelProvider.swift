@@ -16,6 +16,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
   private let mtu = 1500
   private var resumeTimer: DispatchSourceTimer?
   private let queue = DispatchQueue(label: "vpnhub.pause")
+  private var diary: TunnelDiary?
 
   private var appGroup: String {
     Bundle.main.object(forInfoDictionaryKey: "VPNHubAppGroup") as? String ?? "group.com.icebays.vpnhub"
@@ -33,9 +34,13 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
     let port = Self.mixedPort(config)
     // A fresh start is never paused.
     try? FileManager.default.removeItem(at: dir.appendingPathComponent("pause.json"))
+    // Before the core starts: it opens a new crash log.
+    let diary = TunnelDiary(dir: dir)
+    self.diary = diary
 
     var err: NSError?
     if !VpnhubcoreStart(config, dir.appendingPathComponent("core").path, &err) {
+      diary.end(reason: 0)
       completionHandler(Self.error("核心啟動失敗：\(err?.localizedDescription ?? "unknown")"))
       return
     }
@@ -58,6 +63,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
       if let error {
         var e: NSError?
         VpnhubcoreStop(&e)
+        diary.end(reason: 0)
         completionHandler(error)
         return
       }
@@ -65,6 +71,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
       if fd < 0 {
         var e: NSError?
         VpnhubcoreStop(&e)
+        diary.end(reason: 0)
         completionHandler(Self.error("找不到 utun 介面"))
         return
       }
@@ -74,6 +81,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
   }
 
   override func stopTunnel(with reason: NEProviderStopReason, completionHandler: @escaping () -> Void) {
+    diary?.end(reason: reason.rawValue)
     resumeTimer?.cancel()
     resumeTimer = nil
     if let dir = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: appGroup) {
@@ -214,5 +222,107 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
 
   private static func error(_ msg: String) -> NSError {
     NSError(domain: "VPNHub", code: 1, userInfo: [NSLocalizedDescriptionKey: msg])
+  }
+}
+
+/// Notes in the App Group how this run is doing. A run that ended without
+/// a word (iOS gives only "an internal error occurred") is found by the
+/// next one, which leaves what is known about it for the app to tell:
+/// `deaths.json`, [{at, minutes, mem, peak, reason, crash}]. It stays on
+/// the device.
+final class TunnelDiary {
+  private let dir: URL
+  private let queue = DispatchQueue(label: "vpnhub.diary")
+  private let started = Date()
+  private var peak = 0
+  private var beat: DispatchSourceTimer?
+  private var pressure: DispatchSourceMemoryPressure?
+  private var over = false
+
+  private var file: URL { dir.appendingPathComponent("tunnel.json") }
+  private var crashLog: URL { dir.appendingPathComponent("core/crash.log") }
+
+  init(dir: URL) {
+    self.dir = dir
+    readLast()
+    write()
+    let t = DispatchSource.makeTimerSource(queue: queue)
+    t.schedule(deadline: .now() + 60, repeating: 60, leeway: .seconds(30))
+    t.setEventHandler { [weak self] in self?.write() }
+    t.resume()
+    beat = t
+    let p = DispatchSource.makeMemoryPressureSource(eventMask: [.warning, .critical], queue: queue)
+    p.setEventHandler { [weak self] in
+      self?.write()
+      VpnhubcoreFreeMemory()
+    }
+    p.resume()
+    pressure = p
+  }
+
+  /// [reason]: NEProviderStopReason; 0: it never came up, which the app
+  /// was told already.
+  func end(reason: Int) {
+    queue.sync {
+      if over { return }
+      over = true
+      beat?.cancel()
+      pressure?.cancel()
+      write(ended: reason)
+    }
+  }
+
+  private func write(ended: Int? = nil) {
+    let mem = Self.footprint()
+    peak = max(peak, mem)
+    var j: [String: Any] = [
+      "started": started.timeIntervalSince1970 * 1000, "at": Date().timeIntervalSince1970 * 1000,
+      "mem": mem, "peak": peak, "app": Self.build,
+    ]
+    if let ended { j["ended"] = ended }
+    if let data = try? JSONSerialization.data(withJSONObject: j) { try? data.write(to: file, options: .atomic) }
+  }
+
+  private func readLast() {
+    let crash = (try? String(contentsOf: crashLog, encoding: .utf8)) ?? ""
+    try? FileManager.default.removeItem(at: crashLog)
+    guard let data = try? Data(contentsOf: file),
+      let last = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+      let at = (last["at"] as? NSNumber)?.doubleValue, let began = (last["started"] as? NSNumber)?.doubleValue
+    else { return }
+    let ended = (last["ended"] as? NSNumber)?.intValue
+    // 2: the provider failed, 17: an internal error of iOS. Others are
+    // people turning it off, other VPN apps, a log out.
+    if let ended, ended != 2, ended != 17 { return }
+    // Without a word, but the phone restarted or the app was updated.
+    if ended == nil, Self.bootTime() * 1000 > at || last["app"] as? String != Self.build { return }
+    let deaths = dir.appendingPathComponent("deaths.json")
+    var all = (try? Data(contentsOf: deaths)).flatMap { try? JSONSerialization.jsonObject(with: $0) as? [[String: Any]] } ?? []
+    let why = crash.split(separator: "\n").first { $0.hasPrefix("panic:") || $0.hasPrefix("fatal error:") || $0.hasPrefix("SIG") }
+    all.append([
+      "at": at, "minutes": Int((at - began) / 60_000), "mem": last["mem"] ?? 0, "peak": last["peak"] ?? 0,
+      "reason": ended ?? -1, "crash": String((why ?? "").prefix(200)),
+    ])
+    if let data = try? JSONSerialization.data(withJSONObject: Array(all.suffix(5))) { try? data.write(to: deaths, options: .atomic) }
+  }
+
+  private static var build: String { Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "" }
+
+  /// What iOS counts against the extension's limit, in MB.
+  private static func footprint() -> Int {
+    var info = task_vm_info_data_t()
+    var count = mach_msg_type_number_t(MemoryLayout<task_vm_info_data_t>.size / MemoryLayout<integer_t>.size)
+    let ok = withUnsafeMutablePointer(to: &info) {
+      $0.withMemoryRebound(to: integer_t.self, capacity: Int(count)) {
+        task_info(mach_task_self_, task_flavor_t(TASK_VM_INFO), $0, &count)
+      }
+    }
+    return ok == KERN_SUCCESS ? Int(info.phys_footprint / 1_048_576) : 0
+  }
+
+  private static func bootTime() -> Double {
+    var tv = timeval()
+    var size = MemoryLayout<timeval>.size
+    return sysctlbyname("kern.boottime", &tv, &size, nil, 0) == 0 ? Double(tv.tv_sec) : 0
   }
 }

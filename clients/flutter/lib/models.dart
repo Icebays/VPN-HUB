@@ -65,6 +65,10 @@ class Profile {
     this.location,
     this.hopEnabled = false,
     this.hopExit,
+    this.appLatest,
+    this.appMin,
+    this.appUrl,
+    this.appDirect = false,
   });
 
   final String id;
@@ -89,6 +93,14 @@ class Profile {
   /// The admin allows Multi Hop for this user; [hopExit] is the exit picked.
   bool hopEnabled;
   HopExit? hopExit;
+
+  /// From the hub: the app's newest version, the oldest that may connect,
+  /// and where this device gets it.
+  String? appLatest, appMin, appUrl;
+
+  /// Android: the hub itself hands on the app, for those who cannot reach
+  /// GitHub.
+  bool appDirect;
 
   /// Parses `vpnhub://import?url=...&fp=...&name=...` or a plain https URL.
   static Profile? fromLink(String link) {
@@ -142,6 +154,10 @@ class Profile {
     location: j['location'] == null ? null : Spot.fromJson(j['location'] as Map<String, dynamic>),
     hopEnabled: j['hop_enabled'] as bool? ?? false,
     hopExit: j['hop_exit'] is Map<String, dynamic> ? HopExit.fromJson(j['hop_exit'] as Map<String, dynamic>) : null,
+    appLatest: j['app_latest'] as String?,
+    appMin: j['app_min'] as String?,
+    appUrl: j['app_url'] as String?,
+    appDirect: j['app_direct'] == true,
   );
 
   Map<String, dynamic> toJson() => {
@@ -157,6 +173,10 @@ class Profile {
     'location': ?location?.toJson(),
     if (hopEnabled) 'hop_enabled': true,
     'hop_exit': ?hopExit?.toJson(),
+    'app_latest': ?appLatest,
+    'app_min': ?appMin,
+    'app_url': ?appUrl,
+    if (appDirect) 'app_direct': true,
   };
 }
 

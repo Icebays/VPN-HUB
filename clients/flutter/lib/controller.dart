@@ -3,10 +3,13 @@ import 'dart:convert';
 import 'dart:math';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart' show PlatformException;
+import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'dart:io';
 
+import 'app_version.dart';
 import 'core/clash_api.dart';
 import 'core/connection_info.dart';
 import 'core/hop.dart';
@@ -127,6 +130,8 @@ class AppController extends ChangeNotifier {
   static const _kRouters = 'routers';
   static const _kServers = 'admin_servers';
   static const _kMe = 'my_location';
+  static const _kUpdateUntil = 'update_until';
+  static const _kUpdateSeen = 'update_seen';
 
   /// Roughly where this device is (by its own IP, not the tunnel's), for
   /// the map. Looked up while the VPN is off.
@@ -168,11 +173,15 @@ class AppController extends ChangeNotifier {
     final pu = p.getInt(_kPausedUntil);
     pausedUntil = pu == null ? null : DateTime.fromMillisecondsSinceEpoch(pu);
     autoPaused = p.getBool(_kAutoPaused) ?? false;
+    final uu = p.getInt(_kUpdateUntil);
+    _updateUntil = uu == null ? null : DateTime.fromMillisecondsSinceEpoch(uu);
+    _updateSeen = p.getString(_kUpdateSeen);
     final m = p.getString(_kMe);
     if (m != null) me = Spot.fromJson(jsonDecode(m) as Map<String, dynamic>);
     _statusSub = core.statusStream.listen((st) {
       if (st == CoreStatus.connected) {
         connectedSince ??= DateTime.now();
+        if (message != null && message == core.lastError) message = null; // it came back
         if (paused) {
           // Android resumed by itself (timer, notification, left the router).
           _log(tr('VPN 已恢復'));
@@ -182,6 +191,8 @@ class AppController extends ChangeNotifier {
         // First make sure the core runs on the line wanted, then look.
         unawaited(_applyNode().then((_) => evaluate(full: _eager, brisk: false)));
         unawaited(_locateServer());
+        unawaited(_noteDeaths());
+        unawaited(_checkVersion());
       } else if (st != CoreStatus.connecting) {
         connectedSince = null;
         _stopLoops();
@@ -200,8 +211,194 @@ class AppController extends ChangeNotifier {
     });
     unawaited(scanRouter());
     unawaited(locateMe());
+    unawaited(_dropUpdate());
     notifyListeners();
   }
+
+  // ---- this app's own version ----
+
+  /// This app's version; tests set another.
+  String version = appVersion;
+
+  DateTime? _updateUntil;
+  String? _updateSeen;
+  Timer? _updateTimer;
+
+  bool get _tooOld => olderThan(version, active?.appMin);
+  bool get _mayUpdate => _updateUntil?.isAfter(DateTime.now()) ?? false;
+
+  /// The half hour to update is given once a day.
+  bool get _mayAllow => _updateUntil == null || DateTime.now().difference(_updateUntil!) > const Duration(hours: 24);
+
+  /// The reminder to update, if any. Of a new version it is shown until
+  /// closed; one that is too old to connect always.
+  AppUpdate? get appUpdate {
+    final p = active;
+    if (p == null) return null;
+    if (_tooOld) {
+      return AppUpdate(
+        current: version,
+        wanted: p.appMin!,
+        tooOld: true,
+        url: p.appUrl,
+        until: _mayUpdate ? _updateUntil : null,
+        mayConnect: _mayAllow,
+        direct: p.appDirect,
+      );
+    }
+    if (!olderThan(version, p.appLatest) || p.appUrl == null || _updateSeen == p.appLatest) return null;
+    return AppUpdate(current: version, wanted: p.appLatest!, tooOld: false, url: p.appUrl, direct: p.appDirect);
+  }
+
+  Future<void> closeUpdate() async {
+    _updateSeen = active?.appLatest;
+    notifyListeners();
+    final v = _updateSeen;
+    if (v != null) await (await SharedPreferences.getInstance()).setString(_kUpdateSeen, v);
+  }
+
+  /// How far the download of the update is, 0 to 1; null: none going on.
+  double? updateProgress;
+
+  /// Where downloaded updates go; tests set another.
+  Future<Directory> Function() updateDir = () async => Directory('${(await getTemporaryDirectory()).path}/update');
+
+  /// Has the system install it; tests set another.
+  Future<void> Function(String path) installApp = ChannelCore.install;
+
+  /// Android: downloads the update through the host (no need to reach
+  /// GitHub) and has the system install it.
+  Future<void> downloadUpdate() async {
+    final p = active, want = p?.appLatest;
+    if (p == null || want == null || updateProgress != null) return;
+    updateProgress = 0;
+    message = null;
+    notifyListeners();
+    try {
+      final dir = await updateDir();
+      final apk = File('${dir.path}/VPN-HUB-$want.apk');
+      await dir.create(recursive: true);
+      // Older ones are of no use any more.
+      await for (final f in dir.list()) {
+        if (!f.path.startsWith(apk.path)) await f.delete(recursive: true);
+      }
+      // Asked again soon: the same file; later a fresh one, in case the
+      // system would not take it.
+      final fresh = await apk.exists() && DateTime.now().difference(await apk.lastModified()) < const Duration(minutes: 30);
+      if (!fresh) {
+        await _hub(p).downloadApp(want, apk, (done) {
+          if ((done * 100).floor() == (updateProgress! * 100).floor()) return;
+          updateProgress = done;
+          notifyListeners();
+        });
+      }
+      await installApp(apk.path);
+    } catch (e) {
+      message = e is PlatformException ? tr('下載失敗：{}', [e.message ?? e.code]) : '$e';
+    } finally {
+      updateProgress = null;
+      notifyListeners();
+    }
+  }
+
+  /// Once updated, the file is of no use any more.
+  Future<void> _dropUpdate() async {
+    if (!Platform.isAndroid || olderThan(version, active?.appLatest)) return;
+    try {
+      final dir = await updateDir();
+      if (await dir.exists()) await dir.delete(recursive: true);
+    } catch (_) {}
+  }
+
+  /// Connects for half an hour although this version is too old: where the
+  /// download is blocked, the VPN is the only way to the update.
+  Future<void> connectToUpdate() async {
+    if (_mayAllow) await _allowUpdate();
+    await connect(user: true);
+  }
+
+  Future<void> _allowUpdate() async {
+    _updateUntil = DateTime.now().add(const Duration(minutes: 30));
+    notifyListeners();
+    await (await SharedPreferences.getInstance()).setInt(_kUpdateUntil, _updateUntil!.millisecondsSinceEpoch);
+  }
+
+  /// Connected with a version that is too old: leaves half an hour for the
+  /// update, then disconnects.
+  Future<void> _checkVersion() async {
+    _updateTimer?.cancel();
+    if (!connected) return;
+    if (!_tooOld) {
+      if (_updateUntil != null) {
+        _updateUntil = null;
+        await (await SharedPreferences.getInstance()).remove(_kUpdateUntil);
+      }
+      return;
+    }
+    if (_mayAllow) {
+      await _allowUpdate();
+      _log(tr('App 版本太舊，{} 會斷開，請更新', [_hm(_updateUntil!)]), warn: true);
+    }
+    if (!_mayUpdate) {
+      _log(tr('App 版本太舊，已斷開'), warn: true);
+      await disconnect();
+      return;
+    }
+    _updateTimer = Timer(_updateUntil!.difference(DateTime.now()) + const Duration(seconds: 1), () => unawaited(_checkVersion()));
+  }
+
+  /// iPhone: tells what the tunnel noted when it last ended on its own.
+  Future<void> _noteDeaths() async {
+    final text = await ChannelCore.deaths();
+    if (text == null) return;
+    for (final line in deathNotes(text)) {
+      _log(line, warn: true);
+    }
+    notifyListeners();
+  }
+
+  /// [json]: see TunnelDiary in PacketTunnelProvider.swift.
+  @visibleForTesting
+  static List<String> deathNotes(String json) {
+    try {
+      return [
+        for (final d in (jsonDecode(json) as List).cast<Map<String, dynamic>>())
+          () {
+            final at = DateTime.fromMillisecondsSinceEpoch((d['at'] as num).toInt());
+            final head = tr('VPN 在 {} 左右意外停止，已自動重新連接', ['${at.month}/${at.day} ${_hm(at)}']);
+            final crash = d['crash'] as String? ?? '';
+            final why = crash.isNotEmpty
+                ? tr('核心錯誤：{}', [crash])
+                : (d['reason'] as num).toInt() == 17
+                ? tr('iPhone 系統停止了 VPN')
+                : tr('原因不明');
+            return tr('{}。{}；運行了 {} 分鐘，記憶體 {} MB（最高 {} MB）。', [head, why, d['minutes'], d['mem'], d['peak']]);
+          }(),
+      ];
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  /// Countries whose networks look for VPN protocols and block them.
+  static const _restrictedCountries = {'CN', 'IR', 'RU', 'BY', 'TM', 'KP', 'MM'};
+
+  bool get _inRestrictedCountry => _restrictedCountries.contains(me?.country?.toUpperCase());
+  bool get _noUdp => connected && diagnosis?.condition == NetCondition.udpRestricted;
+
+  /// This network interferes with VPNs: by where it is, or it was seen to
+  /// block UDP.
+  bool get restricted => _inRestrictedCountry || _noUdp;
+
+  /// The protocols made for such networks; others are easy to recognise.
+  static const _disguised = {'vless-reality', 'hysteria2', 'shadowsocks'};
+
+  /// [n] may not work on this network. It can still be picked.
+  bool unfit(NodeInfo n) => (_inRestrictedCountry && !_disguised.contains(n.proto)) || (_noUdp && n.isUdp);
+
+  /// [nodes] for a list: on a restricted network, those that may not work
+  /// come last.
+  List<NodeInfo> listed(List<NodeInfo> nodes) => [...nodes.where((n) => !unfit(n)), ...nodes.where(unfit)];
 
   /// Looks up [me] by a direct request, around the VPN if it is on.
   /// Without [force], at most every 15 minutes.
@@ -645,6 +842,7 @@ class AppController extends ChangeNotifier {
       // A stop still under way (or an old tunnel) must be gone first.
       if (status == CoreStatus.stopping) await _waitFor(_down, const Duration(seconds: 8));
       final cfg = await _fetchConfig(p);
+      if (_tooOld && !_mayUpdate) return; // [appUpdate] says it
       _runningConfig = cfg;
       delays.clear();
       diagnosis = null; // the last connection's; this one is not tested yet
@@ -1062,6 +1260,8 @@ class AppController extends ChangeNotifier {
     if (!due) return;
     try {
       final cfg = await _fetchConfig(p);
+      await _checkVersion();
+      if (!connected) return;
       if (!sameProfile(cfg, _runningConfig)) {
         _log(tr('伺服器端口已更新，已重新載入設定'));
         _runningConfig = cfg;
@@ -1139,7 +1339,10 @@ class AppController extends ChangeNotifier {
     _log(tr('網絡已變更（{}），重新評估線路', [_netLabel(type)]));
     notifyListeners();
     _netDebounce?.cancel();
-    _netDebounce = Timer(const Duration(seconds: 3), () => evaluate(full: _eager, brisk: false));
+    _netDebounce = Timer(const Duration(seconds: 3), () {
+      unawaited(locateMe(force: true)); // perhaps in another country now
+      unawaited(evaluate(full: _eager, brisk: false));
+    });
   }
 
   static String _netLabel(String t) => {'wifi': 'Wi-Fi', 'cellular': tr('流動數據'), 'ethernet': tr('有線網絡')}[t] ?? tr('其他網絡');
@@ -1387,6 +1590,7 @@ class AppController extends ChangeNotifier {
     _stopLoops();
     _routerTimer?.cancel();
     _pauseTimer?.cancel();
+    _updateTimer?.cancel();
     _statusSub?.cancel();
     super.dispose();
   }

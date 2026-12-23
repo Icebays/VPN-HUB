@@ -10,6 +10,7 @@ import (
 	"context"
 	"errors"
 	"os"
+	"path/filepath"
 	"runtime/debug"
 	"sync"
 
@@ -43,6 +44,7 @@ func Start(configJSON string, workDir string) error {
 	debug.SetMemoryLimit(30 << 20)
 	debug.SetGCPercent(10)
 	if workDir != "" {
+		keepCrash(workDir)
 		if err := os.MkdirAll(workDir, 0o755); err != nil {
 			return err
 		}
@@ -70,6 +72,24 @@ func Start(configJSON string, workDir string) error {
 	instance, cancel = b, stop
 	return nil
 }
+
+// keepCrash has the Go runtime write what it died of to crash.log in dir
+// (the extension's own output goes nowhere). The next start reads it.
+func keepCrash(dir string) {
+	if os.MkdirAll(dir, 0o755) != nil {
+		return
+	}
+	f, err := os.OpenFile(filepath.Join(dir, "crash.log"), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
+	if err != nil {
+		return
+	}
+	defer f.Close() // the runtime keeps its own copy
+	_ = debug.SetCrashOutput(f, debug.CrashOptions{})
+}
+
+// FreeMemory hands unused memory back to the system: iOS ends an
+// extension that goes over its limit.
+func FreeMemory() { debug.FreeOSMemory() }
 
 // boxContext is include.Context with the "keep" outbound added.
 func boxContext(ctx context.Context) context.Context {

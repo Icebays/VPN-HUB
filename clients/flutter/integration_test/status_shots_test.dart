@@ -18,6 +18,7 @@ import 'package:vpnhub/i18n.dart';
 import 'package:vpnhub/main.dart';
 import 'package:vpnhub/models.dart';
 import 'package:vpnhub/router_client.dart';
+import 'package:vpnhub/ui/home_page.dart';
 import 'package:vpnhub/ui/plat.dart';
 import 'package:vpnhub/ui/status_card.dart';
 
@@ -60,6 +61,11 @@ void main() {
       ('small-en', true, true, Brightness.light, 'en', const Size(360, 640)),
       ('wide', true, true, Brightness.light, 'en', const Size(1180, 820)),
       ('fold', true, true, Brightness.light, 'zh-Hans', const Size(840, 900)),
+      ('restricted', false, false, Brightness.light, 'zh-Hant', const Size(400, 860)),
+      ('restricted-yue', false, true, Brightness.dark, 'yue', const Size(360, 640)),
+      ('update-new', false, false, Brightness.light, 'yue', const Size(400, 860)),
+      ('update-old', false, false, Brightness.light, 'zh-Hant', const Size(400, 860)),
+      ('update-en', false, false, Brightness.light, 'en', const Size(1180, 820)),
       ('readme-dark', true, true, Brightness.dark, 'zh-Hant', const Size(400, 860)),
       ('readme', true, true, Brightness.light, 'zh-Hant', const Size(400, 860)),
       ('readme-paused', false, false, Brightness.light, 'zh-Hant', const Size(400, 860)),
@@ -94,6 +100,20 @@ void main() {
         ..me = const Spot(country: 'TH', colo: 'BKK')
         ..settings.language = language;
       setLanguage(language);
+      if (name.startsWith('restricted') || name.startsWith('update')) {
+        c.active!.nodes = [
+          for (final (i, x) in const ['wireguard', 'vless-reality', 'vmess-ws', 'hysteria2', 'openvpn', 'shadowsocks'].indexed)
+            NodeInfo(tag: x, proto: x, host: '203.0.113.10', port: 20000 + i),
+        ];
+      }
+      if (name.startsWith('restricted')) c.me = const Spot(country: 'CN', colo: 'HKG');
+      if (name.startsWith('update')) {
+        c.version = '3.6.1';
+        c.active!
+          ..appLatest = '3.7.0'
+          ..appMin = name == 'update-new' ? null : '3.7.0'
+          ..appUrl = 'https://github.com/icebays/vpn-hub/releases';
+      }
       if (on) {
         (c.core as PhoneCore).s = CoreStatus.connected;
         c.selectedNode = 'hy2';
@@ -158,6 +178,15 @@ void main() {
         c.saveSettings().ignore();
       }
       await shot('$name-closed');
+      if (name.startsWith('restricted') || name.startsWith('update')) {
+        if (name == 'restricted') {
+          unawaited(showLinePicker(t.element(find.text(tr('主機')).first), c));
+          await settle();
+          await shot('$name-lines');
+        }
+        c.dispose();
+        continue;
+      }
       if (const ['readme-paused', 'readme-router', 'readme-outer'].contains(name)) continue;
       final icon = find.descendant(of: find.byType(StatusCard), matching: find.byType(InkWell)).first;
       await t.tap(icon);

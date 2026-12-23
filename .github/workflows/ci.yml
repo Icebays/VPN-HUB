@@ -81,7 +81,7 @@ jobs:
         run: |
           TAGS=with_gvisor,with_quic,with_wireguard,with_utls,with_clash_api,with_openvpn,badlinkname,tfogo_checklinkname0
           go vet -tags "$TAGS" ./...
-          go test -race -tags "$TAGS" -ldflags=-checklinkname=0 ./keep
+          go test -race -tags "$TAGS" -ldflags=-checklinkname=0 . ./keep
           GOOS=darwin GOARCH=arm64 CGO_ENABLED=0 go build -tags "$TAGS" -ldflags=-checklinkname=0 -o /dev/null .
 
   flutter:

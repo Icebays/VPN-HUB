@@ -18,6 +18,8 @@ final class VpnCorePlugin: NSObject, FlutterPlugin, FlutterStreamHandler {
   private var manager: NETunnelProviderManager?
   private var sink: FlutterEventSink?
   private var observer: NSObjectProtocol?
+  /// The tunnel was up since the last start.
+  private var cameUp = true
 
   static func register(with registrar: FlutterPluginRegistrar) {
     let instance = VpnCorePlugin()
@@ -43,12 +45,14 @@ final class VpnCorePlugin: NSObject, FlutterPlugin, FlutterStreamHandler {
       start(config: config, result: result)
     case "stop":
       loadManager { m in
-        let s = m?.connection.status ?? .disconnected
-        m?.connection.stopVPNTunnel()
-        // Already down (e.g. after an older pause): iOS sends no change,
-        // so say it here, or the app waits for "stopped" for ever.
-        if s == .disconnected || s == .invalid { self.sink?("stopped") }
-        result(nil)
+        self.keepUp(false, m) {
+          let s = m?.connection.status ?? .disconnected
+          m?.connection.stopVPNTunnel()
+          // Already down (e.g. after an older pause): iOS sends no change,
+          // so say it here, or the app waits for "stopped" for ever.
+          if s == .disconnected || s == .invalid { self.sink?("stopped") }
+          result(nil)
+        }
       }
     case "pause":
       let until = (call.arguments as? [String: Any])?["until"] as? NSNumber
@@ -57,6 +61,8 @@ final class VpnCorePlugin: NSObject, FlutterPlugin, FlutterStreamHandler {
       loadManager { m in
         result(Self.statusName(m?.connection.status ?? .disconnected))
       }
+    case "deaths":
+      result(Self.takeDeaths())
     case "directTrace":
       DirectTrace.ask { body in DispatchQueue.main.async { result(body) } }
     default:
@@ -98,6 +104,12 @@ final class VpnCorePlugin: NSObject, FlutterPlugin, FlutterStreamHandler {
       m.protocolConfiguration = proto
       m.localizedDescription = "VPN-HUB"
       m.isEnabled = true
+      // Connected until the person disconnects: iOS starts the tunnel
+      // again when it died, and after a restart of the phone.
+      m.onDemandRules = [NEOnDemandRuleConnect()]
+      m.isOnDemandEnabled = true
+      let before = m.connection.status
+      self.cameUp = before == .connected
       m.saveToPreferences { error in
         if let error {
           DispatchQueue.main.async {
@@ -121,7 +133,7 @@ final class VpnCorePlugin: NSObject, FlutterPlugin, FlutterStreamHandler {
                     }
                   }
                 }
-              } else if m.connection.status == .connecting || m.connection.status == .reasserting {
+              } else if before == .connecting || before == .reasserting {
                 self.restart(m)
               } else {
                 try m.connection.startVPNTunnel()
@@ -165,19 +177,48 @@ final class VpnCorePlugin: NSObject, FlutterPlugin, FlutterStreamHandler {
   /// Stops the tunnel, waits until it is really down, then starts it again
   /// (starting while it is still stopping fails and leaves the VPN off).
   private func restart(_ m: NETunnelProviderManager, attempt: Int = 0) {
-    if attempt == 0 { m.connection.stopVPNTunnel() }
+    if attempt == 0 {
+      // Off meanwhile, or iOS starts it again before it is down.
+      keepUp(false, m) {
+        m.connection.stopVPNTunnel()
+        self.restart(m, attempt: 1)
+      }
+      return
+    }
     let s = m.connection.status
     if s == .disconnected || s == .invalid || attempt >= 50 {
-      do {
-        try m.connection.startVPNTunnel()
-      } catch {
-        sink?("error:" + error.localizedDescription)
+      keepUp(true, m) {
+        do {
+          try m.connection.startVPNTunnel()
+        } catch {
+          self.sink?("error:" + error.localizedDescription)
+        }
       }
       return
     }
     DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { [weak self] in
       self?.restart(m, attempt: attempt + 1)
     }
+  }
+
+  /// Whether iOS keeps the tunnel up by itself (Connect On Demand).
+  private func keepUp(_ on: Bool, _ m: NETunnelProviderManager?, _ done: @escaping () -> Void) {
+    guard let m, m.isOnDemandEnabled != on else { return done() }
+    m.isOnDemandEnabled = on
+    m.saveToPreferences { _ in
+      // A saved manager must be reloaded before it can be started.
+      m.loadFromPreferences { _ in DispatchQueue.main.async(execute: done) }
+    }
+  }
+
+  /// What the tunnel noted about runs that ended on their own (see
+  /// TunnelDiary), told once.
+  private static func takeDeaths() -> String? {
+    guard let file = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: appGroup)?.appendingPathComponent("deaths.json"),
+      let text = try? String(contentsOf: file, encoding: .utf8)
+    else { return nil }
+    try? FileManager.default.removeItem(at: file)
+    return text
   }
 
   private func loadManager(_ done: @escaping (NETunnelProviderManager?) -> Void) {
@@ -199,11 +240,16 @@ final class VpnCorePlugin: NSObject, FlutterPlugin, FlutterStreamHandler {
       guard let self, let conn = note.object as? NEVPNConnection else { return }
       if let mine = self.manager?.connection, mine !== conn { return }
       let status = conn.status
+      if status == .connected { self.cameUp = true }
       if status == .disconnected, #available(iOS 16.0, *) {
         conn.fetchLastDisconnectError { error in
           DispatchQueue.main.async {
-            if let error {
-              self.sink?("error:" + error.localizedDescription)
+            if let error = error as NSError? {
+              // One that never came up is not tried for ever.
+              if !self.cameUp { self.keepUp(false, self.manager) {} }
+              // iOS's own words say nothing ("an internal error occurred").
+              let system = error.domain.hasPrefix("NEVPNConnectionError") || error.domain.hasPrefix("NEAgentError")
+              self.sink?("error:" + (system ? "\(self.cameUp ? "system" : "start"):\(error.code)" : error.localizedDescription))
             } else {
               self.sink?("stopped")
             }

@@ -107,6 +107,7 @@ struct PanelTop: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             MessageRow()
+            UpdateRow()
             RouterBanner(picker: $sheet)
             StatusHeader()
         }

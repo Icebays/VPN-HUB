@@ -43,6 +43,8 @@ struct NodeItem: Decodable, Identifiable, Equatable {
     var portLabel: String
     var network: String
     var tunnel: Bool
+    /// May not work on this network, which blocks VPNs.
+    var unfit: Bool?
     var id: String { tag }
     var isUdp: Bool { network == "udp" }
 }
@@ -186,6 +188,17 @@ struct EventItem: Decodable, Identifiable, Equatable {
     var id: String { "\(time)\(text)" }
 }
 
+/// This version of the app is old, or too old to connect.
+struct UpdateItem: Decodable, Equatable {
+    var current: String
+    var wanted: String
+    var tooOld: Bool
+    var url: String?
+    var until: Double?
+    /// The half hour to download the update is still to be had.
+    var mayConnect: Bool
+}
+
 struct AppState: Decodable, Equatable {
     var status = "stopped"
     var paused = false
@@ -194,6 +207,7 @@ struct AppState: Decodable, Equatable {
     var connectedSince: Double?
     var busy = false
     var message: String?
+    var update: UpdateItem?
     var activeId: String?
     var profiles: [ProfileItem] = []
     var me: Coord?
@@ -208,6 +222,8 @@ struct AppState: Decodable, Equatable {
     var lastEvaluated: Double?
     var evaluating = false
     var networkType = "other"
+    /// This network blocks VPNs.
+    var restricted = false
     var routers: [RouterRef] = []
     var servers: [ServerRef] = []
     var lanRouter: LanRouterItem?
@@ -254,6 +270,7 @@ struct AppState: Decodable, Equatable {
         connectedSince = v(.connectedSince, nil)
         busy = v(.busy, false)
         message = v(.message, nil)
+        update = v(.update, nil)
         activeId = v(.activeId, nil)
         profiles = v(.profiles, [])
         me = v(.me, nil)
@@ -267,6 +284,7 @@ struct AppState: Decodable, Equatable {
         lastEvaluated = v(.lastEvaluated, nil)
         evaluating = v(.evaluating, false)
         networkType = v(.networkType, "other")
+        restricted = v(.restricted, false)
         routers = v(.routers, [])
         servers = v(.servers, [])
         lanRouter = v(.lanRouter, nil)
@@ -276,8 +294,8 @@ struct AppState: Decodable, Equatable {
     }
 
     enum Key: String, CodingKey {
-        case status, paused, autoPaused, pausedUntil, connectedSince, busy, message, activeId, profiles, me, mePlace, settings
-        case selectedNode, autoNode, delays, diagnosis, lastEvaluated, evaluating, networkType, routers, servers, lanRouter, lang, events, platform, hopping
+        case status, paused, autoPaused, pausedUntil, connectedSince, busy, message, update, activeId, profiles, me, mePlace, settings
+        case selectedNode, autoNode, delays, diagnosis, lastEvaluated, evaluating, networkType, restricted, routers, servers, lanRouter, lang, events, platform, hopping
     }
 }
 
@@ -495,6 +513,8 @@ public final class AppModel: ObservableObject {
     func select(profile id: String) { fire("selectProfile", ["id": id]) }
     func select(node tag: String) { fire("selectNode", ["tag": tag]) }
     func clearMessage() { fire("clearMessage") }
+    func closeUpdate() { fire("closeUpdate") }
+    func connectToUpdate() { fire("connectToUpdate") }
 
     func set(_ values: [String: Any]) { fire("setSettings", ["values": values]) }
 

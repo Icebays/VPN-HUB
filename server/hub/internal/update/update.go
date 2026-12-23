@@ -19,6 +19,7 @@ import (
 	"io"
 	"log"
 	"net/http"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -86,6 +87,8 @@ type Updater struct {
 	Client  *http.Client
 	// API is the GitHub API base, overridable for tests.
 	API string
+	// Releases is where release files are, overridable for tests.
+	Releases string
 
 	mu     sync.Mutex
 	st     Status
@@ -98,6 +101,11 @@ func New(current string, settings func() core.UpdateSettings, restart func()) *U
 		Current: current, Settings: settings, Restart: restart,
 		Client: &http.Client{Timeout: 2 * time.Minute},
 		API:    "https://api.github.com",
+
+		Releases: "https://github.com/icebays/vpn-hub/releases",
+	}
+	if v := os.Getenv("VPNHUB_RELEASES"); v != "" {
+		u.Releases = strings.TrimRight(v, "/")
 	}
 	if v := os.Getenv("VPNHUB_UPDATE_API"); v != "" { // tests, GitHub mirrors
 		u.API = strings.TrimRight(v, "/")
@@ -585,6 +593,71 @@ func parse(v string) ([3]int, bool) {
 		out[i] = n
 	}
 	return out, true
+}
+
+// Newest is the newest version known: the last release seen, or this
+// server's own. Empty for a development build that has seen none.
+func (u *Updater) Newest() string {
+	latest := u.Status().Latest
+	if _, ok := parse(latest); !ok || compare(u.Current, latest) > 0 {
+		latest = u.Current
+	}
+	if _, ok := parse(latest); !ok {
+		return ""
+	}
+	return strings.TrimPrefix(latest, "v")
+}
+
+// passClient has no limit on the whole download, only on waiting for it to
+// start: a phone on a slow line may take long.
+var passClient = &http.Client{Transport: &http.Transport{
+	Proxy: http.ProxyFromEnvironment, ForceAttemptHTTP2: true,
+	TLSHandshakeTimeout: 15 * time.Second, ResponseHeaderTimeout: 30 * time.Second, IdleConnTimeout: time.Minute,
+}}
+
+// Asset opens a file of a release (version "3.6.1"; empty: the newest) for
+// passing on. rng is the Range header of a download that goes on.
+func (u *Updater) Asset(ctx context.Context, version, name, rng string) (*http.Response, error) {
+	where := u.Releases + "/latest/download/"
+	if version != "" {
+		if _, ok := parse(version); !ok {
+			return nil, fmt.Errorf("版本不正確：%s", version)
+		}
+		where = u.Releases + "/download/v" + strings.TrimPrefix(version, "v") + "/"
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, where+url.PathEscape(name), nil)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("User-Agent", "vpnhub-updater")
+	req.Header.Set("Accept-Encoding", "identity")
+	if rng != "" {
+		req.Header.Set("Range", rng)
+	}
+	return passClient.Do(req)
+}
+
+// Older says whether version a comes before b; false if either is none.
+func Older(a, b string) bool {
+	_, x := parse(a)
+	_, y := parse(b)
+	return x && y && compare(a, b) < 0
+}
+
+// MinVersion checks the oldest app version an admin allows, and returns it
+// without the "v". One that is not out yet would lock everyone out.
+func MinVersion(v, newest string) (string, error) {
+	v = strings.TrimPrefix(strings.TrimSpace(v), "v")
+	if v == "" {
+		return "", nil
+	}
+	if _, ok := parse(v); !ok {
+		return "", fmt.Errorf("App 最低版本要寫成 3.6.1 這樣")
+	}
+	if newest != "" && compare(v, newest) > 0 {
+		return "", fmt.Errorf("App 最低版本 %s 還未推出，最新是 %s", v, newest)
+	}
+	return v, nil
 }
 
 func compare(a, b string) int {

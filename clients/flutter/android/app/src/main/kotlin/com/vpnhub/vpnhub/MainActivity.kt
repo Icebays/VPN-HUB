@@ -5,10 +5,12 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.VpnService
 import android.os.Build
+import androidx.core.content.FileProvider
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.EventChannel
 import io.flutter.plugin.common.MethodChannel
+import java.io.File
 
 class MainActivity : FlutterActivity() {
     companion object {
@@ -61,6 +63,17 @@ class MainActivity : FlutterActivity() {
                     result.success(null)
                 }
                 "status" -> result.success(CoreState.status)
+                "install" -> {
+                    val uri = FileProvider.getUriForFile(this, "$packageName.update", File(call.argument<String>("path") ?: ""))
+                    // The system asks, first for leave to install apps
+                    // from here if it has not been given.
+                    startActivity(
+                        Intent(Intent.ACTION_VIEW)
+                            .setDataAndType(uri, "application/vnd.android.package-archive")
+                            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION),
+                    )
+                    result.success(null)
+                }
                 "language" -> {
                     Language.set(this, call.argument<String>("code") ?: "")
                     result.success(null)

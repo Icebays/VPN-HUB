@@ -20,6 +20,8 @@ permissions:
 env:
   # The tag being released: the pushed tag, or the tag given to a manual run.
   RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
+  # Known only for a release (v3.6.1); the app cuts the "v".
+  APP_VERSION: ${{ startsWith(inputs.tag || github.ref_name, 'v') && (inputs.tag || github.ref_name) || '' }}
   CHECKOUT_REF: ${{ inputs.tag && format('refs/tags/{0}', inputs.tag) || github.sha }}
   SING_BOX_VERSION: "1.14.9"
   FLUTTER_VERSION: "3.50.3"
@@ -168,7 +170,7 @@ jobs:
           keyPassword=$KEY_PASSWORD
           EOT
       # One universal APK (phones and x86 emulators/tablets).
-      - run: flutter build apk --release --target-platform android-arm64,android-x64
+      - run: flutter build apk --release --target-platform android-arm64,android-x64 --dart-define=APP_VERSION=${{ env.APP_VERSION }}
       - name: Rename
         run: |
           mkdir -p out
@@ -220,7 +222,7 @@ jobs:
       - run: apple/select-xcode.sh
       - name: Build Vpnhubcore + HevSocks5Tunnel frameworks
         run: ios/scripts/build-frameworks.sh
-      - run: flutter build ios --release --no-codesign
+      - run: flutter build ios --release --no-codesign --dart-define=APP_VERSION=${{ env.APP_VERSION }}
       - name: Package unsigned IPA
         run: |
           mkdir -p out/Payload
@@ -309,7 +311,7 @@ jobs:
           go-version-file: clients/mobile-core/go.mod
           cache-dependency-path: clients/mobile-core/go.sum
       - run: scripts/fetch-cores.sh macos
-      - run: flutter build macos --release
+      - run: flutter build macos --release --dart-define=APP_VERSION=${{ env.APP_VERSION }}
       - name: Package DMG
         run: |
           mkdir -p out dmg
@@ -383,7 +385,7 @@ jobs:
           cache-dependency-path: clients/mobile-core/go.sum
       - run: scripts/fetch-cores.sh windows
         shell: bash
-      - run: flutter build windows --release
+      - run: flutter build windows --release --dart-define=APP_VERSION=${{ env.APP_VERSION }}
       - name: Package
         shell: pwsh
         run: |
@@ -437,7 +439,7 @@ jobs:
           go-version-file: clients/mobile-core/go.mod
           cache-dependency-path: clients/mobile-core/go.sum
       - run: scripts/fetch-cores.sh linux
-      - run: flutter build linux --release
+      - run: flutter build linux --release --dart-define=APP_VERSION=${{ env.APP_VERSION }}
       - run: |
           mkdir -p out
           tar -C build/linux/x64/release --transform 's|^bundle|VPN-HUB|' -czf out/VPN-HUB-Client-Linux.tar.gz bundle

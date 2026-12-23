@@ -49,6 +49,7 @@ type Server struct {
 	pend  pendingStore
 
 	routers routerWatch
+	passing passing
 
 	started  atomic.Pointer[core.PanelSettings] // what the listener started with
 	selfMu   sync.Mutex
@@ -79,6 +80,7 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("GET /s/{token}/info", noCache(http.HandlerFunc(s.handleSubInfo)))
 	mux.Handle("GET /s/{token}/wireguard.conf", noCache(http.HandlerFunc(s.handleSubWG)))
 	mux.Handle("GET /s/{token}/openvpn.ovpn", noCache(http.HandlerFunc(s.handleSubOVPN)))
+	mux.Handle("GET /s/{token}/android.apk", noCache(http.HandlerFunc(s.handleAndroidApp)))
 	mux.Handle("POST /s/{token}/report", noCache(http.HandlerFunc(s.handleSubReport)))
 	mux.Handle("POST /s/{token}/router", noCache(http.HandlerFunc(s.handleSubRouter)))
 	mux.Handle("GET /s/{token}/hop", noCache(http.HandlerFunc(s.handleSubHopGet)))

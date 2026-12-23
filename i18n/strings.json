@@ -5798,5 +5798,145 @@
 "主机和出口 IP",
 "",
 "Host and exit IP"
+],
+"VPN 意外停止（iPhone 系統代號 {}），會自動重新連接。": [
+"VPN 意外停止（iPhone 系统代码 {}），会自动重新连接。",
+"VPN 意外停咗（iPhone 系統代號 {}），會自動連返。",
+"The VPN stopped unexpectedly (iPhone system code {}) and will reconnect by itself."
+],
+"VPN 啟動失敗（iPhone 系統代號 {}），請再試一次。": [
+"VPN 启动失败（iPhone 系统代码 {}），请再试一次。",
+"VPN 開唔到（iPhone 系統代號 {}），請再試一次。",
+"The VPN could not start (iPhone system code {}). Try again."
+],
+"VPN 在 {} 左右意外停止，已自動重新連接": [
+"VPN 在 {} 左右意外停止，已自动重新连接",
+"VPN 喺 {} 左右意外停咗，已經自動連返",
+"The VPN stopped unexpectedly around {} and reconnected by itself"
+],
+"核心錯誤：{}": [
+"核心错误：{}",
+"核心錯誤：{}",
+"Core error: {}"
+],
+"iPhone 系統停止了 VPN": [
+"iPhone 系统停止了 VPN",
+"iPhone 系統停咗個 VPN",
+"iPhone's system stopped the VPN"
+],
+"原因不明": [
+"原因不明",
+"原因不明",
+"Cause unknown"
+],
+"{}。{}；運行了 {} 分鐘，記憶體 {} MB（最高 {} MB）。": [
+"{}。{}；运行了 {} 分钟，内存 {} MB（最高 {} MB）。",
+"{}。{}；行咗 {} 分鐘，記憶體 {} MB（最高 {} MB）。",
+"{}. {}; it had run for {} minutes, with {} MB of memory (at most {} MB)."
+],
+"App 版本太舊，{} 會斷開，請更新": [
+"App 版本太旧，{} 会断开，请更新",
+"App 版本太舊，{} 會斷開，請更新",
+"This version of the app is too old and disconnects at {}. Please update"
+],
+"App 版本太舊，已斷開": [
+"App 版本太旧，已断开",
+"App 版本太舊，已經斷開",
+"Disconnected: this version of the app is too old"
+],
+"這個版本太舊，不能連接": [
+"这个版本太旧，不能连接",
+"呢個版本太舊，唔可以連接",
+"This version is too old to connect"
+],
+"有新版本 {}": [
+"有新版本 {}",
+"有新版本 {}",
+"Version {} is available"
+],
+"管理員要求 {} 或以上，你用的是 {}。舊版有些功能可能用不到，亦可能有已修正的安全和連線問題。": [
+"管理员要求 {} 或以上，你用的是 {}。旧版有些功能可能用不了，也可能有已修正的安全和连接问题。",
+"管理員要求 {} 或以上，你用緊 {}。舊版有啲功能可能用唔到，亦可能有已經修正咗嘅安全同連線問題。",
+"Your admin asks for {} or later; you have {}. Some features may not work in an old version, and it may have security and connection problems that are fixed since."
+],
+"你用的是 {}。舊版有些功能可能用不到，亦可能有已修正的安全和連線問題。": [
+"你用的是 {}。旧版有些功能可能用不了，也可能有已修正的安全和连接问题。",
+"你用緊 {}。舊版有啲功能可能用唔到，亦可能有已經修正咗嘅安全同連線問題。",
+"You have {}. Some features may not work in an old version, and it may have security and connection problems that are fixed since."
+],
+"可以用到 {}，之後要更新才能連接。": [
+"可以用到 {}，之后要更新才能连接。",
+"可以用到 {}，之後要更新先連到。",
+"You can use it until {}. After that, update to connect."
+],
+"請向管理員索取新版本。": [
+"请向管理员索取新版本。",
+"請問管理員攞新版本。",
+"Ask your admin for the new version."
+],
+"先連 30 分鐘去更新": [
+"先连 30 分钟去更新",
+"先連 30 分鐘去更新",
+"Connect for 30 minutes to update"
+],
+"稍後": [
+"稍后",
+"遲啲先",
+"Later"
+],
+"更新用的 30 分鐘今日已用過，明天可以再用。": [
+"更新用的 30 分钟今天已用过，明天可以再用。",
+"更新用嘅 30 分鐘今日用咗喇，聽日可以再用。",
+"The 30 minutes for updating are used up for today. You can use them again tomorrow."
+],
+"App 最低版本要寫成 3.6.1 這樣": [
+"App 最低版本要写成 3.6.1 这样",
+"App 最低版本要寫成 3.6.1 咁",
+"Write the oldest app version like 3.6.1"
+],
+"App 最低版本 {} 還未推出，最新是 {}": [
+"App 最低版本 {} 还未推出，最新是 {}",
+"App 最低版本 {} 仲未推出，最新係 {}",
+"App version {} is not out yet. The newest is {}"
+],
+"這個 App 版本太舊，不能連接。舊版有些功能可能用不到，亦可能有已修正的安全和連線問題。請更新到 {} 或以上。 {}": [
+"这个 App 版本太旧，不能连接。旧版有些功能可能用不了，也可能有已修正的安全和连接问题。请更新到 {} 或以上。 {}",
+"呢個 App 版本太舊，唔可以連接。舊版有啲功能可能用唔到，亦可能有已經修正咗嘅安全同連線問題。請更新到 {} 或以上。 {}",
+"This version of the app is too old to connect. Some features may not work in an old version, and it may have security and connection problems that are fixed since. Update to {} or later. {}"
+],
+"你處於受限制網絡，連線可能受影響": [
+"你处于受限制网络，连接可能受影响",
+"你處於受限制網絡，連線可能受影響",
+"You're on a restricted network. Connections may be affected"
+],
+"你處於受限制網絡，此線路可能並不適用": [
+"你处于受限制网络，此线路可能并不适用",
+"你處於受限制網絡，呢條線路可能用唔到",
+"You're on a restricted network. This line may not work"
+],
+"下載中 {}%": [
+"下载中 {}%",
+"下載緊 {}%",
+"Downloading {}%"
+],
+"太多人正在下載，請稍後再試": [
+"太多人正在下载，请稍后再试",
+"太多人下載緊，請遲啲再試",
+"Too many downloads at once. Try again later"
+],
+"主機連不上 GitHub，請稍後再試": [
+"主机连不上 GitHub，请稍后再试",
+"主機連唔到 GitHub，請遲啲再試",
+"The host cannot reach GitHub. Try again later"
+],
+"GitHub 上還沒有這個版本，請稍後再試": [
+"GitHub 上还没有这个版本，请稍后再试",
+"GitHub 上仲未有呢個版本，請遲啲再試",
+"This version is not on GitHub yet. Try again later"
+],
+"版本不正確：{}": [
+"版本不正确：{}",
+"版本唔正確：{}",
+"Wrong version: {}"
 ]
 }

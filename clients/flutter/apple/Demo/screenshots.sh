@@ -267,6 +267,12 @@ if use "$iphone"; then
   shoot exits-light light connected home medium -hop YES -VPNHubSheet exits
   shoot exits-dark dark connected home medium -hop YES -VPNHubSheet exits
   shoot lines-light light connected home medium -VPNHubSheet lines
+  # A network that blocks VPNs, and an old version of the app.
+  shoot restricted-light light stopped home medium -restricted YES
+  shoot restricted-dark dark stopped home small -restricted YES
+  shoot restricted-lines light stopped home medium -restricted YES -VPNHubSheet lines
+  shoot update-light light stopped home medium -oldApp new
+  shoot update-dark dark stopped home medium -oldApp tooOld
   done_with
 fi
 
