@@ -1,4 +1,9 @@
 import SwiftUI
+#if os(macOS)
+import AppKit
+#else
+import UIKit
+#endif
 
 /// The two buttons over the map: the state at the leading edge, which
 /// grows in place into a card, and the line in use at the trailing one.
@@ -6,21 +11,27 @@ struct MapChips: View {
     @Binding var sheet: PanelSheet?
     var margins: EdgeInsets
     @Binding var open: Bool
+    /// The width of the row and of the line button.
+    @State private var row: CGFloat = 0
+    @State private var line: CGFloat = 0
 
     /// Closed at first, unless a screenshot run asks (`-statusCard YES`).
     static var openAtStart: Bool { UserDefaults.standard.bool(forKey: "statusCard") }
 
     var body: some View {
         HStack(alignment: .top, spacing: 8) {
-            StatusCard(open: open) { toggleStatus($open) }
-                .frame(maxWidth: .infinity, alignment: .leading)
+            StatusCard(open: open, room: row == 0 ? .infinity : row - line - 8) { toggleStatus($open) }
+                // From 0, so that the button never makes the row wider.
+                .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
             if !open {
                 // Its room first; the state shortens itself to fit.
                 LineChip { sheet = .lines }
-                    .layoutPriority(1)
+                    .fixedSize()
+                    .readWidth($line)
                     .transition(.opacity)
             }
         }
+        .readWidth($row)
         .padding(margins)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
     }
@@ -29,6 +40,28 @@ struct MapChips: View {
 private func toggleStatus(_ open: Binding<Bool>) {
     tapFeedback()
     withAnimation(.spring(response: 0.38, dampingFraction: 0.84)) { open.wrappedValue.toggle() }
+}
+
+private extension View {
+    func readWidth(_ width: Binding<CGFloat>) -> some View {
+        background(GeometryReader { g in
+            Color.clear
+                .onAppear { width.wrappedValue = g.size.width }
+                .onChange(of: g.size.width) { width.wrappedValue = $0 }
+        })
+    }
+}
+
+/// How wide [text] is in the state button.
+private func chipTextWidth(_ text: String) -> CGFloat {
+    #if os(macOS)
+    let size = NSFont.preferredFont(forTextStyle: .subheadline).pointSize
+    let font = NSFont.systemFont(ofSize: size, weight: .semibold)
+    #else
+    let size = UIFont.preferredFont(forTextStyle: .subheadline).pointSize
+    let font = UIFont.systemFont(ofSize: size, weight: .semibold)
+    #endif
+    return ceil((text as NSString).size(withAttributes: [.font: font]).width)
 }
 
 extension View {
@@ -93,6 +126,8 @@ struct ConnectionInfo: Equatable {
 struct StatusCard: View {
     @EnvironmentObject var model: AppModel
     let open: Bool
+    /// The width the closed button may take.
+    let room: CGFloat
     let toggle: () -> Void
     @State private var info = ConnectionInfo()
 
@@ -108,14 +143,10 @@ struct StatusCard: View {
                     if open {
                         Text(text).lineLimit(1).minimumScaleFactor(0.8)
                         Spacer(minLength: 8)
-                    } else {
+                    } else if let short = [text, place ?? phase.title].first(where: { chipTextWidth($0) + 74 <= room }) {
                         // Beside the line button in a narrow space: just
                         // the place, or only the symbol.
-                        ViewThatFits(in: .horizontal) {
-                            Text(text).lineLimit(1)
-                            Text(place ?? phase.title).lineLimit(1)
-                            Color.clear.frame(width: 0, height: 0)
-                        }
+                        Text(short).lineLimit(1).fixedSize()
                     }
                     Image(systemName: "chevron.down")
                         .font(.caption.weight(.bold))
