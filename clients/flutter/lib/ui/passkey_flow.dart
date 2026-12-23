@@ -6,6 +6,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../controller.dart';
 import '../server_admin.dart';
+import '../i18n.dart';
 
 /// Opens a panel page in the browser: Custom Tabs on Android (passkeys
 /// work there and the page can return with vpnhub://), the default
@@ -24,7 +25,7 @@ Future<AdminServer?> finishWithPasskey(BuildContext context, AppController c, Ad
   final wait = c.waitPasskey(ticket);
   if (!await openPanelPage(url)) {
     wait.ignore();
-    throw const AdminException('無法打開瀏覽器');
+    throw AdminException(tr('無法打開瀏覽器'));
   }
   if (!context.mounted) return wait;
   final nav = Navigator.of(context, rootNavigator: true);
@@ -58,19 +59,19 @@ Future<AdminServer?> finishWithPasskey(BuildContext context, AppController c, Ad
       context: context,
       barrierDismissible: false,
       builder: (ctx) => AlertDialog(
-        title: const Text('用通行密鑰確認'),
-        content: const Column(
+        title: Text(tr('用通行密鑰確認')),
+        content: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text('瀏覽器已打開面板的確認頁。按「使用通行密鑰」，用指紋、面容或螢幕鎖確認，然後回到這裏。'),
+            Text(tr('瀏覽器已打開面板的確認頁。按「使用通行密鑰」，用指紋、面容或螢幕鎖確認，然後回到這裏。')),
             SizedBox(height: 18),
             Center(child: CircularProgressIndicator()),
           ],
         ),
         actions: [
-          TextButton(onPressed: () => openPanelPage(url), child: const Text('再打開確認頁')),
-          TextButton(onPressed: () => close(null), child: const Text('取消')),
+          TextButton(onPressed: () => openPanelPage(url), child: Text(tr('再打開確認頁'))),
+          TextButton(onPressed: () => close(null), child: Text(tr('取消'))),
         ],
       ),
     );

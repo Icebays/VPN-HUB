@@ -1,0 +1,3 @@
+"NSCameraUsageDescription" = "用於掃描訂閱二維碼";
+"NFCReaderUsageDescription" = "用 NFC 從管理員的手機或貼紙取得訂閱，或把訂閱寫入 NFC 貼紙";
+"NSLocalNetworkUsageDescription" = "用來尋找和控制區域網絡上的 VPN-HUB 路由器，並在路由器的網絡上自動暫停本機 VPN。";

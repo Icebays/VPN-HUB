@@ -14,6 +14,7 @@ import 'hop_page.dart';
 import 'world_map.dart';
 import 'router_page.dart';
 import 'theme.dart';
+import '../i18n.dart';
 
 /// The connect screen: a world map filling the whole screen (the servers,
 /// where this device is, the line to the server in use), the logo
@@ -57,7 +58,7 @@ List<Widget> activityList(BuildContext context, AppController controller) {
   if (ev.isEmpty) return const [];
   String hm(DateTime t) => '${t.hour.toString().padLeft(2, '0')}:${t.minute.toString().padLeft(2, '0')}';
   return [
-    const SectionTitle('最近動態'),
+    SectionTitle(tr('最近動態')),
     Card(
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
@@ -350,7 +351,7 @@ class _MapState extends State<_Map> {
       final spot = Spot(country: ex.country);
       final where = ex.lat != null && ex.lon != null ? LatLon(ex.lon!, ex.lat!) : w.locate(spot);
       if (where != null) {
-        exitPin = MapPin(id: 'exit:${ex.id}', at: where, label: '出口 ${hopExitLabel(ex, ex.country == null ? null : w.countryName(spot))}');
+        exitPin = MapPin(id: 'exit:${ex.id}', at: where, label: tr('出口 {}', [hopExitLabel(ex, ex.country == null ? null : w.countryName(spot))]));
       }
     }
     final phase = switch (widget.state) {
@@ -430,7 +431,7 @@ class _MapCaption extends StatelessWidget {
             Icon(_icon(state), size: 15, color: tone),
             const SizedBox(width: 6),
             Text(
-              on ? '經$place連線' : '你在$place',
+              on ? tr('經{}連線', [place]) : tr('你在{}', [place]),
               style: Theme.of(context).textTheme.labelLarge?.copyWith(color: Hue.text, fontWeight: FontWeight.w600),
             ),
           ],
@@ -457,7 +458,7 @@ class _Header extends StatelessWidget {
       child: Row(
         children: [
           if (sidebar)
-            Text('連接', style: Theme.of(context).textTheme.headlineSmall)
+            Text(tr('連接'), style: Theme.of(context).textTheme.headlineSmall)
           else ...[
             const BrandMark(size: 34, tile: true),
             const SizedBox(width: 10),
@@ -470,7 +471,7 @@ class _Header extends StatelessWidget {
           if (pill) _LinePill(controller: controller),
           if (controller.connected)
             IconButton(
-              tooltip: '重新偵測線路',
+              tooltip: tr('重新偵測線路'),
               onPressed: controller.evaluating ? null : controller.evaluate,
               icon: controller.evaluating
                   ? SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: Hue.accent))
@@ -512,10 +513,10 @@ class _Empty extends StatelessWidget {
       children: [
         const BrandMark(size: 88, tile: true),
         const SizedBox(height: 22),
-        Text('還沒有訂閱', style: Theme.of(context).textTheme.titleLarge),
+        Text(tr('還沒有訂閱'), style: Theme.of(context).textTheme.titleLarge),
         const SizedBox(height: 8),
         Text(
-          '在「訂閱」頁掃描管理員給你的二維碼，\n或貼上 vpnhub:// 鏈接。',
+          tr('在「訂閱」頁掃描管理員給你的二維碼，\n或貼上 vpnhub:// 鏈接。'),
           textAlign: TextAlign.center,
           style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: Hue.muted, height: 1.5),
         ),
@@ -556,13 +557,13 @@ IconData _icon(_State s) => switch (s) {
 };
 
 String _title(_State s) => switch (s) {
-  _State.on => '已受保護',
-  _State.routerPaused => '由路由器保護',
-  _State.paused => '已暫停',
-  _State.connecting => '連接中…',
-  _State.stopping => '斷開中…',
-  _State.error => '連接失敗',
-  _State.off => '未受保護',
+  _State.on => tr('已受保護'),
+  _State.routerPaused => tr('由路由器保護'),
+  _State.paused => tr('已暫停'),
+  _State.connecting => tr('連接中…'),
+  _State.stopping => tr('斷開中…'),
+  _State.error => tr('連接失敗'),
+  _State.off => tr('未受保護'),
 };
 
 // ---------- line button (top right) ----------
@@ -576,11 +577,11 @@ class _LinePill extends StatelessWidget {
     final c = controller;
     final t = Theme.of(context).textTheme;
     final (text, color) = switch (c.connected ? c.diagnosis?.condition ?? NetCondition.unknown : NetCondition.unknown) {
-      NetCondition.normal => ('網絡正常', Hue.ok),
-      NetCondition.udpRestricted => ('UDP 受限', Hue.amber),
-      NetCondition.serverUnreachable => ('伺服器無法連接', Hue.coral),
-      NetCondition.offline => ('沒有網絡', Hue.coral),
-      NetCondition.unknown => (c.connected ? '偵測中' : '未連接', Hue.muted),
+      NetCondition.normal => (tr('網絡正常'), Hue.ok),
+      NetCondition.udpRestricted => (tr('UDP 受限'), Hue.amber),
+      NetCondition.serverUnreachable => (tr('伺服器無法連接'), Hue.coral),
+      NetCondition.offline => (tr('沒有網絡'), Hue.coral),
+      NetCondition.unknown => (c.connected ? tr('偵測中') : tr('未連接'), Hue.muted),
     };
     final mode = c.settings.selection;
     final current = c.selectedNode == 'auto' ? c.autoNode : c.selectedNode;
@@ -588,13 +589,13 @@ class _LinePill extends StatelessWidget {
     final name = node != null
         ? NodeInfo.protoLabel(node.proto)
         : switch (mode) {
-            SelectionMode.smart => '智能選擇',
-            SelectionMode.auto => '最低延遲',
-            SelectionMode.manual => '手動選擇',
+            SelectionMode.smart => tr('智能選擇'),
+            SelectionMode.auto => tr('最低延遲'),
+            SelectionMode.manual => tr('手動選擇'),
           };
     return Semantics(
       button: true,
-      label: '線路：$name，$text',
+      label: tr('線路：{}，{}', [name, text]),
       excludeSemantics: true,
       child: Material(
         color: Hue.card.withValues(alpha: .9),
@@ -618,7 +619,7 @@ class _LinePill extends StatelessWidget {
                       Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          Text('線路', style: t.labelSmall?.copyWith(color: Hue.muted, height: 1.1)),
+                          Text(tr('線路'), style: t.labelSmall?.copyWith(color: Hue.muted, height: 1.1)),
                           const SizedBox(width: 5),
                           Container(
                             width: 6,
@@ -664,10 +665,10 @@ Future<void> showNetworkSheet(BuildContext context, AppController c) => showModa
         controller: scroll,
         padding: EdgeInsets.fromLTRB(18, 0, 18, MediaQuery.paddingOf(context).bottom + 18),
         children: [
-          Text('線路', style: Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w700)),
+          Text(tr('線路'), style: Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w700)),
           const SizedBox(height: 14),
           NodeList(controller: c, onPicked: () => Navigator.of(context).pop()),
-          const SectionTitle('網絡'),
+          SectionTitle(tr('網絡')),
           _NetworkCard(controller: c),
           ...activityList(context, c),
         ],
@@ -721,25 +722,25 @@ class _VpnBoxState extends State<_VpnBox> {
 
     final Widget sub = switch (s) {
       _State.on => _Uptime(since: c.connectedSince),
-      _State.routerPaused => Text('「${c.lanRouter?.name ?? '路由器'}」已為整個網絡翻牆，離開後自動恢復'),
-      _State.paused => Text('${hm(c.pausedUntil!)} 自動恢復'),
-      _State.connecting => const Text('正在建立加密通道'),
-      _State.stopping => const Text('正在關閉加密通道'),
-      _State.error => const Text('請重試，或換一條線路'),
-      _State.off => const Text('你的網絡流量沒有受到保護'),
+      _State.routerPaused => Text(tr('「{}」已為整個網絡翻牆，離開後自動恢復', [c.lanRouter?.name ?? tr('路由器')])),
+      _State.paused => Text(tr('{} 自動恢復', [hm(c.pausedUntil!)])),
+      _State.connecting => Text(tr('正在建立加密通道')),
+      _State.stopping => Text(tr('正在關閉加密通道')),
+      _State.error => Text(tr('請重試，或換一條線路')),
+      _State.off => Text(tr('你的網絡流量沒有受到保護')),
     };
-    const pauses = [(Duration(minutes: 15), '暫停 15 分鐘'), (Duration(minutes: 30), '暫停 30 分鐘'), (Duration(hours: 2), '暫停 2 小時')];
+    final pauses = [(Duration(minutes: 15), tr('暫停 15 分鐘')), (Duration(minutes: 30), tr('暫停 30 分鐘')), (Duration(hours: 2), tr('暫停 2 小時'))];
     final hosts = c.profiles.length;
     final Widget actions = switch (s) {
       _State.on => Row(
         children: [
           Expanded(
-            child: GlassAction(label: '斷開', symbol: 'power', icon: Icons.power_settings_new, onPressed: c.busy ? null : c.toggle),
+            child: GlassAction(label: tr('斷開'), symbol: 'power', icon: Icons.power_settings_new, onPressed: c.busy ? null : c.toggle),
           ),
           const SizedBox(width: 12),
           Expanded(
             child: GlassMenuAction(
-              label: '暫停',
+              label: tr('暫停'),
               symbol: 'pause.fill',
               icon: Icons.pause,
               enabled: !c.busy,
@@ -752,20 +753,20 @@ class _VpnBoxState extends State<_VpnBox> {
       _State.paused || _State.routerPaused => Row(
         children: [
           Expanded(
-            child: GlassAction(label: '立即恢復', symbol: 'play.fill', icon: Icons.play_arrow, prominent: true, onPressed: c.busy ? null : c.resume),
+            child: GlassAction(label: tr('立即恢復'), symbol: 'play.fill', icon: Icons.play_arrow, prominent: true, onPressed: c.busy ? null : c.resume),
           ),
           const SizedBox(width: 12),
           Expanded(
-            child: GlassAction(label: '斷開', onPressed: c.busy ? null : () => c.disconnect(user: true)),
+            child: GlassAction(label: tr('斷開'), onPressed: c.busy ? null : () => c.disconnect(user: true)),
           ),
         ],
       ),
       _ => GlassAction(
         label: switch (s) {
-          _State.connecting => '連接中…',
-          _State.stopping => '斷開中…',
-          _State.error => '重試',
-          _ => '連接',
+          _State.connecting => tr('連接中…'),
+          _State.stopping => tr('斷開中…'),
+          _State.error => tr('重試'),
+          _ => tr('連接'),
         },
         symbol: 'power',
         prominent: true,
@@ -828,9 +829,9 @@ class _VpnBoxState extends State<_VpnBox> {
             const Divider(indent: 12, endIndent: 12),
             _PickRow(
               icon: Icons.dns_outlined,
-              label: '主機',
+              label: tr('主機'),
               title: p.name,
-              sub: hosts > 1 ? '${host()} · 共 $hosts 部主機' : host(),
+              sub: hosts > 1 ? tr('{} · 共 {} 部主機', [host(), hosts]) : host(),
               onTap: () => showHostPicker(context, c),
             ),
             if (p.hopEnabled) ...[const Divider(indent: 60, endIndent: 12), _CountryRow(controller: c)],
@@ -883,7 +884,7 @@ class _UptimeState extends State<_Uptime> {
     return Text.rich(
       TextSpan(
         children: [
-          const TextSpan(text: '已連接'),
+          TextSpan(text: tr('已連接')),
           TextSpan(
             text: '  $clock',
             style: TextStyle(color: Hue.text, fontWeight: FontWeight.w600, fontFeatures: const [FontFeature.tabularFigures()]),
@@ -967,15 +968,15 @@ class _CountryRow extends StatelessWidget {
     return _PickRow(
       leading: FlagIcon(e?.country, width: 30),
       icon: Icons.public,
-      label: '國家',
-      title: e == null ? '不經其他國家' : hopExitLabel(e, e.country == null ? null : World.loaded?.countryName(Spot(country: e.country))),
+      label: tr('國家'),
+      title: e == null ? tr('不經其他國家') : hopExitLabel(e, e.country == null ? null : World.loaded?.countryName(Spot(country: e.country))),
       sub: e == null
-          ? '經主機再連去其他國家，按此選擇'
+          ? tr('經主機再連去其他國家，按此選擇')
           : e.error != null
-          ? '出口未能連線'
+          ? tr('出口未能連線')
           : off
-          ? '這部裝置已關閉多跳'
-          : '${e.providerLabel}${e.load == null ? '' : ' · 負載 ${e.load}%'}',
+          ? tr('這部裝置已關閉多跳')
+          : '${e.providerLabel}${e.load == null ? '' : tr(' · 負載 {}%', [e.load])}',
       onTap: () => pickHopExit(context, c),
     );
   }
@@ -995,7 +996,7 @@ Future<void> showHostPicker(BuildContext context, AppController c) => showModalB
         shrinkWrap: true,
         padding: EdgeInsets.fromLTRB(18, 0, 18, MediaQuery.paddingOf(context).bottom + 18),
         children: [
-          Text('選擇主機', style: t.titleLarge),
+          Text(tr('選擇主機'), style: t.titleLarge),
           const SizedBox(height: 14),
           Card(
             color: Hue.raised.withValues(alpha: .55),
@@ -1018,7 +1019,7 @@ Future<void> showHostPicker(BuildContext context, AppController c) => showModalB
           ),
           Padding(
             padding: const EdgeInsets.fromLTRB(4, 12, 4, 0),
-            child: Text(c.connected ? '換主機後會自動重新連接。' : '在「訂閱」頁可以加入更多主機。', style: t.bodySmall),
+            child: Text(c.connected ? tr('換主機後會自動重新連接。') : tr('在「訂閱」頁可以加入更多主機。'), style: t.bodySmall),
           ),
         ],
       );
@@ -1050,7 +1051,7 @@ class _HostRow extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(profile.name, style: t.bodyLarge?.copyWith(fontWeight: FontWeight.w600)),
-                  Text('$host · ${profile.nodes.length} 條線路', style: t.bodySmall),
+                  Text(tr('{} · {} 條線路', [host, profile.nodes.length]), style: t.bodySmall),
                 ],
               ),
             ),
@@ -1079,7 +1080,7 @@ Future<void> showLinePicker(BuildContext context, AppController c) => showModalB
           controller: scroll,
           padding: EdgeInsets.fromLTRB(18, 0, 18, MediaQuery.paddingOf(context).bottom + 18),
           children: [
-            Text('選擇線路', style: t.titleLarge?.copyWith(fontWeight: FontWeight.w700)),
+            Text(tr('選擇線路'), style: t.titleLarge?.copyWith(fontWeight: FontWeight.w700)),
             const SizedBox(height: 14),
             _ModeSelector(controller: c),
             const SizedBox(height: 16),
@@ -1087,7 +1088,7 @@ Future<void> showLinePicker(BuildContext context, AppController c) => showModalB
             if (!c.connected)
               Padding(
                 padding: const EdgeInsets.fromLTRB(4, 12, 4, 0),
-                child: Text('連接後可以手動選擇線路。', style: t.bodySmall),
+                child: Text(tr('連接後可以手動選擇線路。'), style: t.bodySmall),
               ),
           ],
         );
@@ -1105,7 +1106,7 @@ class _ModeSelector extends StatelessWidget {
     final c = controller;
     const modes = [SelectionMode.smart, SelectionMode.auto, SelectionMode.manual];
     return GlassSegments(
-      labels: const ['智能', '最低延遲', '手動'],
+      labels: [tr('智能'), tr('最低延遲'), tr('手動')],
       index: modes.indexOf(c.settings.selection),
       onChanged: (i) {
         c.settings.selection = modes[i];
@@ -1166,7 +1167,7 @@ class NodeList extends StatelessWidget {
         if (c.connected && c.settings.selection == SelectionMode.manual)
           Padding(
             padding: const EdgeInsets.fromLTRB(4, 10, 4, 0),
-            child: Text('手動模式：App 不會自動切換線路。', style: Theme.of(context).textTheme.bodySmall),
+            child: Text(tr('手動模式：App 不會自動切換線路。'), style: Theme.of(context).textTheme.bodySmall),
           ),
       ],
     );
@@ -1212,14 +1213,14 @@ class _RouterCard extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(r.setup ? '找到新路由器' : 'VPN-HUB 路由器「${r.name}」', style: t.titleSmall),
+                    Text(r.setup ? tr('找到新路由器') : tr('VPN-HUB 路由器「{}」', [r.name]), style: t.titleSmall),
                     const SizedBox(height: 2),
                     Text(
                       r.setup
                           ? (r.model.isEmpty ? r.host : r.model)
                           : paired != null
-                          ? '已配對'
-                          : '配對後可在 App 控制路由器',
+                          ? tr('已配對')
+                          : tr('配對後可在 App 控制路由器'),
                       style: t.bodySmall?.copyWith(color: Hue.muted),
                     ),
                   ],
@@ -1227,10 +1228,10 @@ class _RouterCard extends StatelessWidget {
               ),
               Text(
                 r.setup
-                    ? '開始設定'
+                    ? tr('開始設定')
                     : paired != null
-                    ? '管理'
-                    : '配對',
+                    ? tr('管理')
+                    : tr('配對'),
                 style: t.labelLarge?.copyWith(color: Hue.accent),
               ),
               Icon(Icons.chevron_right, color: Hue.muted),
@@ -1254,19 +1255,23 @@ class _NetworkCard extends StatelessWidget {
     final t = Theme.of(context).textTheme;
     final d = c.diagnosis;
     final (condText, condColor, condHelp) = switch (c.connected ? d?.condition ?? NetCondition.unknown : NetCondition.unknown) {
-      NetCondition.normal => ('正常', Hue.accent, null),
-      NetCondition.udpRestricted => ('UDP 受限', Hue.amber, '這個網絡限制 UDP，已改用 TCP 協議（VLESS、Shadowsocks、VMess）。'),
-      NetCondition.serverUnreachable => ('伺服器無法連接', Hue.coral, '本機可以上網，但所有線路都失敗：伺服器 IP 可能被封鎖。恢復連接後會自動通知管理員。'),
-      NetCondition.offline => ('本機沒有網絡', Hue.coral, '請檢查 Wi-Fi 或流動數據。'),
-      NetCondition.unknown => (c.connected ? '偵測中…' : '未偵測', Hue.muted, null),
+      NetCondition.normal => (tr('正常'), Hue.accent, null),
+      NetCondition.udpRestricted => (tr('UDP 受限'), Hue.amber, tr('這個網絡限制 UDP，已改用 TCP 協議（VLESS、Shadowsocks、VMess）。')),
+      NetCondition.serverUnreachable => (tr('伺服器無法連接'), Hue.coral, tr('本機可以上網，但所有線路都失敗：伺服器 IP 可能被封鎖。恢復連接後會自動通知管理員。')),
+      NetCondition.offline => (tr('本機沒有網絡'), Hue.coral, tr('請檢查 Wi-Fi 或流動數據。')),
+      NetCondition.unknown => (c.connected ? tr('偵測中…') : tr('未偵測'), Hue.muted, null),
     };
     final net =
-        const {'wifi': ('Wi-Fi', Icons.wifi), 'cellular': ('流動數據', Icons.signal_cellular_alt), 'ethernet': ('有線網絡', Icons.settings_ethernet)}[c.networkType] ??
-        ('網絡', Icons.language);
+        {
+          'wifi': ('Wi-Fi', Icons.wifi),
+          'cellular': (tr('流動數據'), Icons.signal_cellular_alt),
+          'ethernet': (tr('有線網絡'), Icons.settings_ethernet),
+        }[c.networkType] ??
+        (tr('網絡'), Icons.language);
     String ago(DateTime? t) {
-      if (t == null) return '尚未偵測。';
+      if (t == null) return tr('尚未偵測。');
       final m = DateTime.now().difference(t).inMinutes;
-      return m < 1 ? '剛剛偵測過。' : '$m 分鐘前偵測。';
+      return m < 1 ? tr('剛剛偵測過。') : tr('{} 分鐘前偵測。', [m]);
     }
 
     return Card(
@@ -1306,9 +1311,9 @@ class _NetworkCard extends StatelessWidget {
             _ModeSelector(controller: c),
             const SizedBox(height: 10),
             Text(switch (c.settings.selection) {
-              SelectionMode.smart => '按成功率、延遲、穩定度和防識別能力為目前網絡挑選協議，網絡變更時重新評估。${c.connected ? ago(c.lastEvaluated) : ''}',
-              SelectionMode.auto => '只按延遲挑選最快的線路。',
-              SelectionMode.manual => '使用你在線路列表點選的線路。',
+              SelectionMode.smart => tr('按成功率、延遲、穩定度和防識別能力為目前網絡挑選協議，網絡變更時重新評估。{}', [c.connected ? ago(c.lastEvaluated) : '']),
+              SelectionMode.auto => tr('只按延遲挑選最快的線路。'),
+              SelectionMode.manual => tr('使用你在線路列表點選的線路。'),
             }, style: t.bodySmall?.copyWith(height: 1.5)),
           ],
         ),
@@ -1345,7 +1350,7 @@ class _NodeRow extends StatelessWidget {
     } else if (!measured) {
       latency = Text('—', style: t.bodySmall);
     } else if (delay == null) {
-      latency = Text('逾時', style: t.bodyMedium?.copyWith(color: Hue.coral));
+      latency = Text(tr('逾時'), style: t.bodyMedium?.copyWith(color: Hue.coral));
     } else {
       latency = Text(
         '$delay ms',
@@ -1382,10 +1387,10 @@ class _NodeRow extends StatelessWidget {
                     crossAxisAlignment: WrapCrossAlignment.center,
                     children: [
                       Text('${node.network.toUpperCase()} ${node.portLabel}', style: t.bodySmall),
-                      if (best) Tag('最佳', color: Hue.accent),
-                      if (suspect) Tag('疑似被封', color: Hue.coral),
-                      if (udpBlocked) Tag('UDP 受限', color: Hue.coral),
-                      if (node.isTunnel && !suspect) const Tag('易被識別'),
+                      if (best) Tag(tr('最佳'), color: Hue.accent),
+                      if (suspect) Tag(tr('疑似被封'), color: Hue.coral),
+                      if (udpBlocked) Tag(tr('UDP 受限'), color: Hue.coral),
+                      if (node.isTunnel && !suspect) Tag(tr('易被識別')),
                     ],
                   ),
                 ],

@@ -16,6 +16,7 @@ import 'geo.dart';
 import 'models.dart';
 import 'router_client.dart';
 import 'server_admin.dart';
+import 'i18n.dart';
 
 const _channel = MethodChannel('vpnhub/app');
 
@@ -129,6 +130,7 @@ class NativeBridge {
       'me': _at(c.me),
       'mePlace': c.me == null ? null : _world?.countryName(c.me!),
       'settings': c.settings.toJson(),
+      'lang': lang.code,
       'selectedNode': c.selectedNode,
       'autoNode': c.autoNode,
       // -1: the last test failed; absent: not tested.
@@ -163,11 +165,11 @@ class NativeBridge {
     };
   }
 
-  Profile _profile(Object? id) => c.profiles.firstWhere((p) => p.id == id, orElse: () => throw const _Fail('找不到這個訂閱'));
+  Profile _profile(Object? id) => c.profiles.firstWhere((p) => p.id == id, orElse: () => throw _Fail(tr('找不到這個訂閱')));
 
-  AdminServer _server(Object? id) => c.servers.firstWhere((s) => s.id == id, orElse: () => throw const _Fail('找不到這部伺服器'));
+  AdminServer _server(Object? id) => c.servers.firstWhere((s) => s.id == id, orElse: () => throw _Fail(tr('找不到這部伺服器')));
 
-  PairedRouter _router(Object? id) => c.routers.firstWhere((r) => r.id == id, orElse: () => throw const _Fail('找不到這部路由器'));
+  PairedRouter _router(Object? id) => c.routers.firstWhere((r) => r.id == id, orElse: () => throw _Fail(tr('找不到這部路由器')));
 
   Future<Object?> _handle(MethodCall call) async {
     final a = (call.arguments as Map?)?.cast<String, Object?>() ?? const {};
@@ -225,7 +227,7 @@ class NativeBridge {
         if (host == 'router') {
           final r = await c.pairRouterLink(link);
           await c.scanRouter();
-          return '已和路由器「${r.name}」配對';
+          return tr('已和路由器「{}」配對', [r.name]);
         }
         // The passkey page returning: the sign-in finishes through
         // adminPasskeyWait, which is already waiting.
@@ -233,13 +235,13 @@ class NativeBridge {
         if (host == 'admin') {
           try {
             final s = await c.addServerLink(link);
-            return '已加入管理：${s.name}';
+            return tr('已加入管理：{}', [s.name]);
           } on AdminException catch (e) {
             throw PlatformException(code: e.code ?? 'failed', message: e.message, details: e.details);
           }
         }
         final p = await c.importLink(link);
-        return '已導入：${p.name}';
+        return tr('已導入：{}', [p.name]);
       case 'selectNode':
         await c.selectNode(a['tag'] as String);
       case 'hopExits':
@@ -251,6 +253,8 @@ class NativeBridge {
         await c.setHopMode(HopMode.values.firstWhere((m) => m.name == a['mode'], orElse: () => HopMode.all), [
           for (final d in (a['domains'] as List?) ?? const []) '$d',
         ]);
+      case 'setLanguage':
+        await c.setLanguage(a['code'] as String? ?? '');
       case 'setSettings':
         final s = c.settings;
         final j = {...s.toJson(), ...((a['values'] as Map?)?.cast<String, Object?>() ?? const {})};
@@ -301,7 +305,7 @@ class NativeBridge {
         // The panel API: {id, method, path, body}; QR codes as bytes.
         final s = _server(a['id']);
         final path = a['path'] as String;
-        if (!path.startsWith('/api/')) throw const _Fail('不支援的操作');
+        if (!path.startsWith('/api/')) throw _Fail(tr('不支援的操作'));
         try {
           if (a['bytes'] == true) return await c.admin(s).bytes(path);
           final body = a['json'] is String ? jsonDecode(a['json'] as String) : a['body'];

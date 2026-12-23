@@ -8,12 +8,13 @@ import 'package:qr/qr.dart';
 import '../router_client.dart';
 import 'settings_kit.dart';
 import 'theme.dart';
+import '../i18n.dart';
 
 typedef Json = Map<String, dynamic>;
 
 List<Json> jsonList(Object? v) => [for (final e in (v as List?) ?? const []) (e as Map).cast<String, dynamic>()];
 
-const encryptionNames = {'psk2': 'WPA2', 'sae-mixed': 'WPA2 / WPA3', 'sae': 'WPA3', 'none': '不加密'};
+Map<String, String> get encryptionNames => {'psk2': 'WPA2', 'sae-mixed': 'WPA2 / WPA3', 'sae': 'WPA3', 'none': tr('不加密')};
 const bandNames = {'2g': '2.4 GHz', '5g': '5 GHz', '6g': '6 GHz'};
 
 /// "HE80" → "80 MHz".
@@ -80,27 +81,27 @@ class _KeepChangeState extends State<_KeepChange> {
     final left = math.max(0, _end.difference(DateTime.now()).inSeconds);
     final over = _failed != null || left == 0;
     return AlertDialog(
-      title: Text(over ? '已還原舊設定' : '重新連接 Wi-Fi'),
+      title: Text(over ? tr('已還原舊設定') : tr('重新連接 Wi-Fi')),
       content: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           if (over)
-            Text(_failed ?? '沒有裝置用新設定連回來，路由器已還原。')
+            Text(_failed ?? tr('沒有裝置用新設定連回來，路由器已還原。'))
           else ...[
-            Text(widget.ssid == null ? '連回路由器後，新設定會自動保留。' : '到系統設定連接「${widget.ssid}」。連上後，新設定會自動保留。'),
+            Text(widget.ssid == null ? tr('連回路由器後，新設定會自動保留。') : tr('到系統設定連接「{}」。連上後，新設定會自動保留。', [widget.ssid])),
             if (widget.wifiKey?.isNotEmpty ?? false)
               TextButton.icon(
                 onPressed: () => Clipboard.setData(ClipboardData(text: widget.wifiKey!)),
                 icon: const Icon(Icons.copy, size: 18),
-                label: const Text('複製密碼'),
+                label: Text(tr('複製密碼')),
               ),
             const SizedBox(height: 12),
-            Text('${left ~/ 60}:${(left % 60).toString().padLeft(2, '0')} 後還原', style: TextStyle(color: Hue.muted)),
+            Text(tr('{}:{} 後還原', [left ~/ 60, (left % 60).toString().padLeft(2, '0')]), style: TextStyle(color: Hue.muted)),
           ],
         ],
       ),
-      actions: [TextButton(onPressed: () => Navigator.pop(context, false), child: Text(over ? '好' : '關閉'))],
+      actions: [TextButton(onPressed: () => Navigator.pop(context, false), child: Text(over ? tr('好') : tr('關閉')))],
     );
   }
 }
@@ -168,7 +169,7 @@ class _WifiPageState extends RouterFormState<WifiPage> {
 
   Future<void> _save() async {
     final bands = _bands!, first = bands.first;
-    if (!await confirm(context, '更改 Wi-Fi？', '所有裝置會斷開，要用新設定重新連接。', '更改')) return;
+    if (!await confirm(context, tr('更改 Wi-Fi？'), tr('所有裝置會斷開，要用新設定重新連接。'), tr('更改'))) return;
     Json? pending;
     final ok = await run(() async {
       final r = await widget.api.post('wifi', {
@@ -194,35 +195,35 @@ class _WifiPageState extends RouterFormState<WifiPage> {
       final kept = await keepChange(context, widget.api, pending!, ssid: first.ssid.text.trim(), key: first.encryption == 'none' ? null : first.key.text);
       if (!mounted) return;
       if (!kept) return _load();
-      say('Wi-Fi 已更改');
+      say(tr('Wi-Fi 已更改'));
     }
     Navigator.pop(context, true);
   }
 
   List<Widget> _identity(_Band b) => [
-    FieldRow('名稱', b.ssid, maxLength: 32),
-    if (b.encryption != 'none') FieldRow('密碼', b.key, maxLength: 63),
+    FieldRow(tr('名稱'), b.ssid, maxLength: 32),
+    if (b.encryption != 'none') FieldRow(tr('密碼'), b.key, maxLength: 63),
     PickRow(
-      '加密',
+      tr('加密'),
       options: {
         for (final e in (b.j['encryptions'] as List? ?? const ['psk2'])) e as String: encryptionNames[e] ?? e,
       },
       value: b.encryption,
       onChanged: (v) => setState(() => b.encryption = v),
     ),
-    SwitchRow('隱藏名稱', value: b.hidden, onChanged: (v) => setState(() => b.hidden = v)),
+    SwitchRow(tr('隱藏名稱'), value: b.hidden, onChanged: (v) => setState(() => b.hidden = v)),
   ];
 
   List<Widget> _radio(_Band b) => [
     PickRow(
-      '頻道',
-      options: {'auto': '自動', for (final c in (b.j['channels'] as List? ?? const [])) '$c': '$c', if (b.channel != 'auto') b.channel: b.channel},
+      tr('頻道'),
+      options: {'auto': tr('自動'), for (final c in (b.j['channels'] as List? ?? const [])) '$c': '$c', if (b.channel != 'auto') b.channel: b.channel},
       value: b.channel,
       onChanged: (v) => setState(() => b.channel = v),
     ),
     if ((b.j['htmodes'] as List? ?? const []).isNotEmpty)
       PickRow(
-        '頻道闊度',
+        tr('頻道闊度'),
         options: {for (final m in b.j['htmodes'] as List) m as String: widthName(m), if (b.htmode.isNotEmpty) b.htmode: widthName(b.htmode)},
         value: b.htmode,
         onChanged: (v) => setState(() => b.htmode = v),
@@ -237,19 +238,19 @@ class _WifiPageState extends RouterFormState<WifiPage> {
       [
         if (bands != null && bands.length > 1)
           Group(
-            children: [SwitchRow('所有頻段共用名稱', value: _together, onChanged: (v) => setState(() => _together = v))],
+            children: [SwitchRow(tr('所有頻段共用名稱'), value: _together, onChanged: (v) => setState(() => _together = v))],
           ),
         if (bands != null && _together) Group(children: _identity(bands.first)),
         for (final b in bands ?? const <_Band>[])
           Group(
             title: b.name,
             children: [
-              SwitchRow('開啟', value: b.enabled, onChanged: (v) => setState(() => b.enabled = v)),
+              SwitchRow(tr('開啟'), value: b.enabled, onChanged: (v) => setState(() => b.enabled = v)),
               if (b.enabled) ...[if (!_together) ..._identity(b), ..._radio(b)],
             ],
           ),
       ],
-      action: '儲存',
+      action: tr('儲存'),
       onAction: _save,
       loading: bands == null,
     );
@@ -303,32 +304,32 @@ class _GuestPageState extends RouterFormState<GuestPage> {
 
   @override
   Widget build(BuildContext context) => page(
-    '訪客 Wi-Fi',
+    tr('訪客 Wi-Fi'),
     [
       Group(
-        footer: '訪客上得到網，但見不到家中的裝置。更改時 Wi-Fi 會短暫中斷。',
-        children: [SwitchRow('開啟', value: _on, onChanged: (v) => setState(() => _on = v))],
+        footer: tr('訪客上得到網，但見不到家中的裝置。更改時 Wi-Fi 會短暫中斷。'),
+        children: [SwitchRow(tr('開啟'), value: _on, onChanged: (v) => setState(() => _on = v))],
       ),
       if (_on)
         Group(
           children: [
-            FieldRow('名稱', _ssid, maxLength: 32),
-            if (_encryption != 'none') FieldRow('密碼', _key, maxLength: 63),
+            FieldRow(tr('名稱'), _ssid, maxLength: 32),
+            if (_encryption != 'none') FieldRow(tr('密碼'), _key, maxLength: 63),
             PickRow(
-              '加密',
+              tr('加密'),
               options: {for (final e in _encryptions) e: encryptionNames[e] ?? e},
               value: _encryption,
               onChanged: (v) => setState(() => _encryption = v),
             ),
-            PickRow('上網方式', options: const {'direct': '直連', 'split': '分流', 'vpn': '全局'}, value: _mode, onChanged: (v) => setState(() => _mode = v)),
+            PickRow(tr('上網方式'), options: {'direct': tr('直連'), 'split': tr('分流'), 'vpn': tr('全局')}, value: _mode, onChanged: (v) => setState(() => _mode = v)),
           ],
         ),
     ],
     loading: !_ready,
-    action: '儲存',
+    action: tr('儲存'),
     onAction: () => run(
       () => widget.api.post('guest', {'enabled': _on, 'ssid': _ssid.text.trim(), 'key': _key.text, 'encryption': _encryption, 'mode': _mode}),
-      done: _on ? '訪客 Wi-Fi 已開啟' : '訪客 Wi-Fi 已關閉',
+      done: _on ? tr('訪客 Wi-Fi 已開啟') : tr('訪客 Wi-Fi 已關閉'),
       close: true,
     ),
   );
@@ -375,7 +376,7 @@ class _WifiQrPageState extends RouterFormState<WifiQrPage> {
     final nets = _nets ?? const [];
     final n = nets.elementAtOrNull(_i);
     final t = Theme.of(context).textTheme;
-    return page('Wi-Fi 二維碼', [
+    return page(tr('Wi-Fi 二維碼'), [
       if (nets.length > 1)
         Group(
           children: [
@@ -383,9 +384,9 @@ class _WifiQrPageState extends RouterFormState<WifiQrPage> {
           ],
         ),
       if (n == null)
-        const Padding(
+        Padding(
           padding: EdgeInsets.all(40),
-          child: Center(child: Text('Wi-Fi 已關閉')),
+          child: Center(child: Text(tr('Wi-Fi 已關閉'))),
         )
       else ...[
         const SizedBox(height: 28),

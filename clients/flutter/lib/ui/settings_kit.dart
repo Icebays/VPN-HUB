@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../router_client.dart';
 import 'theme.dart';
+import '../i18n.dart';
 
 /// Rows and groups in the way of the phone's own Settings: a line for each
 /// setting, its value on the right, details one tap further.
@@ -237,7 +238,7 @@ abstract class RouterFormState<W extends StatefulWidget> extends State<W> {
       if (close) Navigator.of(context).pop(true);
       return true;
     } catch (e) {
-      if (mounted) setState(() => error = e is RouterException ? e.message : '連不上路由器，請確認已連上它的 Wi-Fi');
+      if (mounted) setState(() => error = e is RouterException ? e.message : tr('連不上路由器，請確認已連上它的 Wi-Fi'));
       return false;
     } finally {
       if (mounted) setState(() => busy = false);
@@ -298,7 +299,7 @@ Future<bool> confirm(BuildContext context, String title, String text, String yes
         title: Text(title),
         content: Text(text),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('取消')),
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text(tr('取消'))),
           TextButton(
             onPressed: () => Navigator.pop(ctx, true),
             child: Text(
@@ -324,9 +325,9 @@ String bytesText(num? n) {
 
 String spanText(num seconds) {
   final m = seconds ~/ 60, h = m ~/ 60, d = h ~/ 24;
-  if (d > 0) return '$d 日 ${h % 24} 小時';
-  if (h > 0) return '$h 小時 ${m % 60} 分鐘';
-  return '$m 分鐘';
+  if (d > 0) return tr('{} 日 {} 小時', [d, h % 24]);
+  if (h > 0) return tr('{} 小時 {} 分鐘', [h, m % 60]);
+  return tr('{} 分鐘', [m]);
 }
 
 String clock(DateTime t) => '${t.hour.toString().padLeft(2, '0')}:${t.minute.toString().padLeft(2, '0')}';

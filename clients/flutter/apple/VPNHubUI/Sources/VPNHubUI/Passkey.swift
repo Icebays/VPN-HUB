@@ -62,7 +62,7 @@ extension AppModel {
         return try await withCheckedThrowingContinuation { cont in
             let once = Once(cont)
             once.browser.start(url) { cancelled in
-                if cancelled { once.finish(.failure(BackendError("已取消"))) }
+                if cancelled { once.finish(.failure(BackendError(L("已取消")))) }
             }
             Task {
                 do {
@@ -80,17 +80,17 @@ extension AppModel {
         do {
             let r = try await backend.call("openLink", ["link": link])
             tab = .manage
-            say(r as? String ?? "已加入管理")
+            say(r as? String ?? L("已加入管理"))
         } catch let e as BackendError where e.code == "passkey" {
             do {
                 let name = try await finishWithPasskey(e)
                 tab = .manage
-                say("已加入管理：\(name)")
+                say(L("已加入管理：\(name)"))
             } catch {
-                say("加入失敗：\(error.localizedDescription)", error: true)
+                say(L("加入失敗：\(error.localizedDescription)"), error: true)
             }
         } catch {
-            say("加入失敗：\(error.localizedDescription)", error: true)
+            say(L("加入失敗：\(error.localizedDescription)"), error: true)
         }
     }
 }
@@ -132,46 +132,46 @@ struct PasskeysView: View {
                 let eligible = k.eligible == true
                 let list = k.passkeys ?? []
                 Section {
-                    Toggle("登入時需要通行密鑰", isOn: Binding(
+                    Toggle(L("登入時需要通行密鑰"), isOn: Binding(
                         get: { k.required == true },
                         set: { $0 ? (confirmOn = true) : (confirmOff = true) }
                     ))
                     .disabled(!eligible || (!list.contains { $0.usable == true } && k.required != true))
                 } footer: {
                     if !eligible {
-                        Text(k.reason ?? "需要網域和有效憑證").foregroundStyle(.orange)
+                        Text(k.reason ?? L("需要網域和有效憑證")).foregroundStyle(.orange)
                     } else if k.required == true, k.active != true {
-                        Text("這個網域沒有可用的通行密鑰，暫時只需要密碼。請新增一個。").foregroundStyle(.orange)
+                        Text(L("這個網域沒有可用的通行密鑰，暫時只需要密碼。請新增一個。")).foregroundStyle(.orange)
                     } else {
-                        Text("開啟後，在面板或 App 登入時，輸入密碼後要用通行密鑰確認（Face ID、Touch ID 或螢幕鎖）。這部裝置確認一次之後不用再登入。")
+                        Text(L("開啟後，在面板或 App 登入時，輸入密碼後要用通行密鑰確認（Face ID、Touch ID 或螢幕鎖）。這部裝置確認一次之後不用再登入。"))
                     }
                 }
-                Section("已登記") {
+                Section(L("已登記")) {
                     ForEach(list) { p in
                         HStack(spacing: 12) {
                             RowIcon(symbol: "person.badge.key.fill", tint: p.usable == true ? .brand : .secondary)
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(p.name).font(.body.weight(.semibold))
-                                Text(p.usable == true ? (p.rpId ?? "") : "為 \(p.rpId ?? "") 建立，現在的網域用不到")
+                                Text(p.usable == true ? (p.rpId ?? "") : L("為 \(p.rpId ?? "") 建立，現在的網域用不到"))
                                     .font(.caption).foregroundStyle(.secondary)
                             }
                             Spacer()
                             Button(role: .destructive) { deleting = p } label: { Image(systemName: "trash") }
                                 .buttonStyle(.borderless)
-                                .accessibilityLabel("刪除\(p.name)")
+                                .accessibilityLabel(L("刪除\(p.name)"))
                         }
                     }
                     Button {
                         Task { await add() }
                     } label: {
-                        Label("新增通行密鑰", systemImage: "plus.circle.fill")
+                        Label(L("新增通行密鑰"), systemImage: "plus.circle.fill")
                     }
                     .disabled(!eligible)
                 }
             } else if let error {
                 Section {
                     Label(error, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.red)
-                    Button("再試一次") { Task { await load() } }
+                    Button(L("再試一次")) { Task { await load() } }
                 }
             } else {
                 Section {
@@ -186,29 +186,29 @@ struct PasskeysView: View {
         }
         .formStyle(.grouped)
         .busyOverlay(busy)
-        .navigationTitle("通行密鑰")
-        .pushedPage("通行密鑰")
+        .navigationTitle(L("通行密鑰"))
+        .pushedPage(L("通行密鑰"))
         #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
         #endif
         .task { await load() }
         .refreshable { await load() }
-        .confirmationDialog("登入時需要通行密鑰？", isPresented: $confirmOn, titleVisibility: .visible) {
-            Button("開啟") { Task { await setRequired(true) } }
+        .confirmationDialog(L("登入時需要通行密鑰？"), isPresented: $confirmOn, titleVisibility: .visible) {
+            Button(L("開啟")) { Task { await setRequired(true) } }
         } message: {
-            Text("其他已登入的瀏覽器和 App 會被登出，要用密碼加通行密鑰再登入。這部裝置會保持登入。")
+            Text(L("其他已登入的瀏覽器和 App 會被登出，要用密碼加通行密鑰再登入。這部裝置會保持登入。"))
         }
-        .confirmationDialog("關閉通行密鑰？", isPresented: $confirmOff, titleVisibility: .visible) {
-            Button("關閉", role: .destructive) { Task { await setRequired(false) } }
+        .confirmationDialog(L("關閉通行密鑰？"), isPresented: $confirmOff, titleVisibility: .visible) {
+            Button(L("關閉"), role: .destructive) { Task { await setRequired(false) } }
         } message: {
-            Text("之後只用密碼就可以登入。")
+            Text(L("之後只用密碼就可以登入。"))
         }
-        .confirmationDialog("刪除「\(deleting?.name ?? "")」？", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }), titleVisibility: .visible) {
-            Button("刪除", role: .destructive) {
+        .confirmationDialog(L("刪除「\(deleting?.name ?? "")」？"), isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }), titleVisibility: .visible) {
+            Button(L("刪除"), role: .destructive) {
                 if let p = deleting { Task { await delete(p) } }
             }
         } message: {
-            Text("之後不能再用它登入。")
+            Text(L("之後不能再用它登入。"))
         }
     }
 
@@ -217,7 +217,7 @@ struct PasskeysView: View {
             info = try await model.api(serverID, "/api/passkeys", as: PasskeyInfo.self)
             error = nil
         } catch {
-            self.error = error.localizedDescription.contains("404") ? "這部伺服器的版本未支援通行密鑰，請先更新伺服器" : error.localizedDescription
+            self.error = error.localizedDescription.contains("404") ? L("這部伺服器的版本未支援通行密鑰，請先更新伺服器") : error.localizedDescription
         }
     }
 
@@ -226,7 +226,7 @@ struct PasskeysView: View {
             guard let d = try await model.api(serverID, "POST", "/api/passkeys/browser", body: [String: Any]()),
                   let o = try JSONSerialization.jsonObject(with: d) as? [String: Any],
                   let s = o["url"] as? String, let url = URL(string: s)
-            else { throw BackendError("伺服器沒有回應") }
+            else { throw BackendError(L("伺服器沒有回應")) }
             browser.start(url) { _ in Task { await load() } }
         } catch {
             model.say(error.localizedDescription, error: true)
@@ -238,7 +238,7 @@ struct PasskeysView: View {
         defer { busy = false }
         do {
             _ = try await model.api(serverID, "PUT", "/api/passkeys/required", body: ["required": on])
-            model.say(on ? "已開啟通行密鑰" : "已關閉通行密鑰")
+            model.say(on ? L("已開啟通行密鑰") : L("已關閉通行密鑰"))
         } catch {
             model.say(error.localizedDescription, error: true)
         }
@@ -251,7 +251,7 @@ struct PasskeysView: View {
         let id = p.id.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? p.id
         do {
             _ = try await model.api(serverID, "DELETE", "/api/passkeys/\(id)")
-            model.say("已刪除")
+            model.say(L("已刪除"))
         } catch {
             model.say(error.localizedDescription, error: true)
         }

@@ -28,6 +28,14 @@ type routerPush struct {
 	Service string `json:"service"`
 	Target  string `json:"target"`
 	Chat    string `json:"chat"`
+	Lang    string `json:"lang"`
+}
+
+func (p routerPush) lang() string {
+	if _, ok := watchTexts[p.Lang]; ok {
+		return p.Lang
+	}
+	return "zh-Hant"
 }
 
 type watchedRouter struct {
@@ -125,15 +133,24 @@ func (w *routerWatch) defaults() {
 	}
 }
 
-func minutesText(d time.Duration) string {
+// watchTexts are the four texts a phone gets, by its app's language.
+var watchTexts = map[string]struct{ back, away, lost, silent, minutes, hours, both string }{
+	"zh-Hant": {"路由器「%s」已恢復連線", "離線了約 %s", "路由器「%s」離線", "已經 %s沒有回應，可能斷電或者寬頻中斷", "%d 分鐘", "%d 小時", "%d 小時 %d 分鐘"},
+	"zh-Hans": {"路由器“%s”已恢复连接", "离线了约 %s", "路由器“%s”离线", "已经 %s没有回应，可能断电或者宽带中断", "%d 分钟", "%d 小时", "%d 小时 %d 分钟"},
+	"yue":     {"路由器「%s」連返線", "離線咗大約 %s", "路由器「%s」離線", "已經 %s冇回應，可能冇電或者寬頻斷咗", "%d 分鐘", "%d 個鐘", "%d 個鐘 %d 分鐘"},
+	"en":      {"Router “%s” is back online", "It was offline for about %s", "Router “%s” is offline", "No answer for %s. The power or the broadband may be out.", "%d min", "%d h", "%d h %d min"},
+}
+
+func minutesText(d time.Duration, lang string) string {
+	t := watchTexts[lang]
 	m := int(d.Round(time.Minute).Minutes())
 	if m < 60 {
-		return fmt.Sprintf("%d 分鐘", max(m, 1))
+		return fmt.Sprintf(t.minutes, max(m, 1))
 	}
 	if m%60 == 0 {
-		return fmt.Sprintf("%d 小時", m/60)
+		return fmt.Sprintf(t.hours, m/60)
 	}
-	return fmt.Sprintf("%d 小時 %d 分鐘", m/60, m%60)
+	return fmt.Sprintf(t.both, m/60, m%60)
 }
 
 // beat notes that a router is alive. A nil push stops watching it.
@@ -168,7 +185,8 @@ func (w *routerWatch) beat(user, id, name string, push *routerPush) error {
 	if !r.since.IsZero() {
 		away := time.Since(r.since)
 		r.since = time.Time{}
-		go w.send(r.push, "路由器「"+name+"」已恢復連線", "離線了約 "+minutesText(away))
+		t := watchTexts[r.push.lang()]
+		go w.send(r.push, fmt.Sprintf(t.back, name), fmt.Sprintf(t.away, minutesText(away, r.push.lang())))
 	}
 	return nil
 }
@@ -180,7 +198,8 @@ func (w *routerWatch) lost(r *watchedRouter) {
 		return
 	}
 	r.since = time.Now().Add(-w.silence)
-	go w.send(r.push, "路由器「"+r.name+"」離線", "已經 "+minutesText(w.silence)+"沒有回應，可能斷電或者寬頻中斷")
+	t := watchTexts[r.push.lang()]
+	go w.send(r.push, fmt.Sprintf(t.lost, r.name), fmt.Sprintf(t.silent, minutesText(w.silence, r.push.lang())))
 }
 
 // handleSubRouter is a router's "I am alive".

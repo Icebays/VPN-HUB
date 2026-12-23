@@ -21,8 +21,8 @@ struct HopView: View {
                     HStack(spacing: 12) {
                         FlagView(code: exit?.country, width: 32)
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(exit?.label ?? "未選擇出口").font(.body.weight(.semibold)).foregroundStyle(.primary)
-                            Text(exit.map(status) ?? "揀一個國家，流量會先到主機，再由主機轉去那裏")
+                            Text(exit?.label ?? L("未選擇出口")).font(.body.weight(.semibold)).foregroundStyle(.primary)
+                            Text(exit.map(status) ?? L("揀一個國家，流量會先到主機，再由主機轉去那裏"))
                                 .font(.caption)
                                 .foregroundStyle(exit?.error != nil ? Color.orange : Color.secondary)
                                 .lineLimit(2)
@@ -33,18 +33,18 @@ struct HopView: View {
                 }
                 .buttonStyle(.plain)
             } header: {
-                Text("出口")
+                Text(L("出口"))
             } footer: {
-                Text("出口由管理員的 NordVPN、Surfshark 或 WireGuard 帳戶提供，你不用自己設定。同一個用戶的所有裝置共用一個出口。")
+                Text(L("出口由管理員的 NordVPN、Surfshark 或 WireGuard 帳戶提供，你不用自己設定。同一個用戶的所有裝置共用一個出口。"))
             }
 
             if exit != nil {
                 Section {
-                    Picker("經出口的流量", selection: Binding(get: { mode }, set: { model.setHopMode($0, domains: domains) })) {
-                        Text("全部經出口").tag("all")
-                        Text("只限以下網域").tag("only")
-                        Text("以下網域以外").tag("except")
-                        Text("不使用多跳").tag("off")
+                    Picker(L("經出口的流量"), selection: Binding(get: { mode }, set: { model.setHopMode($0, domains: domains) })) {
+                        Text(L("全部經出口")).tag("all")
+                        Text(L("只限以下網域")).tag("only")
+                        Text(L("以下網域以外")).tag("except")
+                        Text(L("不使用多跳")).tag("off")
                     }
                     #if os(iOS)
                     .pickerStyle(.inline)
@@ -53,7 +53,7 @@ struct HopView: View {
                     .pickerStyle(.radioGroup)
                     #endif
                 } header: {
-                    Text("這部裝置")
+                    Text(L("這部裝置"))
                 } footer: {
                     Text(modeHelp(mode))
                 }
@@ -70,29 +70,29 @@ struct HopView: View {
                                     Image(systemName: "minus.circle.fill").foregroundStyle(.red)
                                 }
                                 .buttonStyle(.plain)
-                                .accessibilityLabel("移除 \(d)")
+                                .accessibilityLabel(L("移除 \(d)"))
                             }
                         }
                         HStack {
-                            TextField("例如 netflix.com", text: $newDomain)
+                            TextField(L("例如 netflix.com"), text: $newDomain)
                                 #if os(iOS)
                                 .textInputAutocapitalization(.never)
                                 .keyboardType(.URL)
                                 #endif
                                 .autocorrectionDisabled()
                                 .onSubmit(add)
-                            Button("加入", action: add).disabled(Self.clean(newDomain).isEmpty)
+                            Button(L("加入"), action: add).disabled(Self.clean(newDomain).isEmpty)
                         }
                     } header: {
-                        Text(mode == "only" ? "經出口的網域" : "不經出口的網域")
+                        Text(mode == "only" ? L("經出口的網域") : L("不經出口的網域"))
                     } footer: {
-                        Text("包括子網域：加入 netflix.com 也會包括 www.netflix.com。")
+                        Text(L("包括子網域：加入 netflix.com 也會包括 www.netflix.com。"))
                     }
                 }
             }
         }
         .formStyle(.grouped)
-        .navigationTitle("多跳")
+        .navigationTitle(L("多跳"))
         .sheet(isPresented: $picking) {
             HopExitPicker(current: exit?.id)
                 .environmentObject(model)
@@ -118,24 +118,24 @@ struct HopView: View {
     }
 
     private func status(_ e: HopExitItem) -> String {
-        if let err = e.error { return "未能連接出口：\(err)" }
+        if let err = e.error { return L("未能連接出口：\(err)") }
         var t = e.providerLabel
-        if !e.ready { t += " · 準備中" } else if let srv = e.server { t += " · \(srv)" }
-        if let load = e.load { t += " · 負載 \(load)%" }
+        if !e.ready { t += L(" · 準備中") } else if let srv = e.server { t += " · \(srv)" }
+        if let load = e.load { t += L(" · 負載 \(load)%") }
         return t
     }
 
     private func modeHelp(_ m: String) -> String {
         switch m {
-        case "only": "只有以下網域經主機再去出口國家，其他流量照常只經主機。"
-        case "except": "以下網域照常只經主機，其他流量都經出口國家。"
-        case "off": "這部裝置不經出口，其他裝置不受影響。"
-        default: "這部裝置的所有流量都先到主機，再去出口國家。"
+        case "only": L("只有以下網域經主機再去出口國家，其他流量照常只經主機。")
+        case "except": L("以下網域照常只經主機，其他流量都經出口國家。")
+        case "off": L("這部裝置不經出口，其他裝置不受影響。")
+        default: L("這部裝置的所有流量都先到主機，再去出口國家。")
         }
     }
 }
 
-/// The continents, in the order the list shows them.
+/// The continents as the app logic names them, in the order of the list.
 let hopRegions = ["亞洲", "北美洲", "歐洲", "大洋洲", "中南美洲", "非洲", "其他"]
 
 /// Countries people near China pick most, shown first.
@@ -173,7 +173,7 @@ struct HopExitPicker: View {
                 if let failed {
                     Text(failed).foregroundStyle(.orange)
                 } else if !loading && exits.isEmpty {
-                    Text("管理員未有加入出口。請管理員在管理面板的「多跳」連接 NordVPN、Surfshark 或上載 WireGuard 檔案。")
+                    Text(L("管理員未有加入出口。請管理員在管理面板的「多跳」連接 NordVPN、Surfshark 或上載 WireGuard 檔案。"))
                         .foregroundStyle(.secondary)
                 }
                 if query.trimmingCharacters(in: .whitespaces).isEmpty {
@@ -181,19 +181,19 @@ struct HopExitPicker: View {
                         Button(role: .destructive) {
                             pick("")
                         } label: {
-                            Label("取消多跳", systemImage: "xmark.circle")
+                            Label(L("取消多跳"), systemImage: "xmark.circle")
                         }
                     }
                     let rec = hopRecommended.filter { groups[$0] != nil }
                     if !rec.isEmpty {
-                        Section("推薦") {
+                        Section(L("推薦")) {
                             ForEach(rec, id: \.self) { code in countryRow(code, groups[code]!, expandable: false) }
                         }
                     }
                     ForEach(hopRegions, id: \.self) { region in
                         let codes = groups.keys.filter { (groups[$0]?.first?.region ?? "其他") == region }.sorted()
                         if !codes.isEmpty {
-                            Section("\(region)（\(codes.count)）") {
+                            Section("\(L(any: region))（\(codes.count)）") {
                                 ForEach(codes, id: \.self) { code in
                                     countryRow(code, groups[code]!, expandable: true)
                                     if open.contains(code) {
@@ -208,14 +208,14 @@ struct HopExitPicker: View {
                 }
             }
             .overlay { if loading { ProgressView() } }
-            .searchable(text: $query, prompt: "搜尋國家或城市")
-            .navigationTitle(exits.isEmpty ? "選擇出口國家" : "選擇出口國家（\(groups.count)）")
+            .searchable(text: $query, prompt: L("搜尋國家或城市"))
+            .navigationTitle(exits.isEmpty ? L("選擇出口國家") : L("選擇出口國家（\(groups.count)）"))
             #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
             #endif
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("取消") { dismiss() }
+                    Button(L("取消")) { dismiss() }
                 }
             }
         }
@@ -229,7 +229,7 @@ struct HopExitPicker: View {
         let best = list.min { $0.score < $1.score }!
         let here = list.contains { $0.id == current }
         let many = list.count > 1
-        let name = code.isEmpty ? "自訂出口" : (best.countryName ?? code)
+        let name = code.isEmpty ? L("自訂出口") : (best.countryName ?? code)
         return HStack(spacing: 12) {
             Button {
                 pick(best.id)
@@ -239,8 +239,8 @@ struct HopExitPicker: View {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(name).foregroundStyle(.primary)
                         Text(many
-                            ? "\(list.count) 個地點" + (best.load.map { " · 最低負載 \($0)%" } ?? "")
-                            : best.providerLabel + (best.load.map { " · 負載 \($0)%" } ?? ""))
+                            ? L("\(list.count) 個地點") + (best.load.map { L(" · 最低負載 \($0)%") } ?? "")
+                            : best.providerLabel + (best.load.map { L(" · 負載 \($0)%") } ?? ""))
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }
@@ -267,7 +267,7 @@ struct HopExitPicker: View {
                 }
                 .buttonStyle(.borderless)
                 .foregroundStyle(.secondary)
-                .accessibilityLabel(open.contains(code) ? "收起\(name)的城市" : "顯示\(name)的城市")
+                .accessibilityLabel(open.contains(code) ? L("收起\(name)的城市") : L("顯示\(name)的城市"))
             }
         }
     }
@@ -284,7 +284,7 @@ struct HopExitPicker: View {
                 }
                 VStack(alignment: .leading, spacing: 2) {
                     Text(nested ? (e.city ?? e.label) : e.label).foregroundStyle(.primary)
-                    Text(e.providerLabel + (e.load.map { " · 負載 \($0)%" } ?? "") + (e.ready ? "" : " · 準備中"))
+                    Text(e.providerLabel + (e.load.map { L(" · 負載 \($0)%") } ?? "") + (e.ready ? "" : L(" · 準備中")))
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
@@ -315,7 +315,7 @@ struct HopExitPicker: View {
                 exits = try await model.hopExits()
             }
         } catch {
-            failed = "未能取得出口：\(error.localizedDescription)"
+            failed = L("未能取得出口：\(error.localizedDescription)")
         }
         loading = false
     }

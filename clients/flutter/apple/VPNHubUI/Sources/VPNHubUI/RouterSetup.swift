@@ -30,20 +30,20 @@ struct RouterSetupView: View {
 
     private var title: String {
         switch step {
-        case .wan: "連接寬頻"
-        case .wifi: "設定 Wi-Fi"
-        case .password: "路由器密碼"
-        case .vpn: "加入 VPN"
-        case .done: "設定完成"
+        case .wan: L("連接寬頻")
+        case .wifi: L("設定 Wi-Fi")
+        case .password: L("路由器密碼")
+        case .vpn: L("加入 VPN")
+        case .done: L("設定完成")
         }
     }
 
     private var action: String {
         switch step {
-        case .wan: isUp ? "下一步" : "略過"
-        case .vpn: "完成設定"
-        case .done: "關閉"
-        default: "下一步"
+        case .wan: isUp ? L("下一步") : L("略過")
+        case .vpn: L("完成設定")
+        case .done: L("關閉")
+        default: L("下一步")
         }
     }
 
@@ -64,7 +64,7 @@ struct RouterSetupView: View {
                 .controlSize(.large)
                 .disabled(task.busy)
                 if step != .wan, step != .done {
-                    Button { go(-1) } label: { Text("上一步").frame(maxWidth: .infinity) }.disabled(task.busy)
+                    Button { go(-1) } label: { Text(L("上一步")).frame(maxWidth: .infinity) }.disabled(task.busy)
                 }
             }
             .listRowBackground(Color.clear)
@@ -86,48 +86,48 @@ struct RouterSetupView: View {
     @ViewBuilder
     private var wanRows: some View {
         Section {
-            ValueRow("狀態", wanText(wan), color: isUp ? .green : .orange)
+            ValueRow(L("狀態"), wanText(wan), color: isUp ? .green : .orange)
             if isUp { ValueRow("IP", wan["ip"] as? String ?? "") }
         }
         if !isUp, wan["present"] as? Bool == true {
             Section {
-                Picker("上網方式", selection: $proto) { ForEach(WanMode.allCases) { Text($0.label).tag($0) } }
+                Picker(L("上網方式"), selection: $proto) { ForEach(WanMode.allCases) { Text($0.label).tag($0) } }
                 if proto == .pppoe {
-                    FieldLine("用戶名", field("username"))
-                    FieldLine("密碼", field("password"))
+                    FieldLine(L("用戶名"), field("username"))
+                    FieldLine(L("密碼"), field("password"))
                 }
                 if proto == .fixed {
-                    FieldLine("IP 地址", field("ipaddr"), kind: .number)
-                    FieldLine("子網掩碼", field("netmask"), kind: .number)
-                    FieldLine("閘道", field("gateway"), kind: .number)
-                    FieldLine("DNS", field("dns"), prompt: "選填", kind: .number)
+                    FieldLine(L("IP 地址"), field("ipaddr"), kind: .number)
+                    FieldLine(L("子網掩碼"), field("netmask"), kind: .number)
+                    FieldLine(L("閘道"), field("gateway"), kind: .number)
+                    FieldLine("DNS", field("dns"), prompt: L("選填"), kind: .number)
                 }
-                Button("連接", action: connect).disabled(task.busy)
+                Button(L("連接"), action: connect).disabled(task.busy)
             } footer: {
-                Text("不肯定的話選自動。寬頻商給了你用戶名和密碼，就選 PPPoE。")
+                Text(L("不肯定的話選自動。寬頻商給了你用戶名和密碼，就選 PPPoE。"))
             }
         }
     }
 
     private var wifiRows: some View {
         Section {
-            FieldLine("名稱", field("ssid"))
-            FieldLine("密碼", field("key"))
+            FieldLine(L("名稱"), field("ssid"))
+            FieldLine(L("密碼"), field("key"))
             if info?["wpa3"] as? Bool == true {
-                Picker("加密", selection: $encryption) {
+                Picker(L("加密"), selection: $encryption) {
                     ForEach(["psk2", "sae-mixed", "sae"], id: \.self) { Text(encryptionLabel($0)).tag($0) }
                 }
             }
         } footer: {
-            Text("密碼最少 8 個字。頻道和各頻段的名稱之後可以再改。")
+            Text(L("密碼最少 8 個字。頻道和各頻段的名稱之後可以再改。"))
         }
     }
 
     private var passwordRows: some View {
         Section {
-            FieldLine("路由器密碼", field("router"))
+            FieldLine(L("路由器密碼"), field("router"))
         } footer: {
-            Text(info?["password_set"] as? Bool == true ? "已經有密碼。留空就保留現在的密碼。" : "用來登入路由器和重設設定，不是 Wi-Fi 密碼。最少 6 個字。")
+            Text(info?["password_set"] as? Bool == true ? L("已經有密碼。留空就保留現在的密碼。") : L("用來登入路由器和重設設定，不是 Wi-Fi 密碼。最少 6 個字。"))
         }
     }
 
@@ -137,25 +137,25 @@ struct RouterSetupView: View {
         if info?["configured"] as? Bool != true {
             Section {
                 if !profiles.isEmpty {
-                    Picker("使用", selection: $profile) {
+                    Picker(L("使用"), selection: $profile) {
                         ForEach(profiles) { Text($0.name).tag($0.id) }
-                        Text("其他連結").tag("")
+                        Text(L("其他連結")).tag("")
                     }
                 }
                 if profile.isEmpty {
-                    FieldLine("連結", field("link"), prompt: "vpnhub://import?…")
+                    FieldLine(L("連結"), field("link"), prompt: "vpnhub://import?…")
                     #if os(iOS)
-                    Button("掃描二維碼") { scanning = true }
+                    Button(L("掃描二維碼")) { scanning = true }
                     #endif
                 }
             } header: {
-                Text("訂閱")
+                Text(L("訂閱"))
             } footer: {
-                Text("未有連結可以留空，之後再加。")
+                Text(L("未有連結可以留空，之後再加。"))
             }
         }
         Section {
-            Picker("裝置的上網方式", selection: $mode) {
+            Picker(L("裝置的上網方式"), selection: $mode) {
                 ForEach([DeviceMode.split, .global, .direct]) { Text($0.label).tag($0) }
             }
         } footer: {
@@ -165,12 +165,12 @@ struct RouterSetupView: View {
 
     @ViewBuilder
     private var doneRows: some View {
-        Section { Text(hasWifi ? "路由器正在換上新的 Wi-Fi，約 20 秒。到系統設定連接它，再返回這裏。" : "路由器正在套用設定，約 20 秒。") }
+        Section { Text(hasWifi ? L("路由器正在換上新的 Wi-Fi，約 20 秒。到系統設定連接它，再返回這裏。") : L("路由器正在套用設定，約 20 秒。")) }
         if hasWifi {
             Section {
-                ValueRow("名稱", v("ssid"))
-                ValueRow("密碼", f["key"] ?? "")
-                Button("複製密碼") { copyText(f["key"] ?? "") }
+                ValueRow(L("名稱"), v("ssid"))
+                ValueRow(L("密碼"), f["key"] ?? "")
+                Button(L("複製密碼")) { copyText(f["key"] ?? "") }
             }
         }
     }
@@ -211,9 +211,9 @@ struct RouterSetupView: View {
             go(1)
         case .wifi:
             if v("ssid").isEmpty {
-                task.error = "請輸入 Wi-Fi 名稱"
+                task.error = L("請輸入 Wi-Fi 名稱")
             } else if !matches("key", "^[ -~]{8,63}$") {
-                task.error = "密碼要 8 至 63 個英文字母、數字或符號"
+                task.error = L("密碼要 8 至 63 個英文字母、數字或符號")
             } else {
                 go(1)
             }
@@ -222,7 +222,7 @@ struct RouterSetupView: View {
             if keep || matches("router", "^[ -~]{6,100}$") {
                 go(1)
             } else {
-                task.error = "密碼要最少 6 個英文字母、數字或符號"
+                task.error = L("密碼要最少 6 個英文字母、數字或符號")
             }
         case .vpn:
             finish()
@@ -236,7 +236,7 @@ struct RouterSetupView: View {
             var b: [String: Any] = ["proto": proto.rawValue, "password": f["password"] ?? ""]
             for k in ["username", "ipaddr", "netmask", "gateway", "dns"] { b[k] = v(k) }
             try await model.routerPost(routerID, "setup_wan", b)
-            model.say("正在連接")
+            model.say(L("正在連接"))
         }
     }
 

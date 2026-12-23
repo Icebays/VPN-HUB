@@ -12,6 +12,7 @@ import 'router_wifi.dart';
 import 'scan_page.dart';
 import 'settings_kit.dart';
 import 'theme.dart';
+import '../i18n.dart';
 
 /// First-time setup of a router (new, or reset): internet, Wi-Fi, its
 /// password, the VPN. The same steps as the page the router shows by
@@ -91,12 +92,12 @@ class _RouterSetupPageState extends RouterFormState<RouterSetupPage> {
       case 0:
         _go(1);
       case 1:
-        if (_v('ssid').isEmpty) return setState(() => error = '請輸入 Wi-Fi 名稱');
-        if (!RegExp(r'^[ -~]{8,63}$').hasMatch(_f['key']!.text)) return setState(() => error = '密碼要 8 至 63 個英文字母、數字或符號');
+        if (_v('ssid').isEmpty) return setState(() => error = tr('請輸入 Wi-Fi 名稱'));
+        if (!RegExp(r'^[ -~]{8,63}$').hasMatch(_f['key']!.text)) return setState(() => error = tr('密碼要 8 至 63 個英文字母、數字或符號'));
         _go(2);
       case 2:
         final keep = _f['router']!.text.isEmpty && _j?['password_set'] == true;
-        if (!keep && !RegExp(r'^[ -~]{6,100}$').hasMatch(_f['router']!.text)) return setState(() => error = '密碼要最少 6 個英文字母、數字或符號');
+        if (!keep && !RegExp(r'^[ -~]{6,100}$').hasMatch(_f['router']!.text)) return setState(() => error = tr('密碼要最少 6 個英文字母、數字或符號'));
         _go(3);
       case 3:
         await run(() async {
@@ -123,7 +124,7 @@ class _RouterSetupPageState extends RouterFormState<RouterSetupPage> {
       for (final k in ['username', 'ipaddr', 'netmask', 'gateway', 'dns']) k: _v(k),
       'password': _f['password']!.text,
     }),
-    done: '正在連接',
+    done: tr('正在連接'),
   );
 
   Future<void> _scan() async {
@@ -133,7 +134,7 @@ class _RouterSetupPageState extends RouterFormState<RouterSetupPage> {
 
   @override
   Widget build(BuildContext context) {
-    const titles = ['連接寬頻', '設定 Wi-Fi', '路由器密碼', '加入 VPN', '設定完成'];
+    final titles = [tr('連接寬頻'), tr('設定 Wi-Fi'), tr('路由器密碼'), tr('加入 VPN'), tr('設定完成')];
     return PopScope(
       canPop: _step == 0 || _step == 4,
       onPopInvokedWithResult: (popped, _) {
@@ -146,8 +147,8 @@ class _RouterSetupPageState extends RouterFormState<RouterSetupPage> {
             0 => _wan(),
             1 => _wifiStep(),
             2 => Group(
-              footer: _j?['password_set'] == true ? '已經有密碼。留空就保留現在的密碼。' : '用來登入路由器和重設設定，不是 Wi-Fi 密碼。最少 6 個字。',
-              children: [FieldRow('路由器密碼', _f['router']!)],
+              footer: _j?['password_set'] == true ? tr('已經有密碼。留空就保留現在的密碼。') : tr('用來登入路由器和重設設定，不是 Wi-Fi 密碼。最少 6 個字。'),
+              children: [FieldRow(tr('路由器密碼'), _f['router']!)],
             ),
             3 => _vpn(),
             _ => _done(),
@@ -155,10 +156,10 @@ class _RouterSetupPageState extends RouterFormState<RouterSetupPage> {
         ],
         loading: _j == null,
         action: switch (_step) {
-          0 => _up ? '下一步' : '略過',
-          3 => '完成設定',
-          4 => '關閉',
-          _ => '下一步',
+          0 => _up ? tr('下一步') : tr('略過'),
+          3 => tr('完成設定'),
+          4 => tr('關閉'),
+          _ => tr('下一步'),
         },
         onAction: busy ? null : _next,
       ),
@@ -171,23 +172,23 @@ class _RouterSetupPageState extends RouterFormState<RouterSetupPage> {
       children: [
         Group(
           children: [
-            SetRow('狀態', value: wanText(w), valueColor: _up ? Hue.ok : Hue.amber),
+            SetRow(tr('狀態'), value: wanText(w), valueColor: _up ? Hue.ok : Hue.amber),
             if (_up) SetRow('IP', value: '${w['ip']}'),
           ],
         ),
         if (!_up && w['present'] == true)
           Group(
-            footer: '不肯定的話選自動。寬頻商給了你用戶名和密碼，就選 PPPoE。',
+            footer: tr('不肯定的話選自動。寬頻商給了你用戶名和密碼，就選 PPPoE。'),
             children: [
-              PickRow('上網方式', options: wanModes, value: _proto, onChanged: (v) => setState(() => _proto = v)),
-              if (_proto == 'pppoe') ...[FieldRow('用戶名', _f['username']!), FieldRow('密碼', _f['password']!)],
+              PickRow(tr('上網方式'), options: wanModes, value: _proto, onChanged: (v) => setState(() => _proto = v)),
+              if (_proto == 'pppoe') ...[FieldRow(tr('用戶名'), _f['username']!), FieldRow(tr('密碼'), _f['password']!)],
               if (_proto == 'static') ...[
-                FieldRow('IP 地址', _f['ipaddr']!),
-                FieldRow('子網掩碼', _f['netmask']!),
-                FieldRow('閘道', _f['gateway']!),
-                FieldRow('DNS', _f['dns']!, hint: '選填'),
+                FieldRow(tr('IP 地址'), _f['ipaddr']!),
+                FieldRow(tr('子網掩碼'), _f['netmask']!),
+                FieldRow(tr('閘道'), _f['gateway']!),
+                FieldRow('DNS', _f['dns']!, hint: tr('選填')),
               ],
-              SetRow('連接', chevron: false, onTap: busy ? null : _connect),
+              SetRow(tr('連接'), chevron: false, onTap: busy ? null : _connect),
             ],
           ),
       ],
@@ -195,13 +196,13 @@ class _RouterSetupPageState extends RouterFormState<RouterSetupPage> {
   }
 
   Widget _wifiStep() => Group(
-    footer: '密碼最少 8 個字。頻道和各頻段的名稱之後可以再改。',
+    footer: tr('密碼最少 8 個字。頻道和各頻段的名稱之後可以再改。'),
     children: [
-      FieldRow('名稱', _f['ssid']!, maxLength: 32),
-      FieldRow('密碼', _f['key']!, maxLength: 63),
+      FieldRow(tr('名稱'), _f['ssid']!, maxLength: 32),
+      FieldRow(tr('密碼'), _f['key']!, maxLength: 63),
       if (_j?['wpa3'] == true)
         PickRow(
-          '加密',
+          tr('加密'),
           options: const {'psk2': 'WPA2', 'sae-mixed': 'WPA2 / WPA3', 'sae': 'WPA3'},
           value: _encryption,
           onChanged: (v) => setState(() => _encryption = v),
@@ -215,24 +216,24 @@ class _RouterSetupPageState extends RouterFormState<RouterSetupPage> {
       children: [
         if (_j?['configured'] != true)
           Group(
-            title: '訂閱',
-            footer: '未有連結可以留空，之後再加。',
+            title: tr('訂閱'),
+            footer: tr('未有連結可以留空，之後再加。'),
             children: [
               if (profiles.isNotEmpty)
                 PickRow<String>(
-                  '使用',
-                  options: {for (final p in profiles) p.id: p.name, '': '其他連結'},
+                  tr('使用'),
+                  options: {for (final p in profiles) p.id: p.name, '': tr('其他連結')},
                   value: _profile?.id ?? '',
                   onChanged: (v) => setState(() => _profile = profiles.where((p) => p.id == v).firstOrNull),
                 ),
-              if (_profile == null) ...[FieldRow('連結', _f['link']!, hint: 'vpnhub://import?…'), if (Plat.mobile) SetRow('掃描二維碼', onTap: _scan)],
+              if (_profile == null) ...[FieldRow(tr('連結'), _f['link']!, hint: 'vpnhub://import?…'), if (Plat.mobile) SetRow(tr('掃描二維碼'), onTap: _scan)],
             ],
           ),
         Group(
-          title: '裝置的上網方式',
-          footer: '之後可以逐部更改。',
+          title: tr('裝置的上網方式'),
+          footer: tr('之後可以逐部更改。'),
           children: [
-            for (final (m, help) in const [(DeviceMode.split, '國內網站直連，其他經 VPN'), (DeviceMode.global, '全部經 VPN'), (DeviceMode.direct, '不經 VPN')])
+            for (final (m, help) in [(DeviceMode.split, tr('國內網站直連，其他經 VPN')), (DeviceMode.global, tr('全部經 VPN')), (DeviceMode.direct, tr('不經 VPN'))])
               SetRow(
                 m.label,
                 detail: help,
@@ -249,12 +250,12 @@ class _RouterSetupPageState extends RouterFormState<RouterSetupPage> {
   Widget _done() => Column(
     crossAxisAlignment: CrossAxisAlignment.start,
     children: [
-      Padding(padding: const EdgeInsets.fromLTRB(16, 20, 16, 0), child: Text(_wifi ? '路由器正在換上新的 Wi-Fi，約 20 秒。到系統設定連接它，再返回這裏。' : '路由器正在套用設定，約 20 秒。')),
+      Padding(padding: const EdgeInsets.fromLTRB(16, 20, 16, 0), child: Text(_wifi ? tr('路由器正在換上新的 Wi-Fi，約 20 秒。到系統設定連接它，再返回這裏。') : tr('路由器正在套用設定，約 20 秒。'))),
       if (_wifi)
         Group(
           children: [
-            SetRow('名稱', value: _v('ssid')),
-            SetRow('密碼', value: _f['key']!.text),
+            SetRow(tr('名稱'), value: _v('ssid')),
+            SetRow(tr('密碼'), value: _f['key']!.text),
           ],
         ),
     ],

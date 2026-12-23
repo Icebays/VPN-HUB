@@ -17,6 +17,8 @@ import 'hub_client.dart';
 import 'models.dart';
 import 'router_client.dart';
 import 'server_admin.dart';
+import 'i18n.dart';
+import 'i18n.dart' as i18n;
 
 /// App state: profiles, settings, the running core and the anti-blocking
 /// loop (subscription refresh after port rotation, health checks, reports).
@@ -136,6 +138,7 @@ class AppController extends ChangeNotifier {
     }
     final s = p.getString(_kSettings);
     if (s != null) settings = AppSettings.fromJson(jsonDecode(s) as Map<String, dynamic>);
+    _useLanguage();
     activeId = p.getString(_kActive) ?? profiles.firstOrNull?.id;
     if (settings.selection == SelectionMode.manual) selectedNode = settings.node;
     if (settings.selection == SelectionMode.auto) selectedNode = 'auto';
@@ -163,7 +166,7 @@ class AppController extends ChangeNotifier {
         connectedSince ??= DateTime.now();
         if (paused) {
           // Android resumed by itself (timer, notification, left the router).
-          _log('VPN 已恢復');
+          _log(tr('VPN 已恢復'));
           _clearPause();
         }
         _startLoops();
@@ -249,6 +252,25 @@ class AppController extends ChangeNotifier {
     if (connected) await reconnect();
   }
 
+  /// Again, as the system's language may have changed.
+  void _useLanguage() {
+    i18n.setLanguage(settings.language);
+    ChannelCore.useLanguage(i18n.lang.code);
+  }
+
+  void systemLanguageChanged() {
+    _useLanguage();
+    notifyListeners();
+  }
+
+  /// [code] of an [i18n.Lang]; empty follows the system.
+  Future<void> setLanguage(String code) async {
+    settings.language = code;
+    _useLanguage();
+    await _save();
+    notifyListeners();
+  }
+
   /// Selection mode / preference changes need no reconnect.
   Future<void> saveSelectionSettings() async {
     await _save();
@@ -266,7 +288,7 @@ class AppController extends ChangeNotifier {
 
   Future<Profile> importLink(String link) async {
     final p = Profile.fromLink(link);
-    if (p == null) throw const HubException('無法識別的鏈接，請使用面板上的 VPN-HUB 導入鏈接或訂閱鏈接');
+    if (p == null) throw HubException(tr('無法識別的鏈接，請使用面板上的 VPN-HUB 導入鏈接或訂閱鏈接'));
     final existing = profiles.where((e) => e.subUrl == p.subUrl).firstOrNull;
     final target = existing ?? p;
     await _hub(target).refreshInfo();
@@ -450,7 +472,7 @@ class AppController extends ChangeNotifier {
 
   String _lineLabel(Profile p, String? tag) {
     final n = tag == null ? null : p.nodeByTag(tag);
-    return n == null ? (tag ?? '其他線路') : '${NodeInfo.protoLabel(n.proto)} ${n.portLabel}';
+    return n == null ? (tag ?? tr('其他線路')) : '${NodeInfo.protoLabel(n.proto)} ${n.portLabel}';
   }
 
   /// Once the core is up: puts it on the wanted line and checks that it
@@ -481,7 +503,7 @@ class AppController extends ChangeNotifier {
               settings.node = want;
               await _save();
             }
-            _log('使用線路：${_lineLabel(p, want)}');
+            _log(tr('使用線路：{}', [_lineLabel(p, want)]));
           }
           notifyListeners();
           return;
@@ -493,7 +515,7 @@ class AppController extends ChangeNotifier {
     try {
       selectedNode = await _line();
     } catch (_) {}
-    _log(up && want != null ? '${_lineLabel(p, want)} 連不上，暫時使用 ${_lineLabel(p, selectedNode)}' : '未能切換到所選線路，請再揀一次', warn: true);
+    _log(up && want != null ? tr('{} 連不上，暫時使用 {}', [_lineLabel(p, want), _lineLabel(p, selectedNode)]) : tr('未能切換到所選線路，請再揀一次'), warn: true);
     notifyListeners();
   }
 
@@ -543,7 +565,7 @@ class AppController extends ChangeNotifier {
     if (p == null) return;
     await _hub(p).setHopExit(id);
     await _save();
-    _log(id.isEmpty ? '已取消多跳出口' : '多跳出口：${hopExitLabel(p.hopExit)}');
+    _log(id.isEmpty ? tr('已取消多跳出口') : tr('多跳出口：{}', [hopExitLabel(p.hopExit)]));
     notifyListeners();
     // Reconnect so every connection goes out of the new exit at once.
     if (connected || status == CoreStatus.connecting) await reconnect();
@@ -566,7 +588,7 @@ class AppController extends ChangeNotifier {
     }
     final p = active;
     if (p == null) {
-      message = '請先導入訂閱';
+      message = tr('請先導入訂閱');
       notifyListeners();
       return;
     }
@@ -609,12 +631,12 @@ class AppController extends ChangeNotifier {
     pausedUntil = until;
     autoPaused = false;
     await _savePause();
-    _log('已暫停 VPN，${_hm(until)} 自動恢復');
+    _log(tr('已暫停 VPN，{} 自動恢復', [_hm(until)]));
     await _guard(() => core.pause(until: until));
     // Make sure it did pause: a tunnel still carrying traffic is stopped.
     await _waitFor({CoreStatus.paused, ..._down}, const Duration(seconds: 8));
     if (connected) {
-      _log('暫停未生效，已直接斷開', warn: true);
+      _log(tr('暫停未生效，已直接斷開'), warn: true);
       await _guard(_stopFully);
     }
     _armPause();
@@ -646,7 +668,7 @@ class AppController extends ChangeNotifier {
       return;
     }
     _pauseTimer = Timer(left, () {
-      _log('暫停時間已到，恢復 VPN');
+      _log(tr('暫停時間已到，恢復 VPN'));
       _clearPause();
       if (!connected) unawaited(reconnect());
     });
@@ -685,7 +707,7 @@ class AppController extends ChangeNotifier {
       }
       if (changed) {
         _userOverride = false;
-        if (r != null) _log('偵測到 VPN-HUB 路由器「${r.name}」');
+        if (r != null) _log(tr('偵測到 VPN-HUB 路由器「{}」', [r.name]));
         notifyListeners();
       }
       if (r != null && !r.setup && connected && settings.autoPauseOnRouter && !_userOverride && !busy) {
@@ -693,10 +715,10 @@ class AppController extends ChangeNotifier {
         pausedUntil = null;
         _pauseTimer?.cancel();
         await _savePause();
-        _log('已連上路由器「${r.name}」的網絡，整個網絡已經翻牆，自動暫停本機 VPN');
+        _log(tr('已連上路由器「{}」的網絡，整個網絡已經翻牆，自動暫停本機 VPN', [r.name]));
         await _guard(() => core.pause(routerHosts: {r.host, RouterClient.dnsName, ...routers.map((p) => p.host)}.toList()));
       } else if (r == null && autoPaused && !connected && status != CoreStatus.connecting) {
-        _log('已離開路由器的網絡，恢復 VPN');
+        _log(tr('已離開路由器的網絡，恢復 VPN'));
         _clearPause();
         await reconnect();
       }
@@ -732,7 +754,7 @@ class AppController extends ChangeNotifier {
       ..removeWhere((e) => e.id == r.id)
       ..add(r);
     await _saveRouters();
-    _log('已和路由器「${r.name}」配對');
+    _log(tr('已和路由器「{}」配對', [r.name]));
     unawaited(scanRouter());
     notifyListeners();
     return r;
@@ -741,7 +763,7 @@ class AppController extends ChangeNotifier {
   /// Pairs from a `vpnhub://router?...` link (QR code in LuCI).
   Future<PairedRouter> pairRouterLink(String link) async {
     final l = RouterPairLink.parse(link);
-    if (l == null) throw const RouterException('這不是路由器配對二維碼');
+    if (l == null) throw RouterException(tr('這不是路由器配對二維碼'));
     return pairRouter(l.host, code: l.code, pin: l.pin);
   }
 
@@ -813,7 +835,7 @@ class AppController extends ChangeNotifier {
   Future<AdminServer> addServerLink(String link) async {
     final q = Uri.parse(link).queryParameters;
     final u = q['u'], code = q['c'];
-    if (u == null || code == null) throw const AdminException('這個連結不完整，請在面板再產生一個');
+    if (u == null || code == null) throw AdminException(tr('這個連結不完整，請在面板再產生一個'));
     final base = AdminClient.normalize(u);
     final old = servers.where((e) => e.url == base).firstOrNull;
     final pin = q['fp'] ?? old?.certSha256 ?? _knownPin(base);
@@ -826,7 +848,7 @@ class AppController extends ChangeNotifier {
   /// Finishes a sign-in once the browser has checked the passkey.
   Future<AdminServer> waitPasskey(String ticket) async {
     final w = _passkeyWaits[ticket];
-    if (w == null) throw const AdminException('登入已逾時，請再輸入一次密碼');
+    if (w == null) throw AdminException(tr('登入已逾時，請再輸入一次密碼'));
     final (base, pin) = w;
     try {
       return await _keep(() => AdminClient.waitPasskey(base, ticket, pin: pin, proxyPort: _proxy), base, pin);
@@ -854,7 +876,7 @@ class AppController extends ChangeNotifier {
       servers.add(s);
     }
     await _saveServers();
-    _log('已登入伺服器「${s.name}」');
+    _log(tr('已登入伺服器「{}」', [s.name]));
     notifyListeners();
     return s;
   }
@@ -917,7 +939,7 @@ class AppController extends ChangeNotifier {
         await clash.select('proxy', tag);
         selectedNode = tag;
       } catch (e) {
-        message = '切換節點失敗：$e';
+        message = tr('切換節點失敗：{}', [e]);
       }
       notifyListeners();
       return;
@@ -934,7 +956,7 @@ class AppController extends ChangeNotifier {
     notifyListeners();
     final running = connected || status == CoreStatus.connecting;
     if (!running || (same && connected && await _runningOn(tag))) return;
-    _log('改用${n == null ? '自動選擇' : ' ${NodeInfo.protoLabel(n.proto)} ${n.portLabel}'}，重新連接');
+    _log(tr('改用{}，重新連接', [n == null ? tr('自動選擇') : ' ${NodeInfo.protoLabel(n.proto)} ${n.portLabel}']));
     await reconnect();
   }
 
@@ -1001,7 +1023,7 @@ class AppController extends ChangeNotifier {
     try {
       final cfg = await _fetchConfig(p);
       if (!sameProfile(cfg, _runningConfig)) {
-        _log('伺服器端口已更新，已重新載入設定');
+        _log(tr('伺服器端口已更新，已重新載入設定'));
         _runningConfig = cfg;
         // Stop the old tunnel fully before the new one starts.
         await _stopFully();
@@ -1054,13 +1076,13 @@ class AppController extends ChangeNotifier {
     _netFingerprint = fp;
     networkType = type;
     _findingRounds.clear(); // old findings belong to the old network
-    _log('網絡已變更（${_netLabel(type)}），重新評估線路');
+    _log(tr('網絡已變更（{}），重新評估線路', [_netLabel(type)]));
     notifyListeners();
     _netDebounce?.cancel();
     _netDebounce = Timer(const Duration(seconds: 3), () => evaluate());
   }
 
-  static String _netLabel(String t) => const {'wifi': 'Wi-Fi', 'cellular': '流動數據', 'ethernet': '有線網絡'}[t] ?? '其他網絡';
+  static String _netLabel(String t) => {'wifi': 'Wi-Fi', 'cellular': tr('流動數據'), 'ethernet': tr('有線網絡')}[t] ?? tr('其他網絡');
 
   /// Whether the device itself can reach the internet (mainland sites).
   ///
@@ -1128,18 +1150,18 @@ class AppController extends ChangeNotifier {
       if (d.condition != previous) {
         switch (d.condition) {
           case NetCondition.offline:
-            _log('本機網絡無法上網，暫停偵測', warn: true);
+            _log(tr('本機網絡無法上網，暫停偵測'), warn: true);
           case NetCondition.udpRestricted:
-            _log('目前網絡限制 UDP，已改用 TCP 協議', warn: true);
+            _log(tr('目前網絡限制 UDP，已改用 TCP 協議'), warn: true);
           case NetCondition.serverUnreachable:
-            _log('所有節點都無法連接：伺服器 IP 可能被封鎖', warn: true);
+            _log(tr('所有節點都無法連接：伺服器 IP 可能被封鎖'), warn: true);
           default:
         }
       }
 
       // Selection.
       if (settings.selection == SelectionMode.smart && d.best != null && d.best != current) {
-        if (await _steer(d.best!)) _log('智能選擇：${_lineLabel(p, d.best)}');
+        if (await _steer(d.best!)) _log(tr('智能選擇：{}', [_lineLabel(p, d.best)]));
         selectedNode = await _line();
       } else if (settings.selection == SelectionMode.manual) {
         // The core left a line that stopped answering: say so, and go back
@@ -1148,9 +1170,9 @@ class AppController extends ChangeNotifier {
         if (want != null && want != current) {
           final ok = probes.where((e) => e.node.tag == want).firstOrNull?.successRate == 1;
           if (ok && await _steer(want)) {
-            _log('${_lineLabel(p, want)} 已恢復，轉回所選線路');
+            _log(tr('{} 已恢復，轉回所選線路', [_lineLabel(p, want)]));
           } else if (current != previousLine) {
-            _log('${_lineLabel(p, want)} 連不上，暫時使用 ${_lineLabel(p, current)}', warn: true);
+            _log(tr('{} 連不上，暫時使用 {}', [_lineLabel(p, want), _lineLabel(p, current)]), warn: true);
           }
           selectedNode = await _line();
         }
@@ -1162,8 +1184,8 @@ class AppController extends ChangeNotifier {
       // The lines above only show that the hub answers; with Multi Hop the
       // traffic also needs the exit.
       final exitOk = !hopping || d.condition == NetCondition.offline || await clash.delay('hop') != null;
-      if (!exitOk && !_exitDown) _log('多跳出口 ${hopExitLabel(p.hopExit)} 連不上，請換另一個國家或取消多跳', warn: true);
-      if (exitOk && _exitDown) _log('多跳出口已恢復');
+      if (!exitOk && !_exitDown) _log(tr('多跳出口 {} 連不上，請換另一個國家或取消多跳', [hopExitLabel(p.hopExit)]), warn: true);
+      if (exitOk && _exitDown) _log(tr('多跳出口已恢復'));
       _exitDown = !exitOk;
 
       await _handleFindings(p, d);
@@ -1198,7 +1220,9 @@ class AppController extends ChangeNotifier {
         case FindingKind.protocol:
           refresh = true;
           final n = f.node!;
-          final what = f.kind == FindingKind.port ? '${NodeInfo.protoLabel(n.proto)} 端口 ${n.portLabel} 疑似被封' : '${NodeInfo.protoLabel(n.proto)} 協議疑似被識別封鎖';
+          final what = f.kind == FindingKind.port
+              ? tr('{} 端口 {} 疑似被封', [NodeInfo.protoLabel(n.proto), n.portLabel])
+              : tr('{} 協議疑似被識別封鎖', [NodeInfo.protoLabel(n.proto)]);
           if (!settings.autoReport) {
             _log(what, warn: true);
             continue;
@@ -1206,9 +1230,9 @@ class AppController extends ChangeNotifier {
           try {
             final r = await _hub(p)
                 .report(kind: f.kind.name, proto: n.proto, port: f.kind == FindingKind.port ? n.port : 0, network: networkType, detail: f.detail);
-            _log(r ? '$what，伺服器已更換端口' : '$what，已通知伺服器', warn: true);
+            _log(r ? tr('{}，伺服器已更換端口', [what]) : tr('{}，已通知伺服器', [what]), warn: true);
           } catch (e) {
-            _log('$what（回報失敗：$e）', warn: true);
+            _log(tr('{}（回報失敗：{}）', [what, e]), warn: true);
           }
       }
     }
@@ -1222,7 +1246,7 @@ class AppController extends ChangeNotifier {
     try {
       await _hub(p).report(kind: 'server', network: networkType, detail: 'unreachable since $since');
       await prefs.remove(_kPendingServer);
-      _log('已向伺服器回報先前的連接中斷');
+      _log(tr('已向伺服器回報先前的連接中斷'));
     } catch (_) {}
   }
 

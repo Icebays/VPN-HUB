@@ -226,6 +226,9 @@ public final class DemoBackend: Backend {
         case "selectNode":
             selectedNode = a["tag"] as? String ?? selectedNode
             push()
+        case "setLanguage":
+            settings["language"] = a["code"]
+            push()
         case "setSettings":
             for (k, v) in a["values"] as? [String: Any] ?? [:] { settings[k] = v }
             push()

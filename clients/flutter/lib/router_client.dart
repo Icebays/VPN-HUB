@@ -6,6 +6,8 @@ import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
 import 'package:path_provider/path_provider.dart';
 
+import 'i18n.dart';
+
 /// A VPN-HUB OpenWrt client router seen on the local network.
 class RouterInfo {
   RouterInfo({required this.id, required this.name, required this.host, this.model = '', this.paired = false, this.configured = true, this.setup = false});
@@ -80,19 +82,22 @@ class RouterPairLink {
 /// How the router treats one LAN device's traffic.
 enum DeviceMode {
   /// Everything through the VPN.
-  global('全局', '所有流量都經 VPN'),
+  global('全局', '全部經 VPN'),
 
   /// The router's own rules (e.g. mainland sites direct, the rest by VPN).
-  split('分流', '跟路由器的分流規則'),
+  split('分流', '國內網站直連，其他經 VPN'),
 
   /// Never through the VPN: the normal network.
-  direct('直連', '不經 VPN，走普通網絡'),
+  direct('直連', '不經 VPN'),
 
   /// Through the VPN and on to the Multi Hop exit (when the admin allows it).
-  hop('多跳', '經主機再到多跳出口國家');
+  hop('多跳', '經主機再到出口國家');
 
-  const DeviceMode(this.label, this.help);
-  final String label, help;
+  const DeviceMode(this._label, this._help);
+  final String _label, _help;
+
+  String get label => trAny(_label);
+  String get help => trAny(_help);
 
   static DeviceMode parse(String? s) => DeviceMode.values.firstWhere((m) => m.name == s, orElse: () => DeviceMode.split);
 }
@@ -259,7 +264,7 @@ class RouterClient {
       return (resp.statusCode, data);
     } on HandshakeException {
       if (pin != null && shown != null && shown != pin) {
-        throw const RouterException('路由器的安全證書和配對時不同，可能重裝過系統，或者這不是你的路由器。請取消配對再重新配對。', code: 'pin');
+        throw RouterException(tr('路由器的安全證書和配對時不同，可能重裝過系統，或者這不是你的路由器。請取消配對再重新配對。'), code: 'pin');
       }
       rethrow;
     } finally {
@@ -273,14 +278,14 @@ class RouterClient {
   static String _error(int status, dynamic data) {
     final e = data is Map ? data['error'] as String? : null;
     return switch (e) {
-      'wrong password' => '密碼不正確',
-      'invalid or expired code' => '二維碼已過期或已使用，請在路由器重新產生',
-      'not paired' => '這部裝置尚未配對，或已被路由器取消配對',
-      'too many attempts, try again in 10 minutes' => '嘗試次數過多，請 10 分鐘後再試',
-      'unknown op' => '路由器的 VPN-HUB 版本太舊，請先更新',
-      final String s when s.startsWith('usage: vpnhub-client device') => '裝置地址無效',
-      null => '路由器回應 $status',
-      _ => e,
+      'wrong password' => tr('密碼不正確'),
+      'invalid or expired code' => tr('二維碼已過期或已使用，請在路由器重新產生'),
+      'not paired' => tr('這部裝置尚未配對，或已被路由器取消配對'),
+      'too many attempts, try again in 10 minutes' => tr('嘗試次數過多，請 10 分鐘後再試'),
+      'unknown op' => tr('路由器的 VPN-HUB 版本太舊，請先更新'),
+      final String s when s.startsWith('usage: vpnhub-client device') => tr('裝置地址無效'),
+      null => tr('路由器回應 {}', [status]),
+      _ => trAny(e),
     };
   }
 
@@ -351,8 +356,19 @@ class RouterClient {
     await _upgradeToTls();
     final (status, data) = await _request(method, router.host, op, body: body, token: router.token, pin: router.pin, timeout: timeout);
     if (status >= 300) throw RouterException(_error(status, data), status: status);
-    return data;
+    return const {'services', 'diagnose', 'notices', 'ddns', 'import', 'upgrade', 'hop', 'system'}.contains(op) ? _words(data) : data;
   }
+
+  /// The router writes in Traditional Chinese: its own texts in the
+  /// language in use (not the names people gave).
+  static dynamic _words(dynamic v, [String? key]) => switch (v) {
+    final Map<String, dynamic> m => {
+      for (final e in m.entries) e.key: _words(e.value, e.key == 'name' && !m.containsKey('target') && !m.containsKey('ok') ? null : e.key),
+    },
+    final List<dynamic> l => [for (final e in l) _words(e, key)],
+    final String s when const {'name', 'title', 'text', 'detail', 'error', 'message'}.contains(key) => trAny(s),
+    _ => v,
+  };
 
   /// The router page's own calls (see clients/openwrt/files/router.uc),
   /// with the JSON as the router sends it.
@@ -379,7 +395,8 @@ class RouterClient {
 
   Future<Map<String, dynamic>> get(String op) async => (await _call('GET', op, null, const Duration(seconds: 20))) as Map<String, dynamic>;
   Future<Map<String, dynamic>> post(String op, [Map<String, Object?> body = const {}]) async =>
-      (await _call('POST', op, body, const Duration(seconds: 40))) as Map<String, dynamic>;
+      // The router pushes to the phone in the app's language.
+      (await _call('POST', op, op == 'notices' ? {...body, 'lang': lang.code} : body, const Duration(seconds: 40))) as Map<String, dynamic>;
 
   /// `vpnhub-client status --json` of the router.
   Future<Map<String, dynamic>> status() async => (await _call('GET', 'status')) as Map<String, dynamic>;
@@ -493,13 +510,13 @@ class RouterBackups {
   }
 
   Future<File> _file(String id) async {
-    if (!_name.hasMatch(id)) throw const RouterException('找不到這個備份');
+    if (!_name.hasMatch(id)) throw RouterException(tr('找不到這個備份'));
     return File('${(await _dir()).path}/$id');
   }
 
   Future<Map<String, dynamic>> read(String id) async {
     final f = await _file(id);
-    if (!f.existsSync()) throw const RouterException('找不到這個備份');
+    if (!f.existsSync()) throw RouterException(tr('找不到這個備份'));
     return jsonDecode(await f.readAsString()) as Map<String, dynamic>;
   }
 

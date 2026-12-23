@@ -83,6 +83,7 @@ class HubVpnService : VpnService() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        Language.load(this)
         when (intent?.action) {
             ACTION_STOP -> {
                 if (paused) endPause() else stopVpn(null)
@@ -210,14 +211,14 @@ class HubVpnService : VpnService() {
     private fun startVpn() {
         try {
             val cfgFile = configFile(this)
-            if (!cfgFile.exists()) throw IllegalStateException("沒有設定檔，請先匯入訂閱")
+            if (!cfgFile.exists()) throw IllegalStateException(T("沒有設定檔，請先匯入訂閱"))
             val port = mixedPort(cfgFile.readText())
 
             val proc = launchCore()
 
             if (!waitPort(port, proc, 30_000)) {
                 val tail = synchronized(logTail) { logTail.takeLast(3).joinToString("\n") }
-                throw IllegalStateException("核心啟動失敗\n$tail")
+                throw IllegalStateException(T("核心啟動失敗") + "\n$tail")
             }
             if (stopping) return
 
@@ -236,7 +237,7 @@ class HubVpnService : VpnService() {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) builder.setMetered(false)
             builder.setConfigureIntent(openAppIntent())
 
-            val fd = builder.establish() ?: throw IllegalStateException("VPN 權限被拒絕")
+            val fd = builder.establish() ?: throw IllegalStateException(T("VPN 權限被拒絕"))
             if (stopping) {
                 fd.close()
                 return
@@ -260,7 +261,7 @@ class HubVpnService : VpnService() {
                 """.trimIndent()
             )
             if (!TProxyService.TProxyStartService(hevCfg.path, fd.fd)) {
-                throw IllegalStateException("tun2socks 啟動失敗")
+                throw IllegalStateException(T("tun2socks 啟動失敗"))
             }
             tunnelStarted = true
             CoreState.set("connected")
@@ -314,7 +315,7 @@ class HubVpnService : VpnService() {
     /** Starts the sing-box process; [core] is set to it. */
     private fun launchCore(): Process {
         val bin = File(applicationInfo.nativeLibraryDir, "libsingbox.so")
-        if (!bin.exists()) throw IllegalStateException("此 APK 不支援本機 CPU 架構 (${Build.SUPPORTED_ABIS.firstOrNull()})")
+        if (!bin.exists()) throw IllegalStateException(T("此 APK 不支援本機 CPU 架構（{}）", Build.SUPPORTED_ABIS.firstOrNull()))
         fixProfile(configFile(this))
         val proc = ProcessBuilder(bin.path, "run", "-c", configFile(this).path, "-D", coreDir(this).path)
             .redirectErrorStream(true)
@@ -344,7 +345,7 @@ class HubVpnService : VpnService() {
             coreDeaths.size
         }
         if (recent > 5) {
-            stopVpn("核心已退出 ($code)\n$tail")
+            stopVpn(T("核心已退出（{}）", code) + "\n$tail")
             return
         }
         Log.w(TAG, "core exited ($code), restarting: $tail")
@@ -364,7 +365,7 @@ class HubVpnService : VpnService() {
             val proc = launchCore()
             if (!waitPort(port, proc, 30_000)) {
                 val tail = synchronized(logTail) { logTail.takeLast(3).joinToString("\n") }
-                throw IllegalStateException("核心啟動失敗\n$tail")
+                throw IllegalStateException(T("核心啟動失敗") + "\n$tail")
             }
             Log.i(TAG, "core $why done")
             CoreState.set("connected")
@@ -498,19 +499,19 @@ class HubVpnService : VpnService() {
             PendingIntent.FLAG_IMMUTABLE,
         )
         val text = if (pausedUntil > 0) {
-            SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(pausedUntil)) + " 自動恢復"
+            T("{} 自動恢復", SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(pausedUntil)))
         } else {
-            "在 VPN-HUB 路由器的網絡，整個網絡已經翻牆。離開後自動恢復"
+            T("在 VPN-HUB 路由器的網絡，整個網絡已經翻牆。離開後自動恢復")
         }
         val n = notificationBuilder()
             .setSmallIcon(R.drawable.ic_vpn)
-            .setContentTitle(if (pausedUntil > 0) "VPN 已暫停" else "由路由器保護")
+            .setContentTitle(if (pausedUntil > 0) T("VPN 已暫停") else T("由路由器保護"))
             .setContentText(text)
             .setStyle(Notification.BigTextStyle().bigText(text))
             .setOngoing(true)
             .setContentIntent(openAppIntent())
-            .addAction(Notification.Action.Builder(null, "立即恢復", resume).build())
-            .addAction(Notification.Action.Builder(null, "斷開", stop).build())
+            .addAction(Notification.Action.Builder(null, T("立即恢復"), resume).build())
+            .addAction(Notification.Action.Builder(null, T("斷開"), stop).build())
             .build()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
             startForeground(NOTIFY_ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
@@ -522,7 +523,7 @@ class HubVpnService : VpnService() {
     private fun notificationBuilder(): Notification.Builder {
         val nm = getSystemService(NotificationManager::class.java)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            nm.createNotificationChannel(NotificationChannel(CHANNEL, "VPN 連接", NotificationManager.IMPORTANCE_LOW))
+            nm.createNotificationChannel(NotificationChannel(CHANNEL, T("VPN 連接"), NotificationManager.IMPORTANCE_LOW))
             return Notification.Builder(this, CHANNEL)
         }
         @Suppress("DEPRECATION")
@@ -532,7 +533,7 @@ class HubVpnService : VpnService() {
     private fun startForegroundCompat() {
         val nm = getSystemService(NotificationManager::class.java)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            nm.createNotificationChannel(NotificationChannel(CHANNEL, "VPN 連接", NotificationManager.IMPORTANCE_LOW))
+            nm.createNotificationChannel(NotificationChannel(CHANNEL, T("VPN 連接"), NotificationManager.IMPORTANCE_LOW))
         }
         val stop = PendingIntent.getService(
             this, 1, Intent(this, HubVpnService::class.java).setAction(ACTION_STOP),
@@ -547,10 +548,10 @@ class HubVpnService : VpnService() {
         val n = builder
             .setSmallIcon(R.drawable.ic_vpn)
             .setContentTitle("VPN-HUB")
-            .setContentText("已連接")
+            .setContentText(T("已連接"))
             .setOngoing(true)
             .setContentIntent(openAppIntent())
-            .addAction(Notification.Action.Builder(null, "斷開", stop).build())
+            .addAction(Notification.Action.Builder(null, T("斷開"), stop).build())
             .build()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
             startForeground(NOTIFY_ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)

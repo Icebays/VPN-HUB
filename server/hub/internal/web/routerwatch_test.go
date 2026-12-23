@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -17,7 +18,14 @@ import (
 func TestRouterWatch(t *testing.T) {
 	set := core.DefaultSettings()
 	set.PublicHost, set.Firewall.Backend, set.Rotation.Enabled = "203.0.113.9", "none", false
-	st, _, err := core.Init(t.TempDir(), set, "admin", "password1")
+	// Not t.TempDir: seeing the user is noted in the background, and may
+	// still be writing when the test ends.
+	dir, err := os.MkdirTemp("", "vpnhub-test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer os.RemoveAll(dir)
+	st, _, err := core.Init(dir, set, "admin", "password1")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -114,9 +122,9 @@ func TestRouterPushRequests(t *testing.T) {
 		url, key  string
 		wantValue string
 	}{
-		{routerPush{"bark", "Key123", ""}, "https://api.day.app/push", "device_key", "Key123"},
-		{routerPush{"ntfy", "topic", ""}, "https://ntfy.sh/", "topic", "topic"},
-		{routerPush{"telegram", "123456:abcdefghijk", "-100"}, "https://api.telegram.org/bot123456:abcdefghijk/sendMessage", "chat_id", "-100"},
+		{routerPush{Service: "bark", Target: "Key123", Chat: ""}, "https://api.day.app/push", "device_key", "Key123"},
+		{routerPush{Service: "ntfy", Target: "topic", Chat: ""}, "https://ntfy.sh/", "topic", "topic"},
+		{routerPush{Service: "telegram", Target: "123456:abcdefghijk", Chat: "-100"}, "https://api.telegram.org/bot123456:abcdefghijk/sendMessage", "chat_id", "-100"},
 	} {
 		if !c.p.valid() {
 			t.Fatalf("%v refused", c.p)

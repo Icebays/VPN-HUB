@@ -7,29 +7,36 @@ struct SettingsView: View {
         let s = model.state.settings
         Form {
             Section {
-                Picker("智能選擇偏好", selection: bind(s.preference, "preference")) {
-                    Text("平衡").tag("balanced")
-                    Text("速度優先").tag("speed")
-                    Text("隱蔽優先").tag("stealth")
+                Picker(L("語言"), selection: Binding(get: { s.language }, set: { model.setLanguage($0) })) {
+                    Text(L("跟隨系統")).tag("")
+                    ForEach(Lang.allCases) { Text($0.label).tag($0.rawValue) }
+                }
+            }
+
+            Section {
+                Picker(L("智能選擇偏好"), selection: bind(s.preference, "preference")) {
+                    Text(L("平衡")).tag("balanced")
+                    Text(L("速度優先")).tag("speed")
+                    Text(L("隱蔽優先")).tag("stealth")
                 }
                 .pickerStyle(.segmented)
                 #if os(iOS)
                 .labelsHidden()
                 #endif
             } header: {
-                Text("線路選擇")
+                Text(L("線路選擇"))
             } footer: {
                 Text(preferenceHelp(s.preference))
             }
 
             Section {
                 Toggle(isOn: bind(s.autoReport, "auto_report")) {
-                    Text("自動偵測並回報封鎖")
-                    Text("端口或協議連續兩次偵測失敗時，通知伺服器立即更換端口")
+                    Text(L("自動偵測並回報封鎖"))
+                    Text(L("端口或協議連續兩次偵測失敗時，通知伺服器立即更換端口"))
                 }
                 Toggle(isOn: bind(s.bypassCN, "bypass_cn")) {
-                    Text("國內網站直連")
-                    Text("中國大陸網站和 IP 不經過代理")
+                    Text(L("國內網站直連"))
+                    Text(L("中國大陸網站和 IP 不經過代理"))
                 }
             }
 
@@ -41,36 +48,36 @@ struct SettingsView: View {
                         HStack(spacing: 12) {
                             RowIcon(symbol: "point.3.connected.trianglepath.dotted", tint: .purple)
                             VStack(alignment: .leading, spacing: 2) {
-                                Text("多跳")
-                                Text(p.hopExit.map { "出口：\($0.label)" } ?? "經主機再連去其他國家")
+                                Text(L("多跳"))
+                                Text(p.hopExit.map { L("出口：\($0.label)") } ?? L("經主機再連去其他國家"))
                                     .font(.caption)
                                     .foregroundStyle(.secondary)
                             }
                         }
                     }
                 } header: {
-                    Text("高級")
+                    Text(L("高級"))
                 }
             }
 
-            Section("VPN-HUB 路由器") {
+            Section(L("VPN-HUB 路由器")) {
                 Toggle(isOn: bind(s.autoPauseOnRouter, "auto_pause_on_router")) {
-                    Text("在 VPN-HUB 路由器的網絡自動暫停")
-                    Text("連上已翻牆的路由器（包括其下的子路由或旁路由）時暫停本機 VPN，離開後自動恢復。自己按連接則不會暫停")
+                    Text(L("在 VPN-HUB 路由器的網絡自動暫停"))
+                    Text(L("連上已翻牆的路由器（包括其下的子路由或旁路由）時暫停本機 VPN，離開後自動恢復。自己按連接則不會暫停"))
                 }
             }
 
             #if os(macOS)
-            Section("連接方式") {
-                Picker("連接方式", selection: bind(s.desktopMode, "desktop_mode")) {
+            Section(L("連接方式")) {
+                Picker(L("連接方式"), selection: bind(s.desktopMode, "desktop_mode")) {
                     VStack(alignment: .leading) {
-                        Text("系統代理模式")
-                        Text("不需要管理員權限；瀏覽器和大部分應用可用").font(.caption).foregroundStyle(.secondary)
+                        Text(L("系統代理模式"))
+                        Text(L("不需要管理員權限；瀏覽器和大部分應用可用")).font(.caption).foregroundStyle(.secondary)
                     }
                     .tag("proxy")
                     VStack(alignment: .leading) {
-                        Text("TUN 全局模式")
-                        Text("接管所有流量；連接時會要求輸入管理員密碼").font(.caption).foregroundStyle(.secondary)
+                        Text(L("TUN 全局模式"))
+                        Text(L("接管所有流量；連接時會要求輸入管理員密碼")).font(.caption).foregroundStyle(.secondary)
                     }
                     .tag("tun")
                 }
@@ -79,16 +86,12 @@ struct SettingsView: View {
             }
             #endif
 
-            Section("關於防封") {
-                Text(about(s))
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-                    .lineSpacing(3)
-                    .padding(.vertical, 4)
-            }
+            #if os(macOS)
+            Section { ValueRow(L("本地代理（SOCKS5 / HTTP）"), "127.0.0.1:\(String(s.mixedPort))") }
+            #endif
         }
         .formStyle(.grouped)
-        .navigationTitle("設定")
+        .navigationTitle(L("設定"))
     }
 
     /// A binding to one setting that saves through the Dart side.
@@ -98,19 +101,9 @@ struct SettingsView: View {
 
     private func preferenceHelp(_ p: String) -> String {
         switch p {
-        case "speed": "主要按延遲和穩定度挑選；適合網絡環境寬鬆的地方。"
-        case "stealth": "盡量避開特徵明顯的 WireGuard 和 OpenVPN；適合敏感時期。"
-        default: "優先使用難以識別的 VLESS-Reality 和 Hysteria2，只有明顯更快時才改用其他協議。"
+        case "speed": L("主要按延遲和穩定度挑選；適合網絡環境寬鬆的地方。")
+        case "stealth": L("盡量避開特徵明顯的 WireGuard 和 OpenVPN；適合敏感時期。")
+        default: L("優先使用難以識別的 VLESS-Reality 和 Hysteria2，只有明顯更快時才改用其他協議。")
         }
-    }
-
-    private func about(_ s: SettingsItem) -> String {
-        var t = "伺服器會定時更換公開端口，舊端口保留一段寬限期。連接期間 App 每兩分鐘測試一次所有線路，"
-            + "網絡變更（例如 Wi-Fi 轉流動數據）時立即重新評估：本機網絡不通時不會誤報；"
-            + "只有 UDP 協議失敗時判斷為網絡限制 UDP；所有線路都失敗時判斷為伺服器 IP 被封，並在恢復後通知管理員。"
-        #if os(macOS)
-        t += "\n\n本地代理：SOCKS5 / HTTP 127.0.0.1:\(s.mixedPort)"
-        #endif
-        return t
     }
 }

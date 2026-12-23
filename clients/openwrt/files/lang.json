@@ -1,0 +1,20 @@
+{
+"VPN 已恢復":["VPN 已恢复","VPN 已恢復","VPN is back"],
+"VPN 線路全部連不上":["VPN 线路全部连不上","VPN 線路全部連唔到","No VPN line works"],
+"Wi-Fi 用新設定啟動不到，路由器已還原舊設定":["Wi-Fi 用新设置启动不了，路由器已还原旧设置","Wi-Fi 用新設定啟動唔到，路由器還原咗舊設定","Wi-Fi could not start with the new settings, so the router went back to the old ones"],
+"Wi-Fi「{}」已啟用":["Wi-Fi“{}”已启用","Wi-Fi「{}」開咗","Wi-Fi “{}” is on"],
+"主機可能離線，或者 IP 被封":["主机可能离线，或者 IP 被封","主機可能離線，或者 IP 俾人封咗","The host may be offline or its IP blocked"],
+"寬頻已恢復":["宽带已恢复","寬頻恢復咗","Broadband is back"],
+"寬頻斷線":["宽带断线","寬頻斷咗線","Broadband down"],
+"新設定未有人確認，路由器已還原舊設定":["新设置未有人确认，路由器已还原旧设置","新設定冇人確認，路由器還原咗舊設定","Nobody confirmed the new settings, so the router went back to the old ones"],
+"斷線約 {} 分鐘":["断线约 {} 分钟","斷咗大約 {} 分鐘","Down for about {} min"],
+"有新裝置連入":["有新设备连入","有新裝置連入嚟","New device joined"],
+"線路可以使用":["线路可以使用","線路用得返","The lines work again"],
+"設定已還原":["设置已还原","設定還原咗","Settings restored"],
+"路由器「{}」":["路由器“{}”","路由器「{}」","Router “{}”"],
+"路由器可以使用":["路由器可以使用","路由器用得","The router is ready"],
+"路由器連不到寬頻":["路由器连不上宽带","路由器連唔到寬頻","The router has no broadband"],
+"路由器重新啟動時，新設定還未確認，已還原舊設定":["路由器重启时，新设置还未确认，已还原旧设置","路由器重新啟動嗰陣，新設定仲未確認，還原咗舊設定","The router restarted before the new settings were confirmed and went back to the old ones"],
+"通知設定成功":["通知设置成功","通知設定好","Notifications work"],
+"首次設定完成":["首次设置完成","首次設定完成","First-time setup complete"]
+}

@@ -36,7 +36,7 @@ struct MapLayer: View {
     /// The Multi Hop exit, drawn past the host while traffic goes there.
     static func exitPin(_ s: AppState) -> MapPin? {
         guard s.hopping, let e = s.active?.hopExit, let at = e.at else { return nil }
-        return MapPin(id: "exit:\(e.id)", at: at, label: "出口 \(e.label)")
+        return MapPin(id: "exit:\(e.id)", at: at, label: L("出口 \(e.label)"))
     }
 
     /// Hosts at the same place share one pin, named after the one in use.
@@ -70,8 +70,8 @@ struct PlaceChip: View {
         let s = model.state
         let phase = s.phase
         let text: String? = phase == .on
-            ? s.active?.place.map { "經\($0)連線" }
-            : s.mePlace.map { "你在\($0)" }
+            ? s.active?.place.map { L("經\($0)連線") }
+            : s.mePlace.map { L("你在\($0)") }
         if let text {
             Label {
                 Text(text).font(.subheadline.weight(.semibold))
@@ -103,9 +103,9 @@ struct LineChip: View {
                     .foregroundStyle(Color.brand)
                 VStack(alignment: .leading, spacing: 0) {
                     HStack(spacing: 4) {
-                        Text("線路").foregroundStyle(.secondary)
+                        Text(L("線路")).foregroundStyle(.secondary)
                         Circle().fill(cond.1).frame(width: 6, height: 6)
-                        Text(s.connected ? cond.0 : "未連接").foregroundStyle(s.connected ? cond.1 : Color.secondary)
+                        Text(s.connected ? cond.0 : L("未連接")).foregroundStyle(s.connected ? cond.1 : Color.secondary)
                     }
                     .font(.caption2.weight(.medium))
                     Text(name).font(.subheadline.weight(.bold)).lineLimit(1)
@@ -118,8 +118,8 @@ struct LineChip: View {
             .glassBackground(Capsule())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel("線路：\(name)，網絡：\(cond.0)")
-        .accessibilityHint("選擇線路")
+        .accessibilityLabel(L("線路：\(name)，網絡：\(cond.0)"))
+        .accessibilityHint(L("選擇線路"))
     }
 }
 
@@ -147,7 +147,7 @@ struct PanelMore: View {
             NetworkSection()
             if !s.events.isEmpty {
                 VStack(alignment: .leading, spacing: 8) {
-                    Text("最近動態").font(.headline)
+                    Text(L("最近動態")).font(.headline)
                     ActivityList()
                 }
             }
@@ -339,7 +339,7 @@ struct PhoneHome: View {
                 .frame(maxWidth: .infinity)
                 .frame(height: grabber)
                 .contentShape(Rectangle())
-                .accessibilityLabel("拉動以顯示更多")
+                .accessibilityLabel(L("拉動以顯示更多"))
                 .accessibilityAddTraits(.isButton)
                 .accessibilityAction {
                     withAnimation { detent = detent == .large ? .small : detent == .small ? .medium : .large }

@@ -138,7 +138,7 @@ struct FlatMapView: View {
         .onChange(of: pins) { _ in aim() }
         .onChange(of: insets) { _ in aim() }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("世界地圖")
+        .accessibilityLabel(L("世界地圖"))
     }
 
     // MARK: Camera
@@ -499,7 +499,7 @@ struct FlatMapView: View {
         let area = visible(size).insetBy(dx: 4, dy: 4)
         if let tgt { label(ctx, area, &taken, tgt.1, tgt.0.label, strong: true, force: true, col) }
         if let e = exitPoint, let ex = exit, exitShown { label(ctx, area, &taken, e, ex.label, strong: true, force: true, col) }
-        if let m = mePoint, !on { label(ctx, area, &taken, m, "你的位置", strong: false, force: tgt == nil, col) }
+        if let m = mePoint, !on { label(ctx, area, &taken, m, L("你的位置"), strong: false, force: tgt == nil, col) }
         if pinPoints.count <= 8 {
             for (p, o) in pinPoints where p.id != selected { label(ctx, area, &taken, o, p.label, strong: false, force: false, col) }
         }

@@ -1,0 +1,3 @@
+"NSCameraUsageDescription" = "To scan a subscription QR code";
+"NFCReaderUsageDescription" = "To get a subscription from your admin's phone or a sticker, or to write one to an NFC sticker";
+"NSLocalNetworkUsageDescription" = "To find and control VPN-HUB routers on your network, and to pause this device's VPN on a router's network.";

@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="nfc_send">VPN-HUB：用 NFC 发送订阅</string>
+</resources>

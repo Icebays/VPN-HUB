@@ -238,11 +238,30 @@ const NOTICE_KINDS = ['wan', 'vpn', 'device', 'router'];
 
 function push_conf() {
 	const s = ctx.get_all('vpnhub_client', 'notify') ?? {};
-	return { service: s.service ?? '', target: s.target ?? '', chat: s.chat ?? '', kinds: s.kinds != null ? as_list(s.kinds) : NOTICE_KINDS };
+	return { service: s.service ?? '', target: s.target ?? '', chat: s.chat ?? '', lang: s.lang ?? '', kinds: s.kinds != null ? as_list(s.kinds) : NOTICE_KINDS };
+}
+
+// A text of this file in the phone's language (lang.json is written by
+// i18n/i18n.py): looked up whole, then as one with something filled in.
+function say(text, lang) {
+	const n = index(['zh-Hans', 'yue', 'en'], lang);
+	const table = n < 0 ? null : read_json(SHARE + '/lang.json', null);
+	if (!table) return text;
+	if (table[text]) return table[text][n];
+	for (let k, v in table) {
+		if (index(k, '{}') < 0) continue;
+		const m = match(text, regexp('^' + replace(replace(k, /[.*+?^$()|\[\]\\]/g, '\\$&'), /\{\}/g, '(.*)') + '$'));
+		if (!m) continue;
+		let i = 1;
+		return replace(v[n], /\{([0-9]*)\}/g, (all, at) => m[at === '' ? i++ : int(at) + 1]);
+	}
+	return text;
 }
 
 // curl arguments through a file, so no key shows in the process list.
 function push_send(p, title, text) {
+	title = say(title, p.lang);
+	text = say(text, p.lang);
 	let url, body;
 	switch (p.service) {
 	case 'bark': url = 'https://api.day.app/push'; body = { device_key: p.target, title, body: text, group: 'VPN-HUB' }; break;
@@ -1133,6 +1152,7 @@ function op_notices(method, a) {
 		if (a.clear) { write_json(NOTICES, []); reply('200 OK', { ok: true }); }
 		const had = push_conf();
 		ctx.set('vpnhub_client', 'notify', 'notify');
+		if (index(['zh-Hant', 'zh-Hans', 'yue', 'en'], a.lang) >= 0) ctx.set('vpnhub_client', 'notify', 'lang', a.lang);
 		if (a.service != null) {
 			if (index(['', 'bark', 'ntfy', 'telegram'], a.service) < 0) bad('不支援這個通知服務');
 			let target = trim('' + (a.target ?? ''));
@@ -1165,7 +1185,7 @@ function beat() {
 	if (!on && !stat(RUN + '/beating')) return;
 	const j = sprintf('%J', {
 		id: cfg('router_id', ''), name: ctx.get('system', '@system[0]', 'hostname') ?? 'OpenWrt',
-		push: on ? { service: p.service, target: p.target, chat: p.chat } : null
+		push: on ? { service: p.service, target: p.target, chat: p.chat, lang: p.lang } : null
 	});
 	writefile(RUN + '/beat.json', j);
 	system('chmod 600 ' + RUN + '/beat.json');

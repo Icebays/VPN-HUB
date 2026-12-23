@@ -69,6 +69,21 @@ def inside(x, y, ring):
     return hit
 
 
+def names(out):
+    """Adds each country's name in Simplified Chinese and English to
+    places.json (CLDR's short ones; needs `pip install babel`)."""
+    from babel import Locale
+
+    special = {"HK": ("香港", "Hong Kong"), "MO": ("澳门", "Macau"), "TW": ("台湾", "Taiwan"), "GB": ("英国", "United Kingdom"), "US": ("美国", "United States")}
+    hans, en = Locale("zh", script="Hans").territories, Locale("en").territories
+    path = f"{out}/places.json"
+    data = json.load(open(path, encoding="utf-8"))
+    for code, p in data["countries"].items():
+        p[3:] = special.get(code) or (hans.get(code, p[2]), en.get(code, code))
+    with open(path, "w", encoding="utf-8") as fh:
+        json.dump(data, fh, ensure_ascii=False, separators=(",", ":"), sort_keys=True)
+
+
 def main(countries_path, airports_path, out):
     countries = json.load(open(countries_path, encoding="utf-8"))["features"]
     blob = bytearray(b"VHM1")
@@ -127,6 +142,7 @@ def main(countries_path, airports_path, out):
     open(f"{out}/world.bin", "wb").write(blob)
     with open(f"{out}/places.json", "w", encoding="utf-8") as fh:
         json.dump({"countries": places, "airports": airports}, fh, ensure_ascii=False, separators=(",", ":"), sort_keys=True)
+    names(out)
     print(f"{len(shapes)} countries, {len(blob)} bytes; {len(places)} places, {len(airports)} airports")
 
 

@@ -119,7 +119,7 @@ def push():
                  ('files/vpnhub-client.init', 'etc/init.d/vpnhub-client'), ('files/vpnhub-router.init', 'etc/init.d/vpnhub-router')):
         shutil.copy(f'{SRC}/{a}', f'{d}/{b}')
         os.chmod(f'{d}/{b}', 0o755)
-    for f in ('compose.uc', 'router.uc', 'services.json', 'guest.nft'):
+    for f in ('compose.uc', 'router.uc', 'services.json', 'lang.json', 'guest.nft'):
         shutil.copy(f'{SRC}/files/{f}', share)
     for f in ('defaults', 'portal'):
         shutil.copytree(f'{SRC}/files/{f}', share + f)

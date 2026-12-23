@@ -9,6 +9,7 @@ import 'package:material_ui/material_ui.dart';
 import 'controller.dart';
 import 'native_bridge.dart';
 import 'server_admin.dart';
+import 'ui/localizations.dart';
 import 'ui/manage_page.dart';
 import 'ui/glass.dart';
 import 'ui/home_page.dart';
@@ -19,6 +20,7 @@ import 'ui/profiles_page.dart';
 import 'ui/router_page.dart';
 import 'ui/settings_page.dart';
 import 'ui/theme.dart';
+import 'i18n.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -67,6 +69,7 @@ class _VpnHubAppState extends State<VpnHubApp> with WidgetsBindingObserver {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    widget.controller.addListener(_onLanguage);
     // vpnhub://import?... deep links (QR codes from the admin panel).
     try {
       _links = AppLinks().uriLinkStream.listen(_onLink, onError: (_) {});
@@ -123,11 +126,11 @@ class _VpnHubAppState extends State<VpnHubApp> with WidgetsBindingObserver {
           s = await finishWithPasskey(ctx, widget.controller, e);
         }
         if (s != null) {
-          setState(() => _tab = _dest.indexWhere((d) => d.label == '管理'));
-          say?.call(SnackBar(content: Text('已加入管理：${s.name}')));
+          setState(() => _tab = 2);
+          say?.call(SnackBar(content: Text(tr('已加入管理：{}', [s.name]))));
         }
       } catch (e) {
-        say?.call(SnackBar(content: Text('加入失敗：$e')));
+        say?.call(SnackBar(content: Text(tr('加入失敗：{}', [e]))));
       }
       return;
     }
@@ -135,23 +138,47 @@ class _VpnHubAppState extends State<VpnHubApp> with WidgetsBindingObserver {
       // QR code from the router's LuCI page, scanned with the phone camera.
       try {
         final r = await widget.controller.pairRouterLink(uri.toString());
-        _messenger.currentState?.showSnackBar(SnackBar(content: Text('已和路由器「${r.name}」配對')));
+        _messenger.currentState?.showSnackBar(SnackBar(content: Text(tr('已和路由器「{}」配對', [r.name]))));
         // From the router's first-time setup page: go on with it here.
         await widget.controller.scanRouter();
         if (widget.controller.lanRouter?.setup ?? false) {
           await _nav.currentState?.push(MaterialPageRoute<void>(builder: (_) => routerPage(widget.controller, r)));
         }
       } catch (e) {
-        _messenger.currentState?.showSnackBar(SnackBar(content: Text('配對失敗：$e')));
+        _messenger.currentState?.showSnackBar(SnackBar(content: Text(tr('配對失敗：{}', [e]))));
       }
       return;
     }
     try {
       final p = await widget.controller.importLink(uri.toString());
-      _messenger.currentState?.showSnackBar(SnackBar(content: Text('已導入：${p.name}')));
+      _messenger.currentState?.showSnackBar(SnackBar(content: Text(tr('已導入：{}', [p.name]))));
     } catch (e) {
-      _messenger.currentState?.showSnackBar(SnackBar(content: Text('導入失敗：$e')));
+      _messenger.currentState?.showSnackBar(SnackBar(content: Text(tr('導入失敗：{}', [e]))));
     }
+  }
+
+  /// Colours ([Hue]) and texts ([tr]) are read while building.
+  void _rebuildAll() {
+    void dirty(Element e) {
+      e.markNeedsBuild();
+      e.visitChildren(dirty);
+    }
+
+    if (!mounted) return;
+    (context as Element).visitChildren(dirty);
+    setState(() {});
+  }
+
+  Lang _shown = lang;
+  void _onLanguage() {
+    if (_shown == lang) return;
+    _shown = lang;
+    _rebuildAll();
+  }
+
+  @override
+  void didChangeLocales(List<Locale>? locales) {
+    widget.controller.systemLanguageChanged();
   }
 
   @override
@@ -164,34 +191,28 @@ class _VpnHubAppState extends State<VpnHubApp> with WidgetsBindingObserver {
       CNTabBarNative.setBrightness(isDark: p.dark).ignore();
       CNTabBarNative.setStyle(tintColor: p.accent).ignore();
     }
-    // Colours are read from [Hue] while building, so rebuild everything.
-    void dirty(Element e) {
-      e.markNeedsBuild();
-      e.visitChildren(dirty);
-    }
-
-    if (mounted) (context as Element).visitChildren(dirty);
-    setState(() {});
+    _rebuildAll();
   }
 
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    widget.controller.removeListener(_onLanguage);
     _links?.cancel();
     super.dispose();
   }
 
-  static const List<Dest> _dest = [
-    (icon: Icons.shield_outlined, selectedIcon: Icons.shield, label: '連接', symbol: 'shield', selectedSymbol: 'shield.fill'),
-    (icon: Icons.dns_outlined, selectedIcon: Icons.dns, label: '訂閱', symbol: 'server.rack', selectedSymbol: 'server.rack'),
+  static List<Dest> get _dest => [
+    (icon: Icons.shield_outlined, selectedIcon: Icons.shield, label: tr('連接'), symbol: 'shield', selectedSymbol: 'shield.fill'),
+    (icon: Icons.dns_outlined, selectedIcon: Icons.dns, label: tr('訂閱'), symbol: 'server.rack', selectedSymbol: 'server.rack'),
     (
       icon: Icons.admin_panel_settings_outlined,
       selectedIcon: Icons.admin_panel_settings,
-      label: '管理',
+      label: tr('管理'),
       symbol: 'slider.horizontal.3',
       selectedSymbol: 'slider.horizontal.3',
     ),
-    (icon: Icons.tune_outlined, selectedIcon: Icons.tune, label: '設定', symbol: 'gearshape', selectedSymbol: 'gearshape.fill'),
+    (icon: Icons.tune_outlined, selectedIcon: Icons.tune, label: tr('設定'), symbol: 'gearshape', selectedSymbol: 'gearshape.fill'),
   ];
 
   @override
@@ -199,6 +220,10 @@ class _VpnHubAppState extends State<VpnHubApp> with WidgetsBindingObserver {
     if (widget.brightness != null) Hue.p = Palette.of(widget.brightness!);
     return MaterialApp(
       title: 'VPN-HUB',
+      // For the font's Chinese glyphs.
+      locale: lang.locale,
+      supportedLocales: [for (final l in Lang.values) l.locale],
+      localizationsDelegates: appLocalizations,
       debugShowCheckedModeBanner: false,
       scaffoldMessengerKey: _messenger,
       navigatorKey: _nav,

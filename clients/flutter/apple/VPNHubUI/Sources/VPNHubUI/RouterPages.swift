@@ -143,24 +143,24 @@ enum WanMode: String, CaseIterable, Identifiable {
     var id: String { rawValue }
     var label: String {
         switch self {
-        case .dhcp: "自動取得 IP"
-        case .pppoe: "寬頻撥號（PPPoE）"
-        case .fixed: "固定 IP"
+        case .dhcp: L("自動取得 IP")
+        case .pppoe: L("寬頻撥號（PPPoE）")
+        case .fixed: L("固定 IP")
         }
     }
 }
 
 /// What the internet side is doing, in a few words.
 func wanText(_ w: [String: Any]) -> String {
-    if w["present"] as? Bool != true { return "沒有 WAN 插口" }
-    if w["up"] as? Bool == true { return "已連接" }
-    if w["link"] as? Bool != true { return "網線未插好" }
-    if w["proto"] as? String == "pppoe" { return w["error"] as? String == "AUTH_FAILED" ? "用戶名或密碼不對" : "正在撥號" }
-    return "正在取得 IP"
+    if w["present"] as? Bool != true { return L("沒有 WAN 插口") }
+    if w["up"] as? Bool == true { return L("已連接") }
+    if w["link"] as? Bool != true { return L("網線未插好") }
+    if w["proto"] as? String == "pppoe" { return w["error"] as? String == "AUTH_FAILED" ? L("用戶名或密碼不對") : L("正在撥號") }
+    return L("正在取得 IP")
 }
 
 func encryptionLabel(_ e: String) -> String {
-    ["psk2": "WPA2", "sae-mixed": "WPA2 / WPA3", "sae": "WPA3", "none": "不加密"][e] ?? e
+    ["psk2": "WPA2", "sae-mixed": "WPA2 / WPA3", "sae": "WPA3", "none": L("不加密")][e] ?? e
 }
 
 func bytesText(_ n: Int) -> String {
@@ -175,9 +175,9 @@ func bytesText(_ n: Int) -> String {
 
 func spanText(_ seconds: Int) -> String {
     let m = seconds / 60, h = m / 60, d = h / 24
-    if d > 0 { return "\(d) 日 \(h % 24) 小時" }
-    if h > 0 { return "\(h) 小時 \(m % 60) 分鐘" }
-    return "\(m) 分鐘"
+    if d > 0 { return L("\(d) 日 \(h % 24) 小時") }
+    if h > 0 { return L("\(h) 小時 \(m % 60) 分鐘") }
+    return L("\(m) 分鐘")
 }
 
 func dayTime(_ seconds: Int) -> String {
@@ -237,26 +237,26 @@ struct KeepChangeView: View {
             Form {
                 Section {
                     if over {
-                        Text(failed ?? "沒有裝置用新設定連回來，路由器已還原。")
+                        Text(failed ?? L("沒有裝置用新設定連回來，路由器已還原。"))
                     } else if let ssid = change.ssid {
-                        Text("到系統設定連接「\(ssid)」。連上後，新設定會自動保留。")
+                        Text(L("到系統設定連接「\(ssid)」。連上後，新設定會自動保留。"))
                     } else {
-                        Text("連回路由器後，新設定會自動保留。")
+                        Text(L("連回路由器後，新設定會自動保留。"))
                     }
                 } footer: {
-                    if !over { Text("\(String(format: "%d:%02d", left / 60, left % 60)) 後還原") }
+                    if !over { Text(L("\(String(format: "%d:%02d", left / 60, left % 60)) 後還原")) }
                 }
                 if let key = change.key, !key.isEmpty, !over {
-                    Section { Button("複製密碼") { copyText(key) } }
+                    Section { Button(L("複製密碼")) { copyText(key) } }
                 }
             }
             .formStyle(.grouped)
-            .navigationTitle(over ? "已還原舊設定" : "重新連接 Wi-Fi")
+            .navigationTitle(over ? L("已還原舊設定") : L("重新連接 Wi-Fi"))
             #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
             #endif
             .toolbar {
-                ToolbarItem(placement: .confirmationAction) { Button("關閉") { onEnd(false) } }
+                ToolbarItem(placement: .confirmationAction) { Button(L("關閉")) { onEnd(false) } }
             }
         }
         .presentationDetents([.medium])
@@ -349,16 +349,16 @@ struct RouterWifiView: View {
     @State private var pending: PendingChange?
 
     var body: some View {
-        RouterForm(title: "Wi-Fi", task: task, loading: !ready, action: "儲存", onAction: { asking = true }) {
+        RouterForm(title: "Wi-Fi", task: task, loading: !ready, action: L("儲存"), onAction: { asking = true }) {
             if bands.count > 1 {
-                Section { Toggle("所有頻段共用名稱", isOn: $together) }
+                Section { Toggle(L("所有頻段共用名稱"), isOn: $together) }
             }
             if together, !bands.isEmpty {
                 Section { identity($bands[0]) }
             }
             ForEach($bands) { $b in
                 Section(b.name) {
-                    Toggle("開啟", isOn: $b.enabled)
+                    Toggle(L("開啟"), isOn: $b.enabled)
                     if b.enabled {
                         if !together { identity($b) }
                         radio($b)
@@ -367,17 +367,17 @@ struct RouterWifiView: View {
             }
         }
         .task { if !ready { load() } }
-        .confirmationDialog("更改 Wi-Fi？", isPresented: $asking, titleVisibility: .visible) {
-            Button("更改") { save() }
-            Button("取消", role: .cancel) {}
+        .confirmationDialog(L("更改 Wi-Fi？"), isPresented: $asking, titleVisibility: .visible) {
+            Button(L("更改")) { save() }
+            Button(L("取消"), role: .cancel) {}
         } message: {
-            Text("所有裝置會斷開，要用新設定重新連接。")
+            Text(L("所有裝置會斷開，要用新設定重新連接。"))
         }
         .sheet(item: $pending) { p in
             KeepChangeView(routerID: routerID, change: p) { kept in
                 pending = nil
                 if kept {
-                    model.say("Wi-Fi 已更改")
+                    model.say(L("Wi-Fi 已更改"))
                     dismiss()
                 } else {
                     load()
@@ -389,22 +389,22 @@ struct RouterWifiView: View {
 
     @ViewBuilder
     private func identity(_ b: Binding<WifiBand>) -> some View {
-        FieldLine("名稱", b.ssid)
-        if b.wrappedValue.encryption != "none" { FieldLine("密碼", b.key) }
-        Picker("加密", selection: b.encryption) {
+        FieldLine(L("名稱"), b.ssid)
+        if b.wrappedValue.encryption != "none" { FieldLine(L("密碼"), b.key) }
+        Picker(L("加密"), selection: b.encryption) {
             ForEach(b.wrappedValue.encryptions, id: \.self) { Text(encryptionLabel($0)).tag($0) }
         }
-        Toggle("隱藏名稱", isOn: b.hidden)
+        Toggle(L("隱藏名稱"), isOn: b.hidden)
     }
 
     @ViewBuilder
     private func radio(_ b: Binding<WifiBand>) -> some View {
-        Picker("頻道", selection: b.channel) {
-            Text("自動").tag("auto")
+        Picker(L("頻道"), selection: b.channel) {
+            Text(L("自動")).tag("auto")
             ForEach(b.wrappedValue.channels, id: \.self) { Text($0).tag($0) }
         }
         if !b.wrappedValue.htmodes.isEmpty {
-            Picker("頻道闊度", selection: b.htmode) {
+            Picker(L("頻道闊度"), selection: b.htmode) {
                 ForEach(b.wrappedValue.htmodes, id: \.self) { m in Text("\(m.filter(\.isNumber)) MHz").tag(m) }
             }
         }
@@ -460,23 +460,23 @@ struct RouterGuestView: View {
     @State private var mode = "direct"
 
     var body: some View {
-        RouterForm(title: "訪客 Wi-Fi", task: task, loading: !ready, action: "儲存", onAction: save) {
+        RouterForm(title: L("訪客 Wi-Fi"), task: task, loading: !ready, action: L("儲存"), onAction: save) {
             Section {
-                Toggle("開啟", isOn: $on)
+                Toggle(L("開啟"), isOn: $on)
             } footer: {
-                Text("訪客上得到網，但見不到家中的裝置。更改時 Wi-Fi 會短暫中斷。")
+                Text(L("訪客上得到網，但見不到家中的裝置。更改時 Wi-Fi 會短暫中斷。"))
             }
             if on {
                 Section {
-                    FieldLine("名稱", $ssid)
-                    if encryption != "none" { FieldLine("密碼", $key) }
-                    Picker("加密", selection: $encryption) {
+                    FieldLine(L("名稱"), $ssid)
+                    if encryption != "none" { FieldLine(L("密碼"), $key) }
+                    Picker(L("加密"), selection: $encryption) {
                         ForEach(encryptions, id: \.self) { Text(encryptionLabel($0)).tag($0) }
                     }
-                    Picker("上網方式", selection: $mode) {
-                        Text("直連").tag("direct")
-                        Text("分流").tag("split")
-                        Text("全局").tag("vpn")
+                    Picker(L("上網方式"), selection: $mode) {
+                        Text(L("直連")).tag("direct")
+                        Text(L("分流")).tag("split")
+                        Text(L("全局")).tag("vpn")
                     }
                 }
             }
@@ -502,7 +502,7 @@ struct RouterGuestView: View {
     private func save() {
         task.run {
             try await model.routerPost(routerID, "guest", ["enabled": on, "ssid": ssid.trimmingCharacters(in: .whitespaces), "key": key, "encryption": encryption, "mode": mode])
-            model.say(on ? "訪客 Wi-Fi 已開啟" : "訪客 Wi-Fi 已關閉")
+            model.say(on ? L("訪客 Wi-Fi 已開啟") : L("訪客 Wi-Fi 已關閉"))
             dismiss()
         }
     }
@@ -518,7 +518,7 @@ struct RouterQRView: View {
 
     var body: some View {
         let list = nets ?? []
-        RouterForm(title: "Wi-Fi 二維碼", task: task, loading: nets == nil) {
+        RouterForm(title: L("Wi-Fi 二維碼"), task: task, loading: nets == nil) {
             if list.count > 1 {
                 Section {
                     Picker("Wi-Fi", selection: $index) {
@@ -529,7 +529,7 @@ struct RouterQRView: View {
             if list.indices.contains(index) {
                 code(list[index])
             } else {
-                Section { Text("Wi-Fi 已關閉").foregroundStyle(.secondary) }
+                Section { Text(L("Wi-Fi 已關閉")).foregroundStyle(.secondary) }
             }
         }
         .task {
@@ -601,47 +601,47 @@ struct RouterWanView: View {
     private func field(_ k: String) -> Binding<String> { Binding(get: { f[k] ?? "" }, set: { f[k] = $0 }) }
 
     var body: some View {
-        RouterForm(title: "寬頻", task: task, loading: !ready, action: "儲存", onAction: { asking = true }) {
+        RouterForm(title: L("寬頻"), task: task, loading: !ready, action: L("儲存"), onAction: { asking = true }) {
             Section {
-                Picker("上網方式", selection: $mode) { ForEach(WanMode.allCases) { Text($0.label).tag($0) } }
+                Picker(L("上網方式"), selection: $mode) { ForEach(WanMode.allCases) { Text($0.label).tag($0) } }
             }
             account
             Section("DNS") {
-                if mode != .fixed { Toggle("自訂 DNS", isOn: $ownDNS) }
+                if mode != .fixed { Toggle(L("自訂 DNS"), isOn: $ownDNS) }
                 if ownDNS || mode == .fixed { FieldLine("DNS", field("dns"), prompt: "1.1.1.1, 8.8.8.8", kind: .number) }
             }
             Section {
-                FieldLine("VLAN", field("vlan"), prompt: "沒有", kind: .number)
-                FieldLine("MTU", field("mtu"), prompt: "自動", kind: .number)
-                FieldLine("MAC 地址", field("mac"), prompt: "預設")
+                FieldLine("VLAN", field("vlan"), prompt: L("沒有"), kind: .number)
+                FieldLine("MTU", field("mtu"), prompt: L("自動"), kind: .number)
+                FieldLine(L("MAC 地址"), field("mac"), prompt: L("預設"))
                 if hasIPv6 { Toggle("IPv6", isOn: $ipv6) }
             } header: {
-                Text("其他")
+                Text(L("其他"))
             } footer: {
-                Text("寬頻商沒有要求就不用填。")
+                Text(L("寬頻商沒有要求就不用填。"))
             }
         }
         .task { if !ready { task.run { show(try await model.routerGet(routerID, "wan")) } } }
-        .confirmationDialog("更改上網方式？", isPresented: $asking, titleVisibility: .visible) {
-            Button("更改") { save() }
-            Button("取消", role: .cancel) {}
+        .confirmationDialog(L("更改上網方式？"), isPresented: $asking, titleVisibility: .visible) {
+            Button(L("更改")) { save() }
+            Button(L("取消"), role: .cancel) {}
         } message: {
-            Text("互聯網會中斷一陣子。Wi-Fi 不受影響，設定不對可以再改。")
+            Text(L("互聯網會中斷一陣子。Wi-Fi 不受影響，設定不對可以再改。"))
         }
     }
 
     @ViewBuilder
     private var account: some View {
         if mode == .pppoe {
-            Section("寬頻商提供的帳號") {
-                FieldLine("用戶名", field("username"))
-                FieldLine("密碼", field("password"), prompt: hasPassword ? "不變" : "", kind: .secret)
+            Section(L("寬頻商提供的帳號")) {
+                FieldLine(L("用戶名"), field("username"))
+                FieldLine(L("密碼"), field("password"), prompt: hasPassword ? L("不變") : "", kind: .secret)
             }
         } else if mode == .fixed {
-            Section("寬頻商提供的地址") {
-                FieldLine("IP 地址", field("ipaddr"), kind: .number)
-                FieldLine("子網掩碼", field("netmask"), prompt: "255.255.255.0", kind: .number)
-                FieldLine("閘道", field("gateway"), kind: .number)
+            Section(L("寬頻商提供的地址")) {
+                FieldLine(L("IP 地址"), field("ipaddr"), kind: .number)
+                FieldLine(L("子網掩碼"), field("netmask"), prompt: "255.255.255.0", kind: .number)
+                FieldLine(L("閘道"), field("gateway"), kind: .number)
             }
         }
     }
@@ -674,7 +674,7 @@ struct RouterWanView: View {
         if hasIPv6 { b["ipv6"] = ipv6 }
         task.run {
             try await model.routerPost(routerID, "wan", b)
-            model.say("已更改，正在連接")
+            model.say(L("已更改，正在連接"))
             dismiss()
         }
     }
@@ -691,11 +691,11 @@ struct RouterServicesView: View {
     @State private var list: [[String: Any]]?
 
     var body: some View {
-        RouterForm(title: "常用服務", task: task, loading: list == nil) {
+        RouterForm(title: L("常用服務"), task: task, loading: list == nil) {
             Section {
                 ForEach((list ?? []).indices, id: \.self) { i in row((list ?? [])[i]) }
             } footer: {
-                Text("「跟裝置」即是按每部裝置的上網方式。")
+                Text(L("「跟裝置」即是按每部裝置的上網方式。"))
             }
             .disabled(task.busy)
         }
@@ -709,10 +709,10 @@ struct RouterServicesView: View {
         return Picker(s["name"] as? String ?? id, selection: Binding(get: { target }, set: { v in
             task.run { show(try await model.routerPost(routerID, "services", ["id": id, "target": v])) }
         })) {
-            Text("跟裝置").tag("none")
-            Text("經 VPN").tag("proxy")
-            Text("不經 VPN").tag("direct")
-            if multiHop || target == "hop" { Text("多跳").tag("hop") }
+            Text(L("跟裝置")).tag("none")
+            Text(L("經 VPN")).tag("proxy")
+            Text(L("不經 VPN")).tag("direct")
+            if multiHop || target == "hop" { Text(L("多跳")).tag("hop") }
         }
     }
 }
@@ -759,14 +759,14 @@ struct RouterPortsView: View {
         let rules = (info?["ports"] as? [[String: Any]] ?? []).map(PortRule.init)
         let ip = info?["wan_ip"] as? String ?? ""
         let open = info?["public"] as? Bool == true
-        RouterForm(title: "端口開放", task: task, loading: info == nil, action: "新增", symbol: "plus", onAction: { adding = true }) {
+        RouterForm(title: L("端口開放"), task: task, loading: info == nil, action: L("新增"), symbol: "plus", onAction: { adding = true }) {
             if info?["public"] as? Bool == false {
                 Section {
-                    Text("WAN 是內網地址（\(ip)），外面連不進來。請把上層路由器改為橋接，或者向寬頻商申請公網 IP。").foregroundStyle(.orange)
+                    Text(L("WAN 是內網地址（\(ip)），外面連不進來。請把上層路由器改為橋接，或者向寬頻商申請公網 IP。")).foregroundStyle(.orange)
                 }
             }
             Section {
-                if rules.isEmpty { Text("沒有開放端口").foregroundStyle(.secondary) }
+                if rules.isEmpty { Text(L("沒有開放端口")).foregroundStyle(.secondary) }
                 ForEach(rules) { r in
                     NavigationLink {
                         RouterPortView(routerID: routerID, devices: devices, rule: r, onSaved: { info = $0 })
@@ -775,7 +775,7 @@ struct RouterPortsView: View {
                     }
                 }
             } footer: {
-                if open { Text("外面用 \(ip) 加端口連接。") }
+                if open { Text(L("外面用 \(ip) 加端口連接。")) }
             }
         }
         .task { task.run { info = try await model.routerGet(routerID, "ports") } }
@@ -785,14 +785,14 @@ struct RouterPortsView: View {
     }
 
     private func row(_ r: PortRule) -> some View {
-        let to = r.kind == "open" ? "路由器" : devices.first { $0.ip == r.ip }?.label ?? r.ip
+        let to = r.kind == "open" ? L("路由器") : devices.first { $0.ip == r.ip }?.label ?? r.ip
         return HStack {
             VStack(alignment: .leading, spacing: 2) {
                 Text(r.name.isEmpty ? r.port : r.name)
                 Text("\(protoName(r.proto)) \(r.port) → \(to)\(r.toPort.isEmpty ? "" : ":\(r.toPort)")").font(.caption).foregroundStyle(.secondary)
             }
             Spacer()
-            if !r.enabled { Text("已關閉").foregroundStyle(.secondary) }
+            if !r.enabled { Text(L("已關閉")).foregroundStyle(.secondary) }
         }
     }
 }
@@ -807,23 +807,23 @@ struct RouterPortView: View {
     @StateObject private var task = RouterTask()
 
     var body: some View {
-        RouterForm(title: rule.id.isEmpty ? "新增端口" : "端口", task: task, action: "儲存", onAction: save) {
+        RouterForm(title: rule.id.isEmpty ? L("新增端口") : L("端口"), task: task, action: L("儲存"), onAction: save) {
             target
             Section {
-                Picker("協議", selection: $rule.proto) {
+                Picker(L("協議"), selection: $rule.proto) {
                     ForEach(["tcp udp", "tcp", "udp"], id: \.self) { Text(protoName($0)).tag($0) }
                 }
-                FieldLine("外部端口", $rule.port, prompt: "8080", kind: .number)
-                if rule.kind == "forward" { FieldLine("裝置端口", $rule.toPort, prompt: "相同", kind: .number) }
+                FieldLine(L("外部端口"), $rule.port, prompt: "8080", kind: .number)
+                if rule.kind == "forward" { FieldLine(L("裝置端口"), $rule.toPort, prompt: L("相同"), kind: .number) }
             } footer: {
-                Text("可以填範圍，例如 5000-5010。裝置會固定使用現在的 IP。")
+                Text(L("可以填範圍，例如 5000-5010。裝置會固定使用現在的 IP。"))
             }
             Section {
-                FieldLine("名稱", $rule.name, prompt: "選填")
-                Toggle("開啟", isOn: $rule.enabled)
+                FieldLine(L("名稱"), $rule.name, prompt: L("選填"))
+                Toggle(L("開啟"), isOn: $rule.enabled)
             }
             if !rule.id.isEmpty {
-                Section { Button("刪除", role: .destructive) { send(["delete": rule.id]) } }
+                Section { Button(L("刪除"), role: .destructive) { send(["delete": rule.id]) } }
             }
         }
     }
@@ -831,13 +831,13 @@ struct RouterPortView: View {
     private var target: some View {
         let known = devices.filter { !$0.ip.isEmpty }
         return Section {
-            Picker("通往", selection: $rule.kind) {
-                Text("一部裝置").tag("forward")
-                Text("路由器本身").tag("open")
+            Picker(L("通往"), selection: $rule.kind) {
+                Text(L("一部裝置")).tag("forward")
+                Text(L("路由器本身")).tag("open")
             }
             if rule.kind == "forward" {
-                Picker("裝置", selection: $rule.ip) {
-                    if rule.ip.isEmpty { Text("選擇").tag("") }
+                Picker(L("裝置"), selection: $rule.ip) {
+                    if rule.ip.isEmpty { Text(L("選擇")).tag("") }
                     ForEach(known) { Text("\($0.label)  \($0.ip)").tag($0.ip) }
                     if !rule.ip.isEmpty, !known.contains(where: { $0.ip == rule.ip }) { Text(rule.ip).tag(rule.ip) }
                 }
@@ -847,7 +847,7 @@ struct RouterPortView: View {
 
     private func save() {
         if rule.kind == "forward", rule.ip.isEmpty {
-            task.error = "請選擇裝置"
+            task.error = L("請選擇裝置")
             return
         }
         var b: [String: Any] = ["kind": rule.kind, "name": rule.name, "proto": rule.proto, "port": rule.port, "enabled": rule.enabled]
@@ -882,16 +882,16 @@ struct RouterDdnsView: View {
     @State private var v6 = false
 
     private let providers = [
-        ("cloudflare", "Cloudflare"), ("duckdns", "DuckDNS"), ("dynv6", "dynv6"), ("noip", "No-IP"), ("dyndns2", "DynDNS2"), ("custom", "自訂網址"),
+        ("cloudflare", "Cloudflare"), ("duckdns", "DuckDNS"), ("dynv6", "dynv6"), ("noip", "No-IP"), ("dyndns2", "DynDNS2"), ("custom", L("自訂網址")),
     ]
 
     private func field(_ k: String) -> Binding<String> { Binding(get: { f[k] ?? "" }, set: { f[k] = $0 }) }
 
     var body: some View {
-        RouterForm(title: "DDNS", task: task, loading: j == nil, action: "儲存", onAction: save) {
-            Section { Toggle("開啟", isOn: $on) }
+        RouterForm(title: "DDNS", task: task, loading: j == nil, action: L("儲存"), onAction: save) {
+            Section { Toggle(L("開啟"), isOn: $on) }
             Section {
-                Picker("服務商", selection: $provider) { ForEach(providers, id: \.0) { Text($0.1).tag($0.0) } }
+                Picker(L("服務商"), selection: $provider) { ForEach(providers, id: \.0) { Text($0.1).tag($0.0) } }
                 account
                 Toggle("IPv6", isOn: $v6)
             }
@@ -903,25 +903,25 @@ struct RouterDdnsView: View {
     @ViewBuilder
     private var account: some View {
         if provider == "custom" {
-            FieldLine("更新網址", field("url"), prompt: "https://…{ip}")
+            FieldLine(L("更新網址"), field("url"), prompt: "https://…{ip}")
         } else {
-            FieldLine("網域", field("domain"), prompt: "home.example.com")
-            if provider == "dyndns2" { FieldLine("伺服器", field("server")) }
+            FieldLine(L("網域"), field("domain"), prompt: "home.example.com")
+            if provider == "dyndns2" { FieldLine(L("伺服器"), field("server")) }
             if provider == "noip" || provider == "dyndns2" {
-                FieldLine("用戶名", field("username"))
-                FieldLine("密碼", field("password"), prompt: j?["has_password"] as? Bool == true ? "不變" : "", kind: .secret)
+                FieldLine(L("用戶名"), field("username"))
+                FieldLine(L("密碼"), field("password"), prompt: j?["has_password"] as? Bool == true ? L("不變") : "", kind: .secret)
             } else {
-                FieldLine("Token", field("token"), prompt: j?["has_token"] as? Bool == true ? "不變" : "", kind: .secret)
+                FieldLine("Token", field("token"), prompt: j?["has_token"] as? Bool == true ? L("不變") : "", kind: .secret)
             }
         }
     }
 
     private func state(_ j: [String: Any]) -> some View {
         let ip = j["ipv4"] as? String ?? "", err = j["error"] as? String ?? "", at = int(j["updated_at"])
-        return Section("狀態") {
-            ValueRow("現在的 IP", ip.isEmpty ? "未知" : ip)
-            if at > 0 { ValueRow("上次更新", dayTime(at)) }
-            if !err.isEmpty { ValueRow("錯誤", err, color: .red) }
+        return Section(L("狀態")) {
+            ValueRow(L("現在的 IP"), ip.isEmpty ? L("未知") : ip)
+            if at > 0 { ValueRow(L("上次更新"), dayTime(at)) }
+            if !err.isEmpty { ValueRow(L("錯誤"), err, color: .red) }
         }
     }
 
@@ -942,7 +942,7 @@ struct RouterDdnsView: View {
             let r = try await model.routerPost(routerID, "ddns", b)
             show(r)
             if on, let e = r["error"] as? String, !e.isEmpty { throw BackendError(e) }
-            model.say(on ? "DDNS 已開啟" : "已儲存")
+            model.say(on ? L("DDNS 已開啟") : L("已儲存"))
         }
     }
 }
@@ -960,12 +960,12 @@ struct RouterImportView: View {
     @State private var scanning = false
 
     var body: some View {
-        RouterForm(title: "訂閱", task: task, action: "導入", symbol: "square.and.arrow.down", onAction: { send(link: link) }) {
+        RouterForm(title: L("訂閱"), task: task, action: L("導入"), symbol: "square.and.arrow.down", onAction: { send(link: link) }) {
             if task.busy {
-                Section { Text("路由器正在下載並測試，約半分鐘。") }
+                Section { Text(L("路由器正在下載並測試，約半分鐘。")) }
             }
             if !model.state.profiles.isEmpty {
-                Section("這部裝置的訂閱") {
+                Section(L("這部裝置的訂閱")) {
                     ForEach(model.state.profiles) { p in
                         Button {
                             run("importProfile", ["profile": p.id])
@@ -978,18 +978,18 @@ struct RouterImportView: View {
                 .disabled(task.busy)
             }
             Section {
-                TextField("連結", text: $link, prompt: Text("vpnhub://import?…"), axis: .vertical)
+                TextField(L("連結"), text: $link, prompt: Text("vpnhub://import?…"), axis: .vertical)
                     .labelsHidden()
                     .lineLimit(2...5)
                     .autocorrectionDisabled()
-                Button("貼上") { link = pasteText()?.trimmingCharacters(in: .whitespacesAndNewlines) ?? "" }
+                Button(L("貼上")) { link = pasteText()?.trimmingCharacters(in: .whitespacesAndNewlines) ?? "" }
                 #if os(iOS)
-                Button("掃描二維碼") { scanning = true }
+                Button(L("掃描二維碼")) { scanning = true }
                 #endif
             } header: {
-                Text("連結")
+                Text(L("連結"))
             } footer: {
-                Text("新訂閱用不到的話，路由器會還原舊的。")
+                Text(L("新訂閱用不到的話，路由器會還原舊的。"))
             }
             .disabled(task.busy)
         }
@@ -1006,7 +1006,7 @@ struct RouterImportView: View {
     private func send(link: String) {
         let l = link.trimmingCharacters(in: .whitespacesAndNewlines)
         if l.isEmpty {
-            task.error = "請貼上連結"
+            task.error = L("請貼上連結")
         } else {
             run("post", ["name": "import", "body": ["link": l]])
         }
@@ -1024,9 +1024,9 @@ struct RouterImportView: View {
             }
             guard j["state"] as? String == "done" else {
                 let e = j["error"] as? String ?? ""
-                throw BackendError(e.isEmpty ? "導入未完成，請稍後再看" : e)
+                throw BackendError(e.isEmpty ? L("導入未完成，請稍後再看") : e)
             }
-            model.say("路由器已換用新訂閱")
+            model.say(L("路由器已換用新訂閱"))
             dismiss()
         }
     }
@@ -1045,23 +1045,23 @@ struct RouterPasswordView: View {
     @State private var again = ""
 
     var body: some View {
-        RouterForm(title: "路由器密碼", task: task, action: "更改", onAction: save) {
-            Section { FieldLine("現在的密碼", $old, kind: .secret) }
+        RouterForm(title: L("路由器密碼"), task: task, action: L("更改"), onAction: save) {
+            Section { FieldLine(L("現在的密碼"), $old, kind: .secret) }
             Section {
-                FieldLine("新密碼", $new, kind: .secret)
-                FieldLine("再輸入一次", $again, kind: .secret)
+                FieldLine(L("新密碼"), $new, kind: .secret)
+                FieldLine(L("再輸入一次"), $again, kind: .secret)
             } footer: {
-                Text("最少 6 個字。登入路由器網頁和 SSH 也是用這個密碼。")
+                Text(L("最少 6 個字。登入路由器網頁和 SSH 也是用這個密碼。"))
             }
         }
     }
 
     private func save() {
         task.run {
-            if new.count < 6 { throw BackendError("新密碼最少 6 個字") }
-            if new != again { throw BackendError("兩次輸入的密碼不同") }
+            if new.count < 6 { throw BackendError(L("新密碼最少 6 個字")) }
+            if new != again { throw BackendError(L("兩次輸入的密碼不同")) }
             try await model.routerPost(routerID, "password", ["password": old, "new": new])
-            model.say("路由器密碼已更改")
+            model.say(L("路由器密碼已更改"))
             dismiss()
         }
     }
@@ -1080,15 +1080,15 @@ struct RouterResetView: View {
     @State private var done: [String: Any]?
 
     var body: some View {
-        RouterForm(title: "重設路由器", task: task, action: done == nil ? nil : "完成", onAction: finish) {
+        RouterForm(title: L("重設路由器"), task: task, action: done == nil ? nil : L("完成"), onAction: finish) {
             if let done {
                 after(done)
             } else {
-                Section { Text("路由器會返回首次設定。Wi-Fi、寬頻帳號、端口、裝置規則、訂閱、密碼和所有配對都會清除，已安裝的套件會保留。") }
-                Section { FieldLine("路由器密碼", $password, kind: .secret) }
+                Section { Text(L("路由器會返回首次設定。Wi-Fi、寬頻帳號、端口、裝置規則、訂閱、密碼和所有配對都會清除，已安裝的套件會保留。")) }
+                Section { FieldLine(L("路由器密碼"), $password, kind: .secret) }
                 Section {
-                    Button("重設所有設定", role: .destructive) {
-                        if password.isEmpty { task.error = "請輸入路由器密碼" } else { asking = true }
+                    Button(L("重設所有設定"), role: .destructive) {
+                        if password.isEmpty { task.error = L("請輸入路由器密碼") } else { asking = true }
                     }
                     .disabled(task.busy)
                 }
@@ -1097,27 +1097,27 @@ struct RouterResetView: View {
         #if os(iOS)
         .navigationBarBackButtonHidden(done != nil)
         #endif
-        .confirmationDialog("重設「\(name)」？", isPresented: $asking, titleVisibility: .visible) {
-            Button("重設", role: .destructive) {
+        .confirmationDialog(L("重設「\(name)」？"), isPresented: $asking, titleVisibility: .visible) {
+            Button(L("重設"), role: .destructive) {
                 task.run { done = try await model.router(routerID, "reset", ["password": password]) as? [String: Any] ?? [:] }
             }
-            Button("取消", role: .cancel) {}
+            Button(L("取消"), role: .cancel) {}
         } message: {
-            Text("所有設定會清除，不能復原。")
+            Text(L("所有設定會清除，不能復原。"))
         }
     }
 
     @ViewBuilder
     private func after(_ d: [String: Any]) -> some View {
         let ssid = d["ssid"] as? String ?? "", key = d["key"] as? String ?? ""
-        Section { Text("路由器正在重新啟動，約一分鐘。") }
+        Section { Text(L("路由器正在重新啟動，約一分鐘。")) }
         if ssid.isEmpty {
-            Section { Text("之後用網線連接 LAN 插口，再打開 App 設定") }
+            Section { Text(L("之後用網線連接 LAN 插口，再打開 App 設定")) }
         } else {
-            Section("之後連接這個 Wi-Fi，再打開 App 設定") {
-                ValueRow("名稱", ssid)
-                ValueRow("密碼", key)
-                Button("複製密碼") { copyText(key) }
+            Section(L("之後連接這個 Wi-Fi，再打開 App 設定")) {
+                ValueRow(L("名稱"), ssid)
+                ValueRow(L("密碼"), key)
+                Button(L("複製密碼")) { copyText(key) }
             }
         }
     }
@@ -1143,10 +1143,10 @@ struct RouterNoticesView: View {
     @State private var chat = ""
     @State private var kinds: Set<String> = []
 
-    private let kindNames = [("router", "路由器離線"), ("wan", "寬頻斷線"), ("vpn", "VPN 斷線"), ("device", "有新裝置連入")]
+    private let kindNames = [("router", L("路由器離線")), ("wan", L("寬頻斷線")), ("vpn", L("VPN 斷線")), ("device", L("有新裝置連入"))]
 
     var body: some View {
-        RouterForm(title: "通知", task: task, loading: j == nil, action: "儲存", onAction: save) {
+        RouterForm(title: L("通知"), task: task, loading: j == nil, action: L("儲存"), onAction: save) {
             push
             if !service.isEmpty {
                 Section {
@@ -1166,26 +1166,26 @@ struct RouterNoticesView: View {
         let saved = j?["push"] as? [String: Any]
         let kept = saved?["set"] as? Bool == true && saved?["service"] as? String == service
         return Section {
-            Picker("服務", selection: $service) {
-                Text("關閉").tag("")
+            Picker(L("服務"), selection: $service) {
+                Text(L("關閉")).tag("")
                 Text("Bark").tag("bark")
                 Text("ntfy").tag("ntfy")
                 Text("Telegram").tag("telegram")
             }
-            if service == "bark" { FieldLine("網址", $target, prompt: kept ? "不變" : "https://api.day.app/…") }
-            if service == "ntfy" { FieldLine("主題", $target, prompt: kept ? "不變" : "my-home-8f3k2") }
+            if service == "bark" { FieldLine(L("網址"), $target, prompt: kept ? L("不變") : "https://api.day.app/…") }
+            if service == "ntfy" { FieldLine(L("主題"), $target, prompt: kept ? L("不變") : "my-home-8f3k2") }
             if service == "telegram" {
-                FieldLine("Token", $target, prompt: kept ? "不變" : "123456:ABC…")
+                FieldLine("Token", $target, prompt: kept ? L("不變") : "123456:ABC…")
                 FieldLine("Chat ID", $chat, prompt: "123456789", kind: .number)
             }
         } header: {
-            Text("推送到手機")
+            Text(L("推送到手機"))
         } footer: {
             switch service {
-            case "bark": Text("在 Bark App 複製你的推送網址。")
-            case "ntfy": Text("在 ntfy App 訂閱一個自己改的主題名稱，再填在這裏。名稱要難猜。")
-            case "telegram": Text("用 @BotFather 建立機械人取得 Token，並先向它發一個訊息。")
-            default: Text("不在家時也收得到。")
+            case "bark": Text(L("在 Bark App 複製你的推送網址。"))
+            case "ntfy": Text(L("在 ntfy App 訂閱一個自己改的主題名稱，再填在這裏。名稱要難猜。"))
+            case "telegram": Text(L("用 @BotFather 建立機械人取得 Token，並先向它發一個訊息。"))
+            default: Text(L("不在家時也收得到。"))
             }
         }
     }
@@ -1193,7 +1193,7 @@ struct RouterNoticesView: View {
     private var history: some View {
         let list = j?["notices"] as? [[String: Any]] ?? []
         return Section {
-            if list.isEmpty { Text("沒有通知").foregroundStyle(.secondary) }
+            if list.isEmpty { Text(L("沒有通知")).foregroundStyle(.secondary) }
             ForEach(list.indices, id: \.self) { i in
                 VStack(alignment: .leading, spacing: 2) {
                     Text(list[i]["title"] as? String ?? "")
@@ -1202,10 +1202,10 @@ struct RouterNoticesView: View {
             }
         } header: {
             HStack {
-                Text("記錄")
+                Text(L("記錄"))
                 Spacer()
                 if !list.isEmpty {
-                    Button("清除") {
+                    Button(L("清除")) {
                         task.run {
                             try await model.routerPost(routerID, "notices", ["clear": true])
                             show(try await model.routerGet(routerID, "notices"))
@@ -1233,7 +1233,7 @@ struct RouterNoticesView: View {
         if service == "telegram" { b["chat"] = chat.trimmingCharacters(in: .whitespaces) }
         task.run {
             show(try await model.routerPost(routerID, "notices", b))
-            model.say(service.isEmpty ? "已關閉推送" : "已發出一個測試通知")
+            model.say(service.isEmpty ? L("已關閉推送") : L("已發出一個測試通知"))
         }
     }
 }
@@ -1251,36 +1251,36 @@ struct RouterBackupsView: View {
     @State private var pending: PendingChange?
 
     var body: some View {
-        RouterForm(title: "備份", task: task, loading: list == nil) {
+        RouterForm(title: L("備份"), task: task, loading: list == nil) {
             Section {
-                Button("立即備份") {
+                Button(L("立即備份")) {
                     task.run {
                         list = try await model.router(routerID, "backupNow") as? [[String: Any]]
-                        model.say("已備份")
+                        model.say(L("已備份"))
                     }
                 }
                 .disabled(task.busy)
             } footer: {
-                Text("備份存在這部裝置，包括 Wi-Fi、裝置、規則、端口、DDNS 和訪客 Wi-Fi。每部路由器最多保留 10 個。")
+                Text(L("備份存在這部裝置，包括 Wi-Fi、裝置、規則、端口、DDNS 和訪客 Wi-Fi。每部路由器最多保留 10 個。"))
             }
             if let list, !list.isEmpty {
                 Section { ForEach(list.indices, id: \.self) { row(list[$0]) } }
             }
         }
         .task { if list == nil { task.run { list = try await model.router(routerID, "backups") as? [[String: Any]] ?? [] } } }
-        .confirmationDialog("還原這個備份？", isPresented: Binding(get: { asking != nil }, set: { if !$0 { asking = nil } }), titleVisibility: .visible, presenting: asking) { id in
-            Button("還原到「\(name)」") { restore(id) }
-            Button("刪除備份", role: .destructive) {
+        .confirmationDialog(L("還原這個備份？"), isPresented: Binding(get: { asking != nil }, set: { if !$0 { asking = nil } }), titleVisibility: .visible, presenting: asking) { id in
+            Button(L("還原到「\(name)」")) { restore(id) }
+            Button(L("刪除備份"), role: .destructive) {
                 task.run { list = try await model.router(routerID, "deleteBackup", ["backup": id]) as? [[String: Any]] }
             }
-            Button("取消", role: .cancel) {}
+            Button(L("取消"), role: .cancel) {}
         } message: { _ in
-            Text("Wi-Fi、裝置、規則和端口會換成備份時的設定。")
+            Text(L("Wi-Fi、裝置、規則和端口會換成備份時的設定。"))
         }
         .sheet(item: $pending) { p in
             KeepChangeView(routerID: routerID, change: p) { kept in
                 pending = nil
-                if kept { model.say("已還原") }
+                if kept { model.say(L("已還原")) }
             }
             .environmentObject(model)
         }
@@ -1300,7 +1300,7 @@ struct RouterBackupsView: View {
         task.run {
             let r = try await model.router(routerID, "restoreBackup", ["backup": id]) as? [String: Any] ?? [:]
             let skipped = int(r["skipped_ports"])
-            model.say(skipped == 0 ? "已還原" : "已還原，\(skipped) 個端口不適用於這個網絡，已略過")
+            model.say(skipped == 0 ? L("已還原") : L("已還原，\(skipped) 個端口不適用於這個網絡，已略過"))
             if let p = r["pending"] as? [String: Any] { pending = PendingChange(p) }
         }
     }
@@ -1318,17 +1318,17 @@ struct RouterDiagnoseView: View {
     @State private var rebooting = false
 
     private let fixNames = [
-        "wan": "重新連接寬頻", "dns": "改用公共 DNS", "service": "重新啟動 VPN", "update": "更新訂閱",
-        "vpn_off": "暫時關閉 VPN", "vpn_on": "開啟 VPN", "reboot": "重新啟動路由器",
+        "wan": L("重新連接寬頻"), "dns": L("改用公共 DNS"), "service": L("重新啟動 VPN"), "update": L("更新訂閱"),
+        "vpn_off": L("暫時關閉 VPN"), "vpn_on": L("開啟 VPN"), "reboot": L("重新啟動路由器"),
     ]
 
     var body: some View {
         let steps = j?["steps"] as? [[String: Any]] ?? []
-        RouterForm(title: "診斷網絡", task: task, action: "再檢查", symbol: "arrow.clockwise", onAction: { task.run { try await check() } }) {
+        RouterForm(title: L("診斷網絡"), task: task, action: L("再檢查"), symbol: "arrow.clockwise", onAction: { task.run { try await check() } }) {
             if let v = j?["verdict"] as? [String: Any] {
                 verdict(v)
             } else {
-                Section { Text(task.busy ? "正在檢查…" : "未能完成檢查") }
+                Section { Text(task.busy ? L("正在檢查…") : L("未能完成檢查")) }
             }
             if !steps.isEmpty {
                 Section {
@@ -1343,16 +1343,16 @@ struct RouterDiagnoseView: View {
             }
         }
         .task { if j == nil { task.run { try await check() } } }
-        .confirmationDialog("重新啟動路由器？", isPresented: $rebooting, titleVisibility: .visible) {
-            Button("重新啟動") {
+        .confirmationDialog(L("重新啟動路由器？"), isPresented: $rebooting, titleVisibility: .visible) {
+            Button(L("重新啟動")) {
                 task.run {
                     try await model.routerPost(routerID, "fix", ["what": "reboot"])
                     dismiss()
                 }
             }
-            Button("取消", role: .cancel) {}
+            Button(L("取消"), role: .cancel) {}
         } message: {
-            Text("網絡會中斷約一分鐘。")
+            Text(L("網絡會中斷約一分鐘。"))
         }
     }
 
@@ -1426,32 +1426,32 @@ struct RouterDeviceView: View {
     }
 
     var body: some View {
-        RouterForm(title: device.label, task: task, action: "儲存", onAction: { save() }) {
+        RouterForm(title: device.label, task: task, action: L("儲存"), onAction: { save() }) {
             Section {
-                FieldLine("名稱", $name)
-                ValueRow("IP", device.online ? device.ip : "離線")
-                ValueRow("MAC 地址", device.mac.uppercased())
+                FieldLine(L("名稱"), $name)
+                ValueRow("IP", device.online ? device.ip : L("離線"))
+                ValueRow(L("MAC 地址"), device.mac.uppercased())
             }
             modes
             if net {
                 pause
                 schedule
-                Section("用量") {
-                    ValueRow("今日", "↓ \(bytesText(device.today[1]))  ↑ \(bytesText(device.today[0]))")
-                    ValueRow("本月", "↓ \(bytesText(device.month[1]))  ↑ \(bytesText(device.month[0]))")
+                Section(L("用量")) {
+                    ValueRow(L("今日"), "↓ \(bytesText(device.today[1]))  ↑ \(bytesText(device.today[0]))")
+                    ValueRow(L("本月"), "↓ \(bytesText(device.month[1]))  ↑ \(bytesText(device.month[0]))")
                 }
             }
         }
     }
 
     private func help(_ m: DeviceMode) -> String {
-        if m == .split, !bypassCN { return "「國內網站直連」已關閉，目前等同全局" }
-        if m == .hop, !multiHop { return "管理員未開啟多跳，暫時等同全局" }
+        if m == .split, !bypassCN { return L("「國內網站直連」已關閉，目前等同全局") }
+        if m == .hop, !multiHop { return L("管理員未開啟多跳，暫時等同全局") }
         return m.help
     }
 
     private var modes: some View {
-        Section("上網方式") {
+        Section(L("上網方式")) {
             ForEach(DeviceMode.allCases.filter { $0 != .hop || multiHop || device.mode == .hop }) { m in
                 Button {
                     mode = m
@@ -1474,20 +1474,20 @@ struct RouterDeviceView: View {
     private var pause: some View {
         Section {
             if device.paused {
-                Button("恢復上網") { save(["paused": false]) }
+                Button(L("恢復上網")) { save(["paused": false]) }
             } else {
                 Menu {
-                    Button("30 分鐘") { save(["paused": true, "minutes": 30]) }
-                    Button("1 小時") { save(["paused": true, "minutes": 60]) }
-                    Button("2 小時") { save(["paused": true, "minutes": 120]) }
-                    Button("直到我恢復") { save(["paused": true, "minutes": 0]) }
+                    Button(L("30 分鐘")) { save(["paused": true, "minutes": 30]) }
+                    Button(L("1 小時")) { save(["paused": true, "minutes": 60]) }
+                    Button(L("2 小時")) { save(["paused": true, "minutes": 120]) }
+                    Button(L("直到我恢復")) { save(["paused": true, "minutes": 0]) }
                 } label: {
-                    Text("暫停上網")
+                    Text(L("暫停上網"))
                 }
             }
         } footer: {
             if device.paused, device.pausedUntil > 0 {
-                Text("\(hhmm(Date(timeIntervalSince1970: Double(device.pausedUntil)))) 恢復")
+                Text(L("\(hhmm(Date(timeIntervalSince1970: Double(device.pausedUntil)))) 恢復"))
             }
         }
         .disabled(task.busy)
@@ -1495,10 +1495,10 @@ struct RouterDeviceView: View {
 
     private var schedule: some View {
         Section {
-            Toggle("定時斷網", isOn: $plan.enabled)
+            Toggle(L("定時斷網"), isOn: $plan.enabled)
             if plan.enabled {
-                DatePicker("開始", selection: time(\.from), displayedComponents: .hourAndMinute)
-                DatePicker("結束", selection: time(\.to), displayedComponents: .hourAndMinute)
+                DatePicker(L("開始"), selection: time(\.from), displayedComponents: .hourAndMinute)
+                DatePicker(L("結束"), selection: time(\.to), displayedComponents: .hourAndMinute)
                 HStack {
                     ForEach(0..<7, id: \.self) { i in
                         day(i)
@@ -1514,7 +1514,7 @@ struct RouterDeviceView: View {
         return Button {
             if on { plan.days.remove(i) } else { plan.days.insert(i) }
         } label: {
-            Text(["日", "一", "二", "三", "四", "五", "六"][i])
+            Text([L("日"), L("一"), L("二"), L("三"), L("四"), L("五"), L("六")][i])
                 .frame(width: 36, height: 36)
                 .foregroundStyle(on ? Color.white : Color.primary)
                 .background(on ? Color.brand : Color.secondary.opacity(0.15), in: Circle())
@@ -1539,11 +1539,11 @@ struct RouterDeviceView: View {
         let renamed = name != (device.name.isEmpty ? device.hostname : device.name)
         let timed = plan != (device.schedule ?? DaySchedule())
         if timed, plan.enabled, plan.days.isEmpty {
-            task.error = "請最少選一日"
+            task.error = L("請最少選一日")
             return
         }
         if timed, plan.enabled, plan.from == plan.to {
-            task.error = "開始和結束時間相同"
+            task.error = L("開始和結束時間相同")
             return
         }
         task.run {

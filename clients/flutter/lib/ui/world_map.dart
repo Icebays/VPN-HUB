@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../geo.dart';
 import 'theme.dart';
+import '../i18n.dart';
 
 /// A server on the map.
 class MapPin {
@@ -562,7 +563,7 @@ class _MapPainter extends CustomPainter {
     ];
     if (target != null) _label(canvas, size, taken, target.$2, target.$1.label, force: true);
     if (ex != null && phase != MapPhase.idle && arc >= .5) _label(canvas, size, taken, ex.$2, ex.$1.label, force: true);
-    if (me != null && !on) _label(canvas, size, taken, me!, '你的位置', muted: true, force: target == null);
+    if (me != null && !on) _label(canvas, size, taken, me!, tr('你的位置'), muted: true, force: target == null);
     for (final (p, o) in pins) {
       if (p.id != selected && pins.length <= 8) _label(canvas, size, taken, o, p.label, muted: true);
     }

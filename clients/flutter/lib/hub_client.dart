@@ -6,6 +6,7 @@ import 'package:crypto/crypto.dart';
 
 import 'geo.dart';
 import 'models.dart';
+import 'i18n.dart';
 
 /// Talks to a VPN-HUB subscription endpoint.
 ///
@@ -50,7 +51,7 @@ class HubClient {
         final resp = await req.close().timeout(const Duration(seconds: 20));
         final text = await resp.transform(utf8.decoder).join();
         if (resp.statusCode == 404) {
-          throw const HubException('訂閱不存在或已停用（404）');
+          throw HubException(tr('訂閱不存在或已停用（404）'));
         }
         if (resp.statusCode >= 300) {
           String? msg;
@@ -58,8 +59,8 @@ class HubClient {
             final e = (jsonDecode(text) as Map)['error'];
             if (e is String && e.isNotEmpty) msg = e;
           } catch (_) {}
-          if (msg != null) throw HubException(msg);
-          throw HubException('伺服器錯誤 ${resp.statusCode}: $text');
+          if (msg != null) throw HubException(trAny(msg));
+          throw HubException(tr('伺服器錯誤 {}: {}', [resp.statusCode, text]));
         }
         return text;
       } on HubException {
@@ -70,7 +71,7 @@ class HubClient {
         client.close(force: true);
       }
     }
-    throw HubException('無法連接訂閱伺服器：$lastError');
+    throw HubException(tr('無法連接訂閱伺服器：{}', [lastError]));
   }
 
   /// The hub's public key as a router pins it (curl's `sha256//…`), read
@@ -99,7 +100,7 @@ class HubClient {
         client.close(force: true);
       }
     }
-    throw HubException('無法連接訂閱伺服器：$lastError');
+    throw HubException(tr('無法連接訂閱伺服器：{}', [lastError]));
   }
 
   /// Downloads a full sing-box profile for this device.

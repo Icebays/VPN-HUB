@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../router_client.dart';
 import 'settings_kit.dart';
 import 'theme.dart';
+import '../i18n.dart';
 
 /// Colour of a device's mode tag.
 Color modeColor(DeviceMode m) => switch (m) {
@@ -58,19 +59,19 @@ class _DevicePageState extends RouterFormState<_DevicePage> {
   }
 
   String _help(DeviceMode m) => switch (m) {
-    DeviceMode.split when !widget.bypassCn => '「國內網站直連」已關閉，目前等同全局',
-    DeviceMode.split => '國內網站直連，其他經 VPN',
-    DeviceMode.hop when !widget.multiHop => '管理員未開啟多跳，暫時等同全局',
-    DeviceMode.hop => '經主機再到出口國家',
-    DeviceMode.global => '全部經 VPN',
-    DeviceMode.direct => '不經 VPN',
+    DeviceMode.split when !widget.bypassCn => tr('「國內網站直連」已關閉，目前等同全局'),
+    DeviceMode.split => tr('國內網站直連，其他經 VPN'),
+    DeviceMode.hop when !widget.multiHop => tr('管理員未開啟多跳，暫時等同全局'),
+    DeviceMode.hop => tr('經主機再到出口國家'),
+    DeviceMode.global => tr('全部經 VPN'),
+    DeviceMode.direct => tr('不經 VPN'),
   };
 
   void _close(Map<String, Object?>? net) => Navigator.of(context).pop((mode: _mode, name: _name.text.trim(), net: net));
 
   void _save() {
-    if (_timed && _days.isEmpty) return setState(() => error = '請最少選一日');
-    if (_timed && _from == _to) return setState(() => error = '開始和結束時間相同');
+    if (_timed && _days.isEmpty) return setState(() => error = tr('請最少選一日'));
+    if (_timed && _from == _to) return setState(() => error = tr('開始和結束時間相同'));
     _close(
       _timeChanged
           ? {
@@ -109,13 +110,13 @@ class _DevicePageState extends RouterFormState<_DevicePage> {
       [
         Group(
           children: [
-            FieldRow('名稱', _name, maxLength: 40),
-            SetRow('IP', value: d.online ? d.ip : '離線'),
-            SetRow('MAC 地址', value: d.mac.toUpperCase()),
+            FieldRow(tr('名稱'), _name, maxLength: 40),
+            SetRow('IP', value: d.online ? d.ip : tr('離線')),
+            SetRow(tr('MAC 地址'), value: d.mac.toUpperCase()),
           ],
         ),
         Group(
-          title: '上網方式',
+          title: tr('上網方式'),
           children: [
             for (final m in DeviceMode.values)
               if (m != DeviceMode.hop || widget.multiHop || d.mode == DeviceMode.hop)
@@ -130,14 +131,14 @@ class _DevicePageState extends RouterFormState<_DevicePage> {
         ),
         if (widget.net) ...[
           Group(
-            footer: d.paused && until > 0 ? '${clock(DateTime.fromMillisecondsSinceEpoch(until * 1000))} 恢復' : null,
+            footer: d.paused && until > 0 ? tr('{} 恢復', [clock(DateTime.fromMillisecondsSinceEpoch(until * 1000))]) : null,
             children: [
               if (d.paused)
-                SetRow('恢復上網', chevron: false, onTap: () => _close({'paused': false}))
+                SetRow(tr('恢復上網'), chevron: false, onTap: () => _close({'paused': false}))
               else
                 PickRow(
-                  '暫停上網',
-                  options: const {30: '30 分鐘', 60: '1 小時', 120: '2 小時', 0: '直到我恢復', -1: '沒有暫停'},
+                  tr('暫停上網'),
+                  options: {30: tr('30 分鐘'), 60: tr('1 小時'), 120: tr('2 小時'), 0: tr('直到我恢復'), -1: tr('沒有暫停')},
                   value: -1,
                   onChanged: (m) => m < 0 ? null : _close({'paused': true, 'minutes': m}),
                 ),
@@ -146,7 +147,7 @@ class _DevicePageState extends RouterFormState<_DevicePage> {
           Group(
             children: [
               SwitchRow(
-                '定時斷網',
+                tr('定時斷網'),
                 value: _timed,
                 onChanged: (v) => setState(() {
                   _timed = v;
@@ -154,14 +155,14 @@ class _DevicePageState extends RouterFormState<_DevicePage> {
                 }),
               ),
               if (_timed) ...[
-                SetRow('開始', value: _from, onTap: () => _pick(true)),
-                SetRow('結束', value: _to, onTap: () => _pick(false)),
+                SetRow(tr('開始'), value: _from, onTap: () => _pick(true)),
+                SetRow(tr('結束'), value: _to, onTap: () => _pick(false)),
                 Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
                   child: Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      for (final (i, n) in const ['日', '一', '二', '三', '四', '五', '六'].indexed)
+                      for (final (i, n) in [tr('日'), tr('一'), tr('二'), tr('三'), tr('四'), tr('五'), tr('六')].indexed)
                         _Day(
                           n,
                           on: _days.contains(i),
@@ -177,15 +178,15 @@ class _DevicePageState extends RouterFormState<_DevicePage> {
             ],
           ),
           Group(
-            title: '用量',
+            title: tr('用量'),
             children: [
-              SetRow('今日', value: '↓ ${bytesText(down)}  ↑ ${bytesText(up)}'),
-              SetRow('本月', value: '↓ ${bytesText(downMonth)}  ↑ ${bytesText(upMonth)}'),
+              SetRow(tr('今日'), value: '↓ ${bytesText(down)}  ↑ ${bytesText(up)}'),
+              SetRow(tr('本月'), value: '↓ ${bytesText(downMonth)}  ↑ ${bytesText(upMonth)}'),
             ],
           ),
         ],
       ],
-      action: '儲存',
+      action: tr('儲存'),
       onAction: _save,
     );
   }
@@ -258,7 +259,7 @@ class _AddDomainDialogState extends State<_AddDomainDialog> {
   void _submit() {
     final v = normaliseDomain(_text.text);
     if (!validDomain(v)) {
-      setState(() => _error = '請輸入網域（如 netflix.com）或 IP');
+      setState(() => _error = tr('請輸入網域（如 netflix.com）或 IP'));
       return;
     }
     Navigator.of(context).pop((v, _to));
@@ -268,7 +269,7 @@ class _AddDomainDialogState extends State<_AddDomainDialog> {
   Widget build(BuildContext context) {
     final t = Theme.of(context).textTheme;
     return AlertDialog(
-      title: const Text('新增網域規則'),
+      title: Text(tr('新增網域規則')),
       content: SizedBox(
         width: 360,
         child: Column(
@@ -280,20 +281,20 @@ class _AddDomainDialogState extends State<_AddDomainDialog> {
               autofocus: true,
               keyboardType: TextInputType.url,
               autocorrect: false,
-              decoration: InputDecoration(labelText: '網域或 IP', hintText: 'netflix.com', errorText: _error),
+              decoration: InputDecoration(labelText: tr('網域或 IP'), hintText: 'netflix.com', errorText: _error),
               onSubmitted: (_) => _submit(),
             ),
             const SizedBox(height: 6),
-            Text('包括所有子網域，例如 netflix.com 亦包括 www.netflix.com。', style: t.bodySmall?.copyWith(color: Hue.muted)),
+            Text(tr('包括所有子網域，例如 netflix.com 亦包括 www.netflix.com。'), style: t.bodySmall?.copyWith(color: Hue.muted)),
             const SizedBox(height: 16),
             SizedBox(
               width: double.infinity,
               child: SegmentedButton<DomainTarget>(
                 showSelectedIcon: false,
                 segments: [
-                  const ButtonSegment(value: DomainTarget.proxy, label: Text('經 VPN')),
-                  if (widget.multiHop) const ButtonSegment(value: DomainTarget.hop, label: Text('多跳')),
-                  const ButtonSegment(value: DomainTarget.direct, label: Text('不經 VPN')),
+                  ButtonSegment(value: DomainTarget.proxy, label: Text(tr('經 VPN'))),
+                  if (widget.multiHop) ButtonSegment(value: DomainTarget.hop, label: Text(tr('多跳'))),
+                  ButtonSegment(value: DomainTarget.direct, label: Text(tr('不經 VPN'))),
                 ],
                 selected: {_to},
                 onSelectionChanged: (v) => setState(() => _to = v.first),
@@ -303,8 +304,8 @@ class _AddDomainDialogState extends State<_AddDomainDialog> {
         ),
       ),
       actions: [
-        TextButton(onPressed: () => Navigator.of(context).pop(), child: const Text('取消')),
-        FilledButton(onPressed: _submit, child: const Text('新增')),
+        TextButton(onPressed: () => Navigator.of(context).pop(), child: Text(tr('取消'))),
+        FilledButton(onPressed: _submit, child: Text(tr('新增'))),
       ],
     );
   }

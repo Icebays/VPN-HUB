@@ -6,7 +6,7 @@ import UIKit
 /// The camera, reading one QR code.
 struct ScannerView: View {
     @Environment(\.dismiss) private var dismiss
-    var title = "掃描二維碼"
+    var title = L("掃描二維碼")
     let onCode: (String) -> Void
 
     @State private var denied = false
@@ -18,11 +18,11 @@ struct ScannerView: View {
                 if denied {
                     VStack(spacing: 14) {
                         Image(systemName: "camera.fill").font(.largeTitle)
-                        Text("未允許使用相機").font(.headline)
-                        Text("請到「設定 → VPN-HUB」開啟相機，或改為貼上鏈接。")
+                        Text(L("未允許使用相機")).font(.headline)
+                        Text(L("請到「設定 → VPN-HUB」開啟相機，或改為貼上鏈接。"))
                             .font(.subheadline)
                             .multilineTextAlignment(.center)
-                        Button("打開設定") {
+                        Button(L("打開設定")) {
                             if let url = URL(string: UIApplication.openSettingsURLString) {
                                 UIApplication.shared.open(url)
                             }
@@ -43,7 +43,7 @@ struct ScannerView: View {
                         .accessibilityHidden(true)
                     VStack {
                         Spacer()
-                        Text("把二維碼放在框內")
+                        Text(L("把二維碼放在框內"))
                             .font(.subheadline.weight(.medium))
                             .padding(.horizontal, 16)
                             .padding(.vertical, 10)
@@ -57,7 +57,7 @@ struct ScannerView: View {
             .toolbarColorScheme(.dark, for: .navigationBar)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    BarButton("取消", symbol: "xmark") { dismiss() }
+                    BarButton(L("取消"), symbol: "xmark") { dismiss() }
                 }
             }
         }

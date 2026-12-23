@@ -6,6 +6,8 @@ import 'dart:typed_data';
 
 import 'package:flutter/services.dart' show rootBundle;
 
+import 'i18n.dart';
+
 /// A place by Cloudflare's trace: the country (ISO 3166) and the data
 /// centre (IATA airport code) that answered.
 class Spot {
@@ -36,7 +38,10 @@ class World {
 
   /// ISO code and its rings, each a flat [lon, lat, lon, lat …] list.
   final List<(String, List<Float32List>)> countries;
-  final Map<String, (LatLon, String)> _places;
+
+  /// Where, and the name in Traditional Chinese, Simplified Chinese and
+  /// English.
+  final Map<String, (LatLon, List<String>)> _places;
   final Map<String, (LatLon, String)> _airports;
 
   static Future<World>? _loading;
@@ -50,13 +55,17 @@ class World {
   static Future<World> _load() async {
     final bin = await rootBundle.load('assets/map/world.bin');
     final places = jsonDecode(await rootBundle.loadString('assets/map/places.json')) as Map<String, dynamic>;
-    return loaded = World._(_parse(bin), _table(places['countries']), _table(places['airports']));
+    return loaded = World._(
+      _parse(bin),
+      {
+        for (final MapEntry(:key, :value) in (places['countries'] as Map<String, dynamic>).entries)
+          key: (_at(value), [...(value as List).skip(2).cast<String>()]),
+      },
+      {for (final MapEntry(:key, :value) in (places['airports'] as Map<String, dynamic>).entries) key: (_at(value), value[2] as String)},
+    );
   }
 
-  static Map<String, (LatLon, String)> _table(Object? j) => {
-    for (final MapEntry(:key, :value) in (j as Map<String, dynamic>).entries)
-      key: (LatLon((value[0] as num).toDouble(), (value[1] as num).toDouble()), value[2] as String),
-  };
+  static LatLon _at(dynamic v) => LatLon((v[0] as num).toDouble(), (v[1] as num).toDouble());
 
   static List<(String, List<Float32List>)> _parse(ByteData b) {
     if (b.lengthInBytes < 6 || String.fromCharCodes(b.buffer.asUint8List(b.offsetInBytes, 4)) != 'VHM1') {
@@ -93,10 +102,16 @@ class World {
     return country?.$1 ?? colo?.$1;
   }
 
-  /// The country's name in Traditional Chinese.
+  /// The country's name in the language in use.
   String? countryName(Spot s) {
     final code = s.country?.toUpperCase() ?? (s.colo == null ? null : _airports[s.colo!.toUpperCase()]?.$2);
-    return code == null ? null : _places[code]?.$2 ?? code;
+    final names = _places[code]?.$2;
+    if (names == null) return code;
+    return switch (lang) {
+      Lang.zhHant || Lang.yue => names[0],
+      Lang.zhHans => names[1],
+      Lang.en => names[2],
+    };
   }
 }
 

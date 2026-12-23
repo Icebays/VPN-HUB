@@ -107,9 +107,9 @@ class AppDelegate: FlutterAppDelegate {
 
   private func showMenu() {
     let menu = NSMenu()
-    menu.addItem(withTitle: "打開 VPN-HUB", action: #selector(openFromMenu), keyEquivalent: "").target = self
+    menu.addItem(withTitle: L("打開 VPN-HUB"), action: #selector(openFromMenu), keyEquivalent: "").target = self
     menu.addItem(.separator())
-    menu.addItem(withTitle: "結束 VPN-HUB", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+    menu.addItem(withTitle: L("結束 VPN-HUB"), action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
     statusItem?.menu = menu
     statusItem?.button?.performClick(nil)
     statusItem?.menu = nil
@@ -152,7 +152,7 @@ final class FlutterBackend: Backend {
       channel.invokeMethod(method, arguments: args) { done.resume(returning: $0) }
     }
     if let e = reply as? FlutterError { throw BackendError(e.message ?? e.code, code: e.code, details: e.details as? String) }
-    if (reply as? NSObject) === FlutterMethodNotImplemented { throw BackendError("不支援：\(method)") }
+    if (reply as? NSObject) === FlutterMethodNotImplemented { throw BackendError(L("不支援：\(method)")) }
     if let d = reply as? FlutterStandardTypedData { return d.data }
     return reply
   }

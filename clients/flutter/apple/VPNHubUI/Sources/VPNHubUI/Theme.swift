@@ -87,9 +87,6 @@ extension View {
 }
 
 /// Date from the milliseconds the Dart side sends.
-/// The app is in Traditional Chinese whatever the system language.
-let appLocale = Locale(identifier: "zh-Hant-HK")
-
 func date(ms: Double) -> Date { Date(timeIntervalSince1970: ms / 1000) }
 
 func hhmm(_ d: Date) -> String {

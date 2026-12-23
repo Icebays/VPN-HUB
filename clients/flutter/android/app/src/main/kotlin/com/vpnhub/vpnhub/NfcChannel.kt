@@ -78,14 +78,14 @@ class NfcChannel(private val activity: Activity, messenger: BinaryMessenger) {
     private fun startReader(result: MethodChannel.Result, write: String?) {
         val a = adapter
         if (a == null) {
-            result.error("unavailable", "這部手機沒有 NFC", null)
+            result.error("unavailable", T("這部手機沒有 NFC"), null)
             return
         }
         if (!a.isEnabled) {
-            result.error("disabled", "請先在系統設定開啟 NFC", null)
+            result.error("disabled", T("請先在系統設定開啟 NFC"), null)
             return
         }
-        pending?.error("cancelled", "已取消", null)
+        pending?.error("cancelled", T("已取消"), null)
         pending = result
         // Not a tag ourselves while reading.
         NdefHceService.offer(null)
@@ -111,15 +111,15 @@ class NfcChannel(private val activity: Activity, messenger: BinaryMessenger) {
     }
 
     private fun readTag(tag: Tag): String {
-        val ndef = Ndef.get(tag) ?: error("這不是 VPN-HUB 的 NFC")
+        val ndef = Ndef.get(tag) ?: error(T("這不是 VPN-HUB 的 NFC"))
         ndef.connect()
         try {
-            val msg = ndef.ndefMessage ?: error("NFC 沒有內容")
+            val msg = ndef.ndefMessage ?: error(T("NFC 沒有內容"))
             for (r in msg.records) {
                 val uri = r.toUri()?.toString() ?: continue
                 if (uri.startsWith("vpnhub://") || uri.contains("/s/")) return uri
             }
-            error("這不是 VPN-HUB 的 NFC")
+            error(T("這不是 VPN-HUB 的 NFC"))
         } finally {
             runCatching { ndef.close() }
         }
@@ -131,15 +131,15 @@ class NfcChannel(private val activity: Activity, messenger: BinaryMessenger) {
         if (ndef != null) {
             ndef.connect()
             try {
-                if (!ndef.isWritable) error("這張 NFC 貼紙已鎖定，不能寫入")
-                if (ndef.maxSize < msg.byteArrayLength) error("這張 NFC 貼紙容量太小（${ndef.maxSize} bytes）")
+                if (!ndef.isWritable) error(T("這張 NFC 貼紙已鎖定，不能寫入"))
+                if (ndef.maxSize < msg.byteArrayLength) error(T("這張 NFC 貼紙容量太小（{} bytes）", ndef.maxSize))
                 ndef.writeNdefMessage(msg)
             } finally {
                 runCatching { ndef.close() }
             }
             return link
         }
-        val f = NdefFormatable.get(tag) ?: error("這張 NFC 不支援寫入")
+        val f = NdefFormatable.get(tag) ?: error(T("這張 NFC 不支援寫入"))
         f.connect()
         try {
             f.format(msg)
@@ -151,7 +151,7 @@ class NfcChannel(private val activity: Activity, messenger: BinaryMessenger) {
 
     fun stopReader() {
         adapter?.disableReaderMode(activity)
-        pending?.error("cancelled", "已取消", null)
+        pending?.error("cancelled", T("已取消"), null)
         pending = null
     }
 }
