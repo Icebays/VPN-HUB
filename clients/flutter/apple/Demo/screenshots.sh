@@ -97,7 +97,15 @@ shoot() { # name appearance status tab detent [extra args]; a failure skips the 
     return 0
   fi
   sleep 8
-  if snap "$udid" "$out/ios-$1.png" ${snap_args[@]+"${snap_args[@]}"}; then step "ios-$1.png"; else step "no screenshot: ios-$1"; fi
+  local try
+  for try in 1 2; do
+    if ! snap "$udid" "$out/ios-$1.png" ${snap_args[@]+"${snap_args[@]}"}; then step "no screenshot: ios-$1"; return 0; fi
+    # A nearly empty picture: the app has not drawn yet on a busy machine.
+    if [ "$(wc -c < "$out/ios-$1.png")" -ge 90000 ]; then break; fi
+    step "empty ($try): ios-$1"
+    sleep 10
+  done
+  step "ios-$1.png"
 }
 
 # ONLY=store: App Store screenshots at the sizes App Store Connect asks
@@ -243,7 +251,7 @@ w 1800 xcodebuild -project VPNHubDemo.xcodeproj -scheme DemoMac -destination 'pl
 mac=build/Build/Products/Debug/DemoMac.app/Contents/MacOS/DemoMac
 macshot() { # name style status tab [extra args]
   rm -f /tmp/vpnhub-window
-  args=(-status "$3" -tab "$4" -windowFile /tmp/vpnhub-window)
+  args=(-status "$3" -tab "$4" -windowFile /tmp/vpnhub-window -AppleLanguages "($lang)")
   [ "$2" = dark ] && args+=(-dark YES)
   if [ $# -gt 4 ]; then args+=("${@:5}"); fi
   "$mac" "${args[@]}" &

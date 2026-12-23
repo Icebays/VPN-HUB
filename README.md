@@ -159,6 +159,11 @@
 <tr>
 <td align="center"><img src="docs/screenshots/app/ios-manage.png" width="230"><br>管理：伺服器和路由器</td>
 <td align="center"><img src="docs/screenshots/app/ios-server.png" width="230"><br>伺服器：狀態、用戶、端口和協議、更新</td>
+<td align="center"><img src="docs/screenshots/app/ios-router.png" width="230"><br>路由器「總覽」</td>
+</tr>
+<tr>
+<td align="center"><img src="docs/screenshots/app/ios-router-general.png" width="230"><br>路由器「一般」：Wi-Fi、裝置、線路</td>
+<td align="center"><img src="docs/screenshots/app/ios-router-setup.png" width="230"><br>路由器首次設定（廣東話）</td>
 <td></td>
 </tr>
 </table>

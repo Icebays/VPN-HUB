@@ -388,7 +388,7 @@ struct PushedPage: ViewModifier {
 
     #if os(macOS)
     private func bar(_ content: Content) -> some View {
-        content.safeAreaInset(edge: .top, spacing: 0) {
+        content.navigationBarBackButtonHidden(true).safeAreaInset(edge: .top, spacing: 0) {
             ZStack {
                 Text(title).font(.headline).lineLimit(1).padding(.horizontal, 70)
                 HStack {
