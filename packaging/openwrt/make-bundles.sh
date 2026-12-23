@@ -41,6 +41,7 @@ for cpu in $CPUS; do
   d=$WORK/$name
   mkdir -p "$d"
   cp -r "$ROOT/clients/openwrt/." "$d/"
+  rm -rf "$d/test"
   install -m755 "$SB/sing-box-$cpu" "$d/sing-box"
   sed "s/@NAME@/$name/g" "$ROOT/packaging/openwrt/readme-client.txt" > "$d/使用方法.txt"
   if [ -n "$VERSION" ]; then echo "$VERSION" > "$d/VERSION"; fi

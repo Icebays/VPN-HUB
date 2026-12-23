@@ -212,7 +212,7 @@ jobs:
       - run: |
           sudo apt-get install -y -qq shellcheck
           shellcheck -S error server/install.sh server/openwrt/install.sh server/docker/entrypoint.sh \
-            clients/openwrt/install.sh clients/openwrt/vpnhub-client server/scripts/build-release.sh packaging/openwrt/build-packages.sh packaging/openwrt/build-sing-box.sh \
+            clients/openwrt/install.sh clients/openwrt/vpnhub-client clients/openwrt/vpnhub-router-api clients/openwrt/files/portal/portal.cgi server/scripts/build-release.sh packaging/openwrt/build-packages.sh packaging/openwrt/build-sing-box.sh \
             packaging/openwrt/make-bundles.sh \
             clients/flutter/scripts/fetch-cores.sh clients/flutter/ios/scripts/build-frameworks.sh \
             clients/flutter/apple/Demo/screenshots.sh clients/flutter/apple/select-xcode.sh

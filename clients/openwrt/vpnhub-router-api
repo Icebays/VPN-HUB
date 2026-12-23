@@ -18,6 +18,19 @@
 #   GET  ?op=upgrade             {current, latest, available, state, error}
 #   POST ?op=upgrade             install the latest release (in the background)
 #   GET  ?op=upgrade_state       the same without asking GitHub (while installing)
+#   POST ?op=import   {link}     change the subscription (goes back if it fails); GET: how it went
+#   POST ?op=password {password, new}   change the router's password
+#   POST ?op=reset    {password} forget every setting and start the first-time setup
+#   system wifi guest confirm device_net default_mode services ports ddns
+#   diagnose fix reboot backup restore notices: see router.uc
+#
+# During the first-time setup, whoever is on the setup Wi-Fi (its password
+# is shown on the terminal or in the app) needs no token for:
+#   GET  ?op=setup               what this router has, is the internet up
+#   POST ?op=setup_claim {device}  -> {token}   pair without a password
+#   POST ?op=setup_code          a link that opens the app
+#   POST ?op=setup_release       stop catching this device's web pages
+#   POST ?op=setup_wan | setup_finish
 #
 # Everything but hello and pair needs "Authorization: Bearer <token>" (the
 # only request header uhttpd hands to CGI scripts). Tokens are stored
@@ -29,6 +42,7 @@ CLIENT=/usr/bin/vpnhub-client
 CONF_DIR=/etc/vpnhub-client
 TOKENS=$CONF_DIR/app_tokens
 RUN=/tmp/vpnhub-client
+ROUTER=/usr/share/vpnhub-client/router.uc
 TAB=$(printf '\t')
 
 reply() { # reply <status> <json>
@@ -46,10 +60,12 @@ sha() { printf '%s' "$1" | sha256sum | cut -d' ' -f1; }
 body=""
 if [ "$REQUEST_METHOD" = POST ]; then
 	len=${CONTENT_LENGTH:-0}
-	[ "$len" -le 8192 ] 2>/dev/null || fail "413 Payload Too Large" "request too large"
+	[ "$len" -le 131072 ] 2>/dev/null || fail "413 Payload Too Large" "request too large"
 	[ "$len" -gt 0 ] && body=$(head -c "$len")
 	[ -n "$body" ] || body='{}'
-	json_load "$body" 2>/dev/null || fail "400 Bad Request" "invalid JSON"
+	# A backup is long, and router.uc reads the body itself.
+	case "&$QUERY_STRING" in *"&op=restore"*) ;; *) false ;; esac ||
+		json_load "$body" 2>/dev/null || fail "400 Bad Request" "invalid JSON"
 fi
 
 token=""
@@ -91,6 +107,35 @@ check_code() { # one-time code from `vpnhub-client pair-code`
 	rm -f "$RUN/pair_code"
 }
 
+new_token() { # <device name>: prints a new token
+	new=$(head -c 24 /dev/urandom | hexdump -v -e '/1 "%02x"')
+	mkdir -p "$CONF_DIR"
+	device=$(printf '%s' "${1:-App}" | tr -d '\t\n\r' | cut -c1-40)
+	printf '%s\t%s\t%s\n' "$(sha "$new")" "$(date +%s)" "$device" >> "$TOKENS"
+	chmod 600 "$TOKENS"
+	logger -t vpnhub-client "paired with $device"
+	json_init
+	json_add_string token "$new"
+	json_add_string id "$(router_id)"
+	json_add_string name "$(uci -q get system.@system[0].hostname || echo OpenWrt)"
+	reply "200 OK" "$(json_dump)"
+}
+in_setup() { [ -f "$CONF_DIR/setup" ]; }
+need_setup() { in_setup || fail "409 Conflict" "不在首次設定模式"; }
+
+# router.uc prints the status on the first line, then the JSON.
+router() { # router <op>
+	[ -f "$ROUTER" ] || fail "404 Not Found" "unknown op"
+	out=$(printf '%s' "$body" | ucode "$ROUTER" "$1" "$REQUEST_METHOD" 2>"$RUN/router.err")
+	st=${out%%"
+"*}
+	case "$st" in [1-5][0-9][0-9]\ *) reply "$st" "${out#*"
+"}" ;; esac
+	logger -t vpnhub-client "router.uc $1: $(head -c 300 "$RUN/router.err")"
+	fail "500 Internal Server Error" "路由器處理不到這個要求"
+}
+
+mkdir -p "$RUN"
 op=$(param op)
 case "$op" in
 hello)
@@ -102,6 +147,7 @@ hello)
 	json_add_string model "$(cat /tmp/sysinfo/model 2>/dev/null)"
 	json_add_boolean paired "$(authed && echo 1 || echo 0)"
 	json_add_boolean configured "$([ -n "$(uci -q get vpnhub_client.main.sub_url)" ] && echo 1 || echo 0)"
+	json_add_boolean setup "$(in_setup && echo 1 || echo 0)"
 	reply "200 OK" "$(json_dump)"
 	;;
 pair)
@@ -118,17 +164,7 @@ pair)
 		fail "400 Bad Request" "password or code required"
 	fi
 	rm -f "$RUN/pair_fail"
-	new=$(head -c 24 /dev/urandom | hexdump -v -e '/1 "%02x"')
-	mkdir -p "$CONF_DIR"
-	device=$(printf '%s' "${device:-App}" | tr -d '\t\n\r' | cut -c1-40)
-	printf '%s\t%s\t%s\n' "$(sha "$new")" "$(date +%s)" "$device" >> "$TOKENS"
-	chmod 600 "$TOKENS"
-	logger -t vpnhub-client "paired with $device"
-	json_init
-	json_add_string token "$new"
-	json_add_string id "$(router_id)"
-	json_add_string name "$(uci -q get system.@system[0].hostname || echo OpenWrt)"
-	reply "200 OK" "$(json_dump)"
+	new_token "$device"
 	;;
 status)
 	need_auth
@@ -180,6 +216,7 @@ settings)
 	;;
 lan)
 	need_auth
+	[ -f "$ROUTER" ] && router lan
 	reply "200 OK" "{\"devices\":$($CLIENT lan --json),\"rules\":$($CLIENT rules)}"
 	;;
 device)
@@ -249,6 +286,55 @@ upgrade)
 upgrade_state)
 	need_auth
 	reply "200 OK" "$($CLIENT upgrade state)"
+	;;
+import)
+	need_auth
+	if [ "$REQUEST_METHOD" = POST ]; then
+		json_get_var link link
+		case "$link" in vpnhub://import\?*|http*://*/s/*) ;; *) fail "400 Bad Request" "連結無效：要係 vpnhub:// 或者 https://…/s/… 開頭" ;; esac
+		[ "$(jsonfilter -i "$RUN/import.json" -e '@.state' 2>/dev/null)" = running ] && pidof vpnhub-client >/dev/null && fail "409 Conflict" "上一次導入仲進行緊"
+		printf '{"state":"running","error":""}\n' > "$RUN/import.json"
+		( $CLIENT import-safe "$link" </dev/null >/dev/null 2>&1 & )
+	fi
+	reply "200 OK" "$(cat "$RUN/import.json" 2>/dev/null || echo '{"state":"none","error":""}')"
+	;;
+system|wifi|guest|confirm|device_net|default_mode|services|ports|ddns|diagnose|fix|reboot|backup|restore|notices)
+	need_auth
+	router "$op"
+	;;
+password|reset)
+	need_auth; need_post
+	locked && fail "429 Too Many Requests" "too many attempts, try again in 10 minutes"
+	json_get_var password password
+	check_password "$password" || { pair_failed; fail "403 Forbidden" "wrong password"; }
+	rm -f "$RUN/pair_fail"
+	router "$op"
+	;;
+setup)
+	router setup
+	;;
+setup_claim)
+	need_post; need_setup
+	json_get_var device device
+	new_token "$device"
+	;;
+setup_code)
+	need_post; need_setup
+	reply "200 OK" "$($CLIENT pair-code)"
+	;;
+setup_release)
+	need_post; need_setup
+	echo "$REMOTE_ADDR" | grep -qE '^[0-9.]+$' || fail "400 Bad Request" "bad address"
+	grep -qxF "$REMOTE_ADDR" "$RUN/portal_ok" 2>/dev/null || echo "$REMOTE_ADDR" >> "$RUN/portal_ok"
+	# With the internet up, this device may use it already.
+	if ping -c 1 -W 2 223.5.5.5 >/dev/null 2>&1 || ping -c 1 -W 2 1.1.1.1 >/dev/null 2>&1; then
+		nft add element inet vpnhub_portal released "{ $REMOTE_ADDR }" 2>/dev/null
+	fi
+	reply "200 OK" '{"ok":true}'
+	;;
+setup_wan|setup_finish)
+	need_post; need_setup
+	router "$op"
 	;;
 unpair)
 	need_auth; need_post
