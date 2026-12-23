@@ -165,6 +165,14 @@ Diagnosis diagnose({required List<NodeProbe> probes, required bool localOk, Stri
   );
 }
 
+/// The line with the lowest delay, or [current] when that is about as fast.
+String? lowestDelay(List<NodeProbe> probes, String? current) {
+  final ok = probes.where((p) => p.reachable && p.successRate >= minSuccessRate).toList()..sort((a, b) => a.median!.compareTo(b.median!));
+  if (ok.isEmpty) return null;
+  final cur = ok.where((p) => p.node.tag == current).firstOrNull;
+  return cur != null && cur.median! <= ok.first.median! * 1.2 + 30 ? current : ok.first.node.tag;
+}
+
 /// Classifies a network interface name.
 String networkTypeOf(Iterable<String> interfaceNames) {
   final names = interfaceNames.map((e) => e.toLowerCase()).toList();

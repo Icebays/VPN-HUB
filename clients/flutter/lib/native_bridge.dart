@@ -207,8 +207,8 @@ class NativeBridge {
         await c.resume();
       case 'evaluate':
         await c.evaluate();
-      case 'refreshDelays':
-        await c.refreshDelays();
+      case 'linesShown':
+        await c.linesShown();
       case 'clearMessage':
         c.clearMessage();
       case 'selectProfile':

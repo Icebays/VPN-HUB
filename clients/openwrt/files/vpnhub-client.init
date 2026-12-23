@@ -12,6 +12,10 @@ start_service() {
 	# Hub profile + this router's device / domain rules.
 	cfg=/tmp/vpnhub-client/run.json
 	/usr/bin/vpnhub-client compose >/dev/null 2>&1 || true
+	# Starts on the line wanted; "lowest delay" is measured again.
+	mkdir -p /tmp/vpnhub-client
+	: > /tmp/vpnhub-client/chosen
+	: > /tmp/vpnhub-client/measured
 	[ -f "$cfg" ] || cfg=/etc/vpnhub-client/sing-box.json
 	procd_open_instance
 	procd_set_param command /usr/bin/sing-box run -c "$cfg" -D /etc/vpnhub-client
@@ -31,5 +35,5 @@ reload_service() {
 	# Regenerates the profile (bypass_cn) and restarts or stops sing-box
 	# (enabled), then re-probes the nodes with the new preference.
 	/usr/bin/vpnhub-client update
-	( /usr/bin/vpnhub-client check >/dev/null 2>&1 & )
+	( /usr/bin/vpnhub-client check quiet >/dev/null 2>&1 & )
 }

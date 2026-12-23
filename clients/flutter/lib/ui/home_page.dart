@@ -927,32 +927,35 @@ class _LinePill extends StatelessWidget {
 
 /// The line button's sheet: every line, the selection mode and the
 /// network's state, then the recent events.
-Future<void> showNetworkSheet(BuildContext context, AppController c) => showModalBottomSheet<void>(
-  context: context,
-  isScrollControlled: true,
-  useSafeArea: true,
-  constraints: const BoxConstraints(maxWidth: 560),
-  builder: (context) => DraggableScrollableSheet(
-    expand: false,
-    initialChildSize: .7,
-    maxChildSize: .92,
-    builder: (context, scroll) => ListenableBuilder(
-      listenable: c,
-      builder: (context, _) => ListView(
-        controller: scroll,
-        padding: EdgeInsets.fromLTRB(18, 0, 18, MediaQuery.paddingOf(context).bottom + 18),
-        children: [
-          Text(tr('線路'), style: Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w700)),
-          const SizedBox(height: 14),
-          NodeList(controller: c, onPicked: () => Navigator.of(context).pop()),
-          SectionTitle(tr('網絡')),
-          _NetworkCard(controller: c),
-          ...activityList(context, c),
-        ],
+Future<void> showNetworkSheet(BuildContext context, AppController c) {
+  unawaited(c.linesShown());
+  return showModalBottomSheet<void>(
+    context: context,
+    isScrollControlled: true,
+    useSafeArea: true,
+    constraints: const BoxConstraints(maxWidth: 560),
+    builder: (context) => DraggableScrollableSheet(
+      expand: false,
+      initialChildSize: .7,
+      maxChildSize: .92,
+      builder: (context, scroll) => ListenableBuilder(
+        listenable: c,
+        builder: (context, _) => ListView(
+          controller: scroll,
+          padding: EdgeInsets.fromLTRB(18, 0, 18, MediaQuery.paddingOf(context).bottom + 18),
+          children: [
+            Text(tr('線路'), style: Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w700)),
+            const SizedBox(height: 14),
+            NodeList(controller: c, onPicked: () => Navigator.of(context).pop()),
+            SectionTitle(tr('網絡')),
+            _NetworkCard(controller: c),
+            ...activityList(context, c),
+          ],
+        ),
       ),
     ),
-  ),
-);
+  );
+}
 
 // ---------- the VPN box ----------
 
@@ -1377,39 +1380,42 @@ class _HostRow extends StatelessWidget {
 }
 
 /// Bottom sheet with the selection mode and every line.
-Future<void> showLinePicker(BuildContext context, AppController c) => showModalBottomSheet<void>(
-  context: context,
-  isScrollControlled: true,
-  useSafeArea: true,
-  constraints: const BoxConstraints(maxWidth: 560),
-  builder: (context) => DraggableScrollableSheet(
-    expand: false,
-    initialChildSize: .62,
-    maxChildSize: .92,
-    builder: (context, scroll) => ListenableBuilder(
-      listenable: c,
-      builder: (context, _) {
-        final t = Theme.of(context).textTheme;
-        return ListView(
-          controller: scroll,
-          padding: EdgeInsets.fromLTRB(18, 0, 18, MediaQuery.paddingOf(context).bottom + 18),
-          children: [
-            Text(tr('選擇線路'), style: t.titleLarge?.copyWith(fontWeight: FontWeight.w700)),
-            const SizedBox(height: 14),
-            _ModeSelector(controller: c),
-            const SizedBox(height: 16),
-            NodeList(controller: c, onPicked: () => Navigator.of(context).pop()),
-            if (!c.connected)
-              Padding(
-                padding: const EdgeInsets.fromLTRB(4, 12, 4, 0),
-                child: Text(tr('連接後可以手動選擇線路。'), style: t.bodySmall),
-              ),
-          ],
-        );
-      },
+Future<void> showLinePicker(BuildContext context, AppController c) {
+  unawaited(c.linesShown());
+  return showModalBottomSheet<void>(
+    context: context,
+    isScrollControlled: true,
+    useSafeArea: true,
+    constraints: const BoxConstraints(maxWidth: 560),
+    builder: (context) => DraggableScrollableSheet(
+      expand: false,
+      initialChildSize: .62,
+      maxChildSize: .92,
+      builder: (context, scroll) => ListenableBuilder(
+        listenable: c,
+        builder: (context, _) {
+          final t = Theme.of(context).textTheme;
+          return ListView(
+            controller: scroll,
+            padding: EdgeInsets.fromLTRB(18, 0, 18, MediaQuery.paddingOf(context).bottom + 18),
+            children: [
+              Text(tr('選擇線路'), style: t.titleLarge?.copyWith(fontWeight: FontWeight.w700)),
+              const SizedBox(height: 14),
+              _ModeSelector(controller: c),
+              const SizedBox(height: 16),
+              NodeList(controller: c, onPicked: () => Navigator.of(context).pop()),
+              if (!c.connected)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(4, 12, 4, 0),
+                  child: Text(tr('連接後可以手動選擇線路。'), style: t.bodySmall),
+                ),
+            ],
+          );
+        },
+      ),
     ),
-  ),
-);
+  );
+}
 
 class _ModeSelector extends StatelessWidget {
   const _ModeSelector({required this.controller});
@@ -1481,7 +1487,7 @@ class NodeList extends StatelessWidget {
         if (c.connected && c.settings.selection == SelectionMode.manual)
           Padding(
             padding: const EdgeInsets.fromLTRB(4, 10, 4, 0),
-            child: Text(tr('手動模式：App 不會自動切換線路。'), style: Theme.of(context).textTheme.bodySmall),
+            child: Text(tr('手動模式：所選線路連不上時才暫時用其他線路。WireGuard 和 OpenVPN 選用了才會啟動和測試。'), style: Theme.of(context).textTheme.bodySmall),
           ),
       ],
     );
@@ -1635,8 +1641,8 @@ class _NetworkCard extends StatelessWidget {
             _ModeSelector(controller: c),
             const SizedBox(height: 10),
             Text(switch (c.settings.selection) {
-              SelectionMode.smart => tr('按成功率、延遲、穩定度和防識別能力為目前網絡挑選協議，網絡變更時重新評估。{}', [c.connected ? ago(c.lastEvaluated) : '']),
-              SelectionMode.auto => tr('只按延遲挑選最快的線路。'),
+              SelectionMode.smart => tr('由最難被識別的線路開始用，連不上才逐條試其他線路。{}', [c.connected ? ago(c.lastEvaluated) : '']),
+              SelectionMode.auto => tr('連接時和轉換網絡時測試所有線路，使用延遲最低的一條。'),
               SelectionMode.manual => tr('使用你在線路列表點選的線路。'),
             }, style: t.bodySmall?.copyWith(height: 1.5)),
             if (c.connected) ...[

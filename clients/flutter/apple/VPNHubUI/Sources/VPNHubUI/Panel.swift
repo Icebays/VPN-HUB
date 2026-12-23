@@ -312,10 +312,10 @@ struct NetworkSection: View {
 
     private func modeHelp(_ s: AppState) -> String {
         switch s.settings.selection {
-        case "auto": return L("只按延遲挑選最快的線路。")
+        case "auto": return L("連接時和轉換網絡時測試所有線路，使用延遲最低的一條。")
         case "manual": return L("使用你在線路列表點選的線路。")
         default:
-            var t = L("按成功率、延遲、穩定度和防識別能力為目前網絡挑選協議，網絡變更時重新評估。")
+            var t = L("由最難被識別的線路開始用，連不上才逐條試其他線路。")
             if s.connected {
                 if let at = s.lastEvaluated {
                     let m = Int(Date().timeIntervalSince(date(ms: at)) / 60)
@@ -603,10 +603,11 @@ struct LinePicker: View {
                     if !s.connected {
                         Text(L("連接後可以手動選擇線路。"))
                     } else if s.settings.selection == "manual" {
-                        Text(L("手動模式：App 不會自動切換線路。"))
+                        Text(L("手動模式：所選線路連不上時才暫時用其他線路。WireGuard 和 OpenVPN 選用了才會啟動和測試。"))
                     }
                 }
             }
+            .onAppear { model.linesShown() }
             .navigationTitle(L("選擇線路"))
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {

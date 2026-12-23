@@ -1031,7 +1031,7 @@ function diagnose_run() {
 		return done('service', 'VPN 沒有運行', '路由器的 VPN 程式停了，重新啟動就可以。', ['service', 'update']);
 	run(`${CLIENT} check`);
 	const st = read_json(RUN + '/state.json', {});
-	const good = length(filter(st.nodes ?? [], (n) => n.delay >= 0)), all = length(st.nodes ?? []);
+	const good = length(filter(st.nodes ?? [], (n) => n.delay >= 0)), all = length(filter(st.nodes ?? [], (n) => n.tested !== false));
 	if (!step('lines', '線路', good > 0, `${good} / ${all} 條用得`)) {
 		if (hub == '404' || hub == '403') return done('sub', why[hub], '請向管理員拿新的連結，再在「進階」導入。', []);
 		if (hub_ok) return done('blocked', '線路全部被封', '主機開著，但每條線路都連不到，可能是端口被封。更新訂閱會請主機換端口。', ['update']);

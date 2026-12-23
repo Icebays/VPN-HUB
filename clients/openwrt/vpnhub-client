@@ -5,7 +5,9 @@
 #
 #   vpnhub-client import '<vpnhub://import?... link | https://.../s/TOKEN>'
 #   vpnhub-client update [force]   fetch the subscription, restart sing-box if changed
-#   vpnhub-client check            probe every node, select the best, report blocks
+#   vpnhub-client check            test every line, select the best, report blocks
+#   vpnhub-client check quiet      (cron) test the line in use now and then; the
+#                                  others only when it does not answer
 #   vpnhub-client select <node|smart|auto>
 #   vpnhub-client status [--json]
 #   vpnhub-client log              recent events
@@ -40,6 +42,7 @@ PROBE_URL=${VPNHUB_PROBE_URL:-https://www.gstatic.com/generate_204}
 # Mainland sites, fetched directly: is the router online at all?
 LOCAL_PROBES=${VPNHUB_LOCAL_PROBES:-"http://connect.rom.miui.com/generate_204 http://www.qualcomm.cn/generate_204 http://cp.cloudflare.com/generate_204"}
 SAMPLES=3
+RUN_PROFILE=$RUN/run.json
 LOG_TAG=vpnhub-client
 TAB=$(printf '\t')
 
@@ -132,7 +135,19 @@ api() { # api <method> <path> [json]
 }
 
 running() { /etc/init.d/vpnhub-client running 2>/dev/null; }
-current_node() { api GET /proxies/proxy | jsonfilter -e '@.now' 2>/dev/null; }
+# With a core that has the "keep" outbound the lines are in the "line" group
+# and nothing is tested while they work (see compose.uc); else in "proxy".
+quiet_core() { grep -q '"type": *"keep"' "$RUN_PROFILE" 2>/dev/null; }
+group() { if quiet_core; then echo line; else echo proxy; fi; }
+lines_of() { jsonfilter -i "$1" -e "@.outbounds[@.tag='$2'].outbounds[*]" 2>/dev/null; }
+current_node() { api GET "/proxies/$(group)" | jsonfilter -e '@.now' 2>/dev/null; }
+
+# steer <line>: new connections use it; false when the core does not have it.
+steer() {
+	[ -z "$(api PUT "/proxies/$(group)" "{\"name\":$(jstr "$1")}")" ] || return 1
+	quiet_core && api PUT /proxies/hop-line "{\"name\":$(jstr "多跳 $1")}" >/dev/null
+	return 0
+}
 
 # delay <tag> -> ms, or "-" when the probe failed
 delay() {
@@ -266,7 +281,7 @@ analyse() {
 		else                        split("0 10 40 50 90 150", W, " ")
 		for (i = 1; i <= 6; i++) bias[P[i]] = W[i]
 	}
-	NF >= 5 {
+	NF >= 5 && $5 != "?" {
 		n++; tag[n] = $1; proto[n] = $2; port[n] = $3; net[n] = $4
 		k = split($5, s, " "); m = 0
 		for (i = 1; i <= k; i++) if (s[i] != "-") ok[++m] = s[i] + 0
@@ -321,12 +336,68 @@ manual_node() {
 		END { print (hit != "" ? hit : same) }' "$RUN/analysis" $(ls "$RUN"/probe.*)
 }
 
-cmd_check() {
+# probe <tag> <proto> <port> <network> <file>: SAMPLES tests; two that fail
+# are enough.
+probe() {
+	s=""; k=0
+	while [ $k -lt $SAMPLES ]; do
+		s="$s $(delay "$1")"; k=$((k + 1))
+		[ "$s" != " - -" ] || break
+	done
+	printf '%s\t%s\t%s\t%s\t%s\n' "$1" "$2" "$3" "$4" "${s# }" > "$5"
+}
+
+# Next look at the line in use: in 4 to 9 minutes, never at a fixed pace.
+check_later() { echo $(($(date +%s) + 240 + $(head -c 2 /dev/urandom | hexdump -v -e '/2 "%u"') % 300)) > "$RUN/next"; }
+
+# Whether cron has something to do: it is time, a block is to be confirmed
+# (reported when seen twice), or "lowest delay" has not been measured yet.
+check_due() {
+	[ -f "$RUN/lines" ] && [ ! -s "$RUN/confirm" ] || return 0
+	[ "$SELECTION" != auto ] || [ -s "$RUN/measured" ] || return 0
+	[ "$(date +%s)" -ge "$(cat "$RUN/next" 2>/dev/null || echo 0)" ]
+}
+
+# check_glance <line in use>: tests that line only. True: it works, nothing
+# else is to be done.
+check_glance() {
+	[ ! -s "$RUN/confirm" ] && [ -n "$1" ] || return 1
+	[ "$SELECTION" != auto ] || [ -s "$RUN/measured" ] || return 1
+	d=$(delay "$1"); [ "$d" != - ] || d=$(delay "$1")
+	[ "$d" != - ] || return 1
+	check_later
+	now=$1
+	glance_note "$now" "$d"
+	# The core left the line wanted because it did not answer: is it back?
+	if quiet_core && [ "$SELECTION" != auto ]; then
+		home=$(cat "$RUN/chosen" 2>/dev/null)
+		[ -n "$home" ] || home=$(jsonfilter -i "$RUN_PROFILE" -e "@.outbounds[@.tag='proxy'].default" 2>/dev/null)
+		if [ -n "$home" ] && [ "$home" != "$now" ]; then
+			d=$(delay "$home"); glance_note "$home" "$d"
+			[ "$d" != - ] && steer "$home" && { event info "$home 已恢復，轉回這條線路"; now=$home; }
+		fi
+	fi
+	cat "$RUN"/probe.* | analyse "$now" 1 > "$RUN/analysis"
+	write_state "$(sed -n 's/^C //p' "$RUN/analysis")" "$(grep "^B$TAB" "$RUN/analysis" | cut -f2)" "$now"
+	report_pending
+	return 0
+}
+
+glance_note() { # <tag> <delay>
+	for f in "$RUN"/probe.*; do
+		IFS="$TAB" read -r t pr po nw _ < "$f"
+		[ "$t" = "$1" ] && printf '%s\t%s\t%s\t%s\t%s\n' "$t" "$pr" "$po" "$nw" "$2" > "$f"
+	done
+	return 0
+}
+
+cmd_check() { # [quiet]
 	[ -f "$CONF_DIR/setup" ] && exit 0
 	[ -n "$SUB_URL" ] || exit 0
 	[ "$ENABLED" = 0 ] && exit 0
 	running || { cmd_update; return; }
 	mkdir -p "$RUN"
+	if [ "$1" = quiet ] && ! check_due; then return 0; fi
 	info=$RUN/info.json
 	if fetch "$SUB_URL/info" "$info.new" 2>/dev/null; then
 		mv "$info.new" "$info"
@@ -335,9 +406,9 @@ cmd_check() {
 		[ -f "$info" ] || { log "cannot reach the hub, refreshing"; cmd_update; return; }
 	fi
 
-	# Probe every node in parallel, SAMPLES times each.
-	rm -f "$RUN"/probe.*
-	i=0
+	# The hub's lines, one file each with its last samples ("?": not tested).
+	i=0; : > "$RUN/lines.new"
+	lines_of "$RUN_PROFILE" "$(group)" > "$RUN/lines.core"
 	while :; do
 		t=$(jsonfilter -i "$info" -e "@.nodes[$i].tag" 2>/dev/null)
 		[ -n "$t" ] || break
@@ -345,18 +416,42 @@ cmd_check() {
 		po=$(jsonfilter -i "$info" -e "@.nodes[$i].port")
 		nw=$(jsonfilter -i "$info" -e "@.nodes[$i].network" 2>/dev/null)
 		[ -n "$nw" ] || case "$pr" in hysteria2|wireguard|openvpn) nw=udp ;; *) nw=tcp ;; esac
-		(
-			s=""; k=0
-			while [ $k -lt $SAMPLES ]; do s="$s $(delay "$t")"; k=$((k + 1)); done
-			printf '%s\t%s\t%s\t%s\t%s\n' "$t" "$pr" "$po" "$nw" "${s# }" > "$RUN/probe.$(printf '%03d' $i)"
-		) &
+		printf '%s\t%s\t%s\t%s\n' "$t" "$pr" "$po" "$nw" >> "$RUN/lines.new"
 		i=$((i + 1))
 	done
-	if local_ok; then lok=1; else lok=0; fi
-	wait
 	[ $i -gt 0 ] || { log "the hub returned no nodes"; return 0; }
+	if ! cmp -s "$RUN/lines.new" "$RUN/lines" 2>/dev/null; then
+		rm -f /tmp/vpnhub-client/probe.*
+		: > "$RUN/chosen"
+		mv "$RUN/lines.new" "$RUN/lines"
+		i=0
+		while IFS= read -r l; do
+			printf '%s\t?\n' "$l" > "$RUN/probe.$(printf '%03d' $i)"; i=$((i + 1))
+		done < "$RUN/lines"
+	fi
 
 	cur=$(current_node)
+	if [ "$1" = quiet ] && check_glance "$cur"; then return 0; fi
+	if local_ok; then lok=1; else lok=0; fi
+	# One line after another; asked for by hand, three at a time.
+	at_once=1; [ "$1" = quiet ] || at_once=3
+	i=0; busy=0
+	while IFS="$TAB" read -r t pr po nw; do
+		f=$RUN/probe.$(printf '%03d' $i); i=$((i + 1))
+		if ! grep -qxF "$t" "$RUN/lines.core"; then
+			printf '%s\t%s\t%s\t%s\t?\n' "$t" "$pr" "$po" "$nw" > "$f"
+			continue
+		fi
+		[ $lok = 1 ] || [ "$t" = "$cur" ] || continue
+		probe "$t" "$pr" "$po" "$nw" "$f" &
+		busy=$((busy + 1))
+		if [ $busy -ge $at_once ]; then wait; busy=0; fi
+	done < "$RUN/lines"
+	wait
+	check_later
+
+	cur=$(current_node)
+	cur_ok=$(cat "$RUN"/probe.* | awk -F '\t' -v t="$cur" '$1 == t && $5 ~ /[0-9]/ { ok = 1 } END { print ok + 0 }')
 	cat "$RUN"/probe.* | analyse "$cur" "$lok" > "$RUN/analysis"
 	cond=$(sed -n 's/^C //p' "$RUN/analysis")
 	best=$(grep "^B$TAB" "$RUN/analysis" | cut -f2)
@@ -371,25 +466,32 @@ cmd_check() {
 
 	# Selection.
 	if [ "$cond" = normal ] || [ "$cond" = udpRestricted ]; then
-		if [ "$SELECTION" = smart ] && [ -n "$best" ] && [ "$best" != "$cur" ]; then
-			[ -z "$(api PUT /proxies/proxy "{\"name\":$(jstr "$best")}")" ] && { event info "智能選擇：$best"; cur=$best; }
-		elif [ "$SELECTION" = auto ] && [ "$cur" != auto ]; then
-			api PUT /proxies/proxy '{"name":"auto"}' >/dev/null && cur=auto
-		elif [ "$SELECTION" = manual ]; then
+		to="" why=智能選擇
+		if [ "$SELECTION" = smart ]; then
+			to=$best
+		elif [ "$SELECTION" = auto ]; then
+			if quiet_core; then to=$(fastest "$cur"); why=延遲最低; echo 1 > "$RUN/measured"; else to=auto; fi
+		elif [ -n "$(cfg node)" ]; then
 			# The line picked, or one of its protocol after a rotation
 			# renamed it. While none answers use the best one, so the
 			# network keeps its internet, and go back once one does.
-			want=$(manual_node)
-			[ -n "$want" ] || want=$best
-			if [ -n "$want" ] && [ "$want" != "$cur" ] && [ -n "$(cfg node)" ]; then
-				[ -z "$(api PUT /proxies/proxy "{\"name\":$(jstr "$want")}")" ] && { event info "使用線路：$want（所選：$(cfg node)）"; cur=$want; }
-			fi
+			to=$(manual_node); why="所選：$(cfg node)"
+			[ -n "$to" ] || to=$best
 		fi
+		if [ -n "$to" ] && [ "$to" != "$cur" ] && steer "$to"; then
+			[ "$to" = auto ] || event info "使用線路：$to（$why）"
+			# What is open on a dead line would only wait.
+			[ "$cur_ok" = 1 ] || api DELETE /connections >/dev/null
+			cur=$to
+		fi
+		if [ "$SELECTION" = smart ]; then echo "$cur" > "$RUN/chosen"; else : > "$RUN/chosen"; fi
 	fi
 
 	# Findings are acted on when seen in two consecutive rounds.
 	grep "^F$TAB" "$RUN/analysis" | cut -f2- > "$RUN/findings.now"
 	touch "$RUN/findings"
+	: > "$RUN/confirm"
+	if [ -s "$RUN/findings.now" ] && ! cmp -s "$RUN/findings.now" "$RUN/findings"; then echo 1 > "$RUN/confirm"; fi
 	# A failing port may already have been rotated away by another user's
 	# report: fetch the current ports after any port / protocol finding.
 	refresh=0
@@ -418,14 +520,25 @@ cmd_check() {
 	mv "$RUN/findings.now" "$RUN/findings"
 	[ $refresh = 1 ] && cmd_update
 
-	# A server block noted earlier is reported once the hub answers again.
-	if [ -f "$CONF_DIR/pending_server" ] && { [ "$cond" = normal ] || [ "$cond" = udpRestricted ]; }; then
-		since=$(date -d "@$(cat "$CONF_DIR/pending_server")" "+%m-%d %H:%M" 2>/dev/null)
-		hub_post report "{\"kind\":\"server\",\"network\":\"router\",\"detail\":\"自 $since 起所有線路無法連接\"}" >/dev/null 2>&1 &&
-			rm -f "$CONF_DIR/pending_server"
-	fi
+	if [ "$cond" = normal ] || [ "$cond" = udpRestricted ]; then report_pending; fi
 
 	write_state "$cond" "$best" "$cur"
+}
+
+# A server block noted earlier is reported once the hub answers again.
+report_pending() {
+	[ -f "$CONF_DIR/pending_server" ] || return 0
+	since=$(date -d "@$(cat "$CONF_DIR/pending_server")" "+%m-%d %H:%M" 2>/dev/null)
+	hub_post report "{\"kind\":\"server\",\"network\":\"router\",\"detail\":\"自 $since 起所有線路無法連接\"}" >/dev/null 2>&1 &&
+		rm -f "$CONF_DIR/pending_server"
+	return 0
+}
+
+# The line with the lowest delay; the one in use when it is about as fast.
+fastest() { # <line in use>
+	awk -F '\t' -v cur="$1" '
+		$1 == "N" && $3 >= 0 && $4 >= 0.6 { if (best == "" || $3 + 0 < b) { best = $2; b = $3 + 0 } if ($2 == cur) c = $3 }
+		END { print (c != "" && c <= b * 1.2 + 30 ? cur : best) }' "$RUN/analysis"
 }
 
 write_state() { # <condition> <best> <current>
@@ -435,18 +548,31 @@ write_state() { # <condition> <best> <current>
 		sep=""
 		for f in "$RUN"/probe.*; do
 			[ -f "$f" ] || continue
-			IFS="$TAB" read -r t pr po nw _ < "$f"
+			IFS="$TAB" read -r t pr po nw smp < "$f"
+			tested=true; [ "$smp" != "?" ] || tested=false
 			line=$(grep -F "$(printf 'N\t%s\t' "$t")" "$RUN/analysis" | head -1)
 			med=$(echo "$line" | cut -f3); rate=$(echo "$line" | cut -f4); score=$(echo "$line" | cut -f5)
 			sus=false
 			grep -q "^F${TAB}port${TAB}$pr${TAB}$po${TAB}" "$RUN/analysis" && sus=true
 			grep -q "^F${TAB}protocol${TAB}$pr${TAB}" "$RUN/analysis" && sus=true
-			printf '%s{"tag":%s,"proto":%s,"port":%s,"network":%s,"delay":%s,"rate":%s,"score":%s,"suspect":%s}' \
-				"$sep" "$(jstr "$t")" "$(jstr "$pr")" "${po:-0}" "$(jstr "$nw")" "${med:--1}" "${rate:-0}" "${score:--1}" "$sus"
+			printf '%s{"tag":%s,"proto":%s,"port":%s,"network":%s,"delay":%s,"rate":%s,"score":%s,"suspect":%s,"tested":%s}' \
+				"$sep" "$(jstr "$t")" "$(jstr "$pr")" "${po:-0}" "$(jstr "$nw")" "${med:--1}" "${rate:-0}" "${score:--1}" "$sus" "$tested"
 			sep=","
 		done
 		printf ']}\n'
 	} > "$STATE.tmp" && mv "$STATE.tmp" "$STATE"
+}
+
+# After another choice of line: the profile for the next start. WireGuard and
+# OpenVPN only run while picked, so to and from them the core restarts.
+recompose() { # [restart]
+	tunnels() { jsonfilter -i "$RUN_PROFILE" -e '@.endpoints[*].tag' 2>/dev/null; }
+	was=$(tunnels)
+	cmd_compose
+	running || return 0
+	[ "$1" != restart ] && [ "$(tunnels)" = "$was" ] && return 0
+	/etc/init.d/vpnhub-client restart
+	n=0; while [ $n -lt 10 ] && [ -z "$(current_node)" ]; do sleep 1; n=$((n + 1)); done
 }
 
 cmd_select() {
@@ -455,20 +581,24 @@ cmd_select() {
 		smart)
 			cfg_set selection smart; uci -q commit vpnhub_client; load_config
 			event info "改為智能選擇"
+			recompose
 			cmd_check
 			;;
 		auto)
-			cfg_set selection auto; uci -q commit vpnhub_client
-			api PUT /proxies/proxy '{"name":"auto"}' >/dev/null
+			cfg_set selection auto; uci -q commit vpnhub_client; load_config
 			event info "改為自動選擇最低延遲"
+			: > "$RUN/measured"
+			recompose
+			cmd_check
 			;;
 		*)
-			r=$(api PUT /proxies/proxy "{\"name\":$(jstr "$1")}")
-			[ -z "$r" ] || { echo "cannot select $1: $r"; exit 1; }
+			lines_of "$PROFILE" proxy | grep -qxF "$1" || { echo "cannot select $1: no such line"; exit 1; }
 			cfg_set selection manual; cfg_set node "$1"
 			cfg_set node_proto "$(cat "$RUN"/probe.* 2>/dev/null | awk -F '\t' -v t="$1" '$1 == t { print $2; exit }')"
-			uci -q commit vpnhub_client
+			uci -q commit vpnhub_client; load_config
+			: > "$RUN/chosen"
 			event info "手動選擇：$1"
+			if running && steer "$1"; then recompose; else recompose restart; fi
 			;;
 	esac
 }
@@ -512,7 +642,8 @@ cmd_status() {
 	while t=$(jsonfilter -i "$STATE" -e "@.nodes[$i].tag" 2>/dev/null) && [ -n "$t" ]; do
 		d=$(jsonfilter -i "$STATE" -e "@.nodes[$i].delay")
 		s=$(jsonfilter -i "$STATE" -e "@.nodes[$i].suspect")
-		if [ "$d" -lt 0 ] 2>/dev/null; then d=timeout; else d="$d ms"; fi
+		if [ "$(jsonfilter -i "$STATE" -e "@.nodes[$i].tested")" = false ]; then d="not tested"
+		elif [ "$d" -lt 0 ] 2>/dev/null; then d=timeout; else d="$d ms"; fi
 		printf '  %-28s %-8s %s\n' "$t" "$d" "$(bool "$s" true '(blocked?)' '')"
 		i=$((i + 1))
 	done
@@ -598,17 +729,19 @@ cmd_unpair() {
 
 # ---- local rules: per-device modes and custom domains ----
 
-RUN_PROFILE=$RUN/run.json
 COMPOSER=/usr/share/vpnhub-client/compose.uc
 
 # compose: hub profile + local rules -> $RUN_PROFILE (what sing-box runs).
-# Falls back to the plain hub profile if the result does not pass the check.
+# First the quiet way (compose.uc), which needs a core with "keep", then
+# without. Falls back to the plain hub profile if neither passes the check.
+compose_try() { # <quiet|plain>
+	ucode "$COMPOSER" "$PROFILE" "$RUN_PROFILE.new" "$1" >/dev/null 2>&1 &&
+		sing-box check -c "$RUN_PROFILE.new" -D "$CONF_DIR" >/dev/null 2>&1
+}
 cmd_compose() {
 	[ -f "$PROFILE" ] || return 1
 	mkdir -p "$RUN"
-	if [ -f "$COMPOSER" ] && command -v ucode >/dev/null 2>&1 &&
-		ucode "$COMPOSER" "$PROFILE" "$RUN_PROFILE.new" >/dev/null 2>&1 &&
-		sing-box check -c "$RUN_PROFILE.new" -D "$CONF_DIR" >/dev/null 2>&1; then
+	if [ -f "$COMPOSER" ] && command -v ucode >/dev/null 2>&1 && { compose_try quiet || compose_try plain; }; then
 		mv "$RUN_PROFILE.new" "$RUN_PROFILE"
 	else
 		rm -f "$RUN_PROFILE.new"
@@ -1239,7 +1372,7 @@ case "$1" in
 	beat) hub_post router "@$2" >/dev/null ;;
 	setup) cmd_setup "$2" ;;
 	update) cmd_update "$2" ;;
-	check) cmd_check ;;
+	check) cmd_check "$2" ;;
 	select) cmd_select "$2" ;;
 	status) cmd_status "$2" ;;
 	log) cmd_log ;;

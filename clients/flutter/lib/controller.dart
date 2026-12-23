@@ -34,12 +34,17 @@ class AppController extends ChangeNotifier {
   /// Latest latency per node tag (null = failed, absent = untested).
   final Map<String, int?> delays = {};
   String? selectedNode; // what the "proxy" selector currently uses
-  String? autoNode; // what "auto" (url-test) picked
+  String? get autoNode => selectedNode == 'auto' ? null : selectedNode;
+  String? _home; // the line to be on: the core may have had to leave it
+  DateTime? _lastFull;
+  final _random = Random();
   String? message;
   bool busy = false;
 
   late String _apiSecret;
   String? _runningConfig;
+  @visibleForTesting
+  set running(String cfg) => _runningConfig = cfg;
   Timer? _evalTimer;
   Timer? _netTimer;
   Timer? _refreshTimer;
@@ -175,7 +180,7 @@ class AppController extends ChangeNotifier {
         }
         _startLoops();
         // First make sure the core runs on the line wanted, then look.
-        unawaited(_applyNode().then((_) => evaluate()));
+        unawaited(_applyNode().then((_) => evaluate(full: _eager, brisk: false)));
         unawaited(_locateServer());
       } else if (st != CoreStatus.connecting) {
         connectedSince = null;
@@ -284,9 +289,6 @@ class AppController extends ChangeNotifier {
     await _save();
     notifyListeners();
     if (!connected) return;
-    if (settings.selection == SelectionMode.auto) {
-      await selectNode('auto', manual: false);
-    }
     await evaluate();
   }
 
@@ -379,7 +381,10 @@ class AppController extends ChangeNotifier {
 
   /// Every line that can carry traffic, the one to run on first: the
   /// user's pick (or, in smart mode, the line it was on), then other lines
-  /// of that protocol, then the rest by preference.
+  /// of that protocol, then the rest by preference, the hardest to spot
+  /// first. WireGuard and OpenVPN greet the hub as soon as the core has
+  /// them, in a way that is easy to recognise: only the one picked by hand
+  /// is there at all.
   List<String> _pickOrder(Profile p) {
     final want = _wantedNode(p, _nodeOptions, smart: true);
     final proto = want == null ? null : p.nodeByTag(want)?.proto;
@@ -390,60 +395,77 @@ class AppController extends ChangeNotifier {
       return protoBias(pr, settings.preference);
     }
 
-    final lines = [
+    bool tunnel(String t) => p.nodeByTag(t)?.isTunnel ?? false;
+    final all = [
       for (final t in _nodeOptions)
         if (t != 'auto' && t != 'direct') t,
     ];
+    final quiet = all.where((t) => !tunnel(t) || (t == want && settings.selection == SelectionMode.manual)).toList();
+    final lines = quiet.isEmpty ? all.take(1).toList() : quiet;
     final at = {for (final (i, t) in lines.indexed) t: i};
     return lines..sort((a, b) => rank(a) != rank(b) ? rank(a) - rank(b) : at[a]! - at[b]!);
   }
 
-  /// Puts the line to run on into the profile, at the head of a `pick`
-  /// group that the core itself keeps alive: it stays on that line while
-  /// the line answers and moves to the next one when it does not. A line
-  /// written straight into `proxy` would leave the device without internet
-  /// once blocked, with nobody to change it while the app is suspended.
+  /// Puts the lines into the profile the quiet way: `line` holds them, the
+  /// one to run on first, and `proxy` is the core's own "keep" outbound
+  /// (clients/mobile-core/keep), which carries the traffic over that line
+  /// and moves to the next one when it stops answering, also while the app
+  /// is suspended. The hub's own groups test every protocol twice a minute,
+  /// which gives the hub away on a network that watches for it.
   @visibleForTesting
   String withNode(String cfg, Profile p) {
     try {
       final j = jsonDecode(cfg) as Map<String, dynamic>;
       final outs = j['outbounds'] as List;
-      final maps = outs.whereType<Map<String, dynamic>>();
-      final sel = maps.where((o) => o['tag'] == 'proxy' && o['type'] == 'selector').firstOrNull;
+      Map<String, dynamic>? find(String tag, String type) =>
+          outs.whereType<Map<String, dynamic>>().where((o) => o['tag'] == tag && o['type'] == type).firstOrNull;
+      final sel = find('proxy', 'selector');
       if (sel == null) return cfg;
-      _nodeOptions = [
-        for (final o in (sel['outbounds'] as List? ?? const []))
-          if (o != _pick) '$o',
-      ];
-      final auto = maps.where((o) => o['tag'] == 'auto').firstOrNull;
-      // A silently blocked line is only noticed by these tests.
-      const pace = {'interval': '30s', 'idle_timeout': '5m'};
-      for (final g in maps) {
-        if (g['type'] == 'urltest') g.addAll(pace);
-      }
+      _nodeOptions = [for (final o in (sel['outbounds'] as List? ?? const [])) '$o'];
       final lines = _pickOrder(p);
-      if (lines.isNotEmpty) {
+      if (lines.isEmpty) return cfg;
+      final auto = find('auto', 'urltest');
+
+      void keep(String tag, String over, List<String> tags, Object? url) {
         outs
-          ..removeWhere((o) => o is Map && o['tag'] == _pick)
-          ..insert(0, <String, dynamic>{
-            'type': 'urltest',
-            'tag': _pick,
-            'outbounds': lines,
-            'url': auto?['url'] ?? ClashApi.testUrl,
-            ...pace,
-            // Far above any delay: a faster line is no reason to leave.
-            'tolerance': 30000,
-            'interrupt_exist_connections': false,
-          });
-        sel['outbounds'] = [..._nodeOptions, _pick];
-        sel['default'] = settings.selection == SelectionMode.auto && _nodeOptions.contains('auto') ? 'auto' : _pick;
+          ..removeWhere((o) => o is Map && o['tag'] == tag)
+          ..insertAll(0, [
+            {'type': 'keep', 'tag': tag, 'outbound': over, 'default': tags.first, 'url': url ?? ClashApi.testUrl},
+            {'type': 'selector', 'tag': over, 'outbounds': tags, 'interrupt_exist_connections': false},
+          ]);
+      }
+
+      keep('proxy', _group, lines, auto?['url']);
+      outs.removeWhere((o) => o is Map && o['tag'] == 'auto');
+      final hop = find('hop', 'urltest');
+      if (hop != null) {
+        // The same order as the plain lines.
+        final tags = [for (final t in hop['outbounds'] as List) '$t'];
+        int at(String t) {
+          final i = lines.indexWhere((l) => t == '$_hopPrefix$l');
+          return i < 0 ? lines.length : i;
+        }
+
+        final was = {for (final (i, t) in tags.indexed) t: i};
+        tags.sort((a, b) => at(a) != at(b) ? at(a) - at(b) : was[a]! - was[b]!);
+        if (tags.isNotEmpty) keep('hop', _hopGroup, tags, hop['url']);
+      }
+
+      final ends = (j['endpoints'] as List?)?.where((e) => e is! Map || !_nodeOptions.contains(e['tag']) || lines.contains(e['tag'])).toList();
+      if (ends != null) {
+        j['endpoints'] = ends;
+        for (final e in ends.whereType<Map>()) {
+          if (e['type'] != 'wireguard') continue;
+          for (final peer in ((e['peers'] as List?) ?? const []).whereType<Map>()) {
+            peer['persistent_keepalive_interval'] ??= 25;
+          }
+        }
       }
       // The rule lists are fetched while the core starts, when a WireGuard
       // or OpenVPN line is not up yet; going through it, the start failed.
-      if (auto != null) {
-        for (final c in (j['http_clients'] as List?) ?? const []) {
-          if (c is Map && c['detour'] == 'proxy') c['detour'] = 'auto';
-        }
+      final plain = lines.where((t) => !(p.nodeByTag(t)?.isTunnel ?? false)).firstOrNull;
+      for (final c in ((j['http_clients'] as List?) ?? const []).whereType<Map>()) {
+        if (c['detour'] == 'proxy' || c['detour'] == 'auto') c['detour'] = plain == null || plain == lines.first ? 'proxy' : plain;
       }
       return const JsonEncoder.withIndent('  ').convert(j);
     } catch (_) {
@@ -451,31 +473,62 @@ class AppController extends ChangeNotifier {
     }
   }
 
-  /// The group [withNode] adds.
-  static const _pick = 'pick';
+  /// The selector [withNode] adds: the lines the core has.
+  static const _group = 'line';
 
-  /// What `proxy` is on: a line, or "auto".
+  /// The same for Multi Hop: each line's twin that goes on to the exit.
+  static const _hopGroup = 'hop-line';
+  static const _hopPrefix = '\u591a\u8df3 '; // HopTag in gen/client.go
+
+  /// The line the core is on. With everything hopping that is the one its
+  /// twin is on (WireGuard and OpenVPN have none).
   Future<String?> _line() async {
-    final now = await clash.now('proxy');
-    return now == _pick ? clash.now(_pick) : now;
+    final t = await clash.now(_group);
+    if (!hopping || settings.hopMode == HopMode.only || (active?.nodeByTag(t ?? '')?.isTunnel ?? false)) return t;
+    try {
+      final h = await clash.now(_hopGroup);
+      return h != null && h.startsWith(_hopPrefix) ? h.substring(_hopPrefix.length) : t;
+    } catch (_) {
+      return t;
+    }
   }
 
-  /// Moves the `pick` group to [tag] if that line answers. The group only
-  /// leaves a line whose last test failed, so the others' results are
-  /// dropped (a test that cannot finish does that); the core tests them
-  /// again within its interval.
-  Future<bool> _steer(String tag) async {
-    if (await clash.now('proxy') != _pick) await clash.select('proxy', _pick);
-    final cur = await clash.now(_pick);
-    if (cur == tag) return true;
-    if (await clash.delay(tag, timeoutMs: 5000) == null) return false;
-    Future<void> drop(String t) => clash.delay(t, timeoutMs: 1);
-    await Future.wait([
-      for (final t in _nodeOptions)
-        if (t != 'auto' && t != 'direct' && t != tag && t != cur) drop(t),
-    ]);
-    if (cur != null) await drop(cur);
-    return await clash.now(_pick) == tag;
+  /// The lines the core has, from the running profile.
+  Set<String> get _running {
+    try {
+      final j = jsonDecode(_runningConfig ?? '') as Map<String, dynamic>;
+      final g = (j['outbounds'] as List).whereType<Map>().firstWhere((o) => o['tag'] == _group);
+      return {for (final t in g['outbounds'] as List) '$t'};
+    } catch (_) {
+      return const {};
+    }
+  }
+
+  /// The line smart selection goes for until one turns out to be better.
+  /// It is tried again after a connection or a change of network that
+  /// started on another one.
+  String? _firstChoice(Profile p) {
+    if (settings.selection != SelectionMode.smart) return null;
+    int bias(String t) => protoBias(p.nodeByTag(t)?.proto, settings.preference);
+    return _running.fold<String?>(null, (a, b) => a == null || bias(b) < bias(a) ? b : a);
+  }
+
+  /// Moves the core to [tag]. [cut]: also ends the connections still on
+  /// the line before, when that one is dead.
+  Future<bool> _steer(String tag, {bool cut = false}) async {
+    if (await _line() == tag) return true;
+    try {
+      await clash.select(_group, tag);
+    } catch (_) {
+      return false; // not in the running profile
+    }
+    if (hopping) {
+      try {
+        await clash.select(_hopGroup, '$_hopPrefix$tag');
+      } catch (_) {}
+    }
+    if (cut) await clash.closeConnections();
+    return true;
   }
 
   String _lineLabel(Profile p, String? tag) {
@@ -483,28 +536,19 @@ class AppController extends ChangeNotifier {
     return n == null ? (tag ?? tr('其他線路')) : '${NodeInfo.protoLabel(n.proto)} ${n.portLabel}';
   }
 
-  /// Once the core is up: puts it on the wanted line and checks that it
-  /// is there, retrying while the core's controller and the line start.
-  /// When the line picked does not answer, says so: the core is on
-  /// another one, so the device still has internet.
+  /// Once the core is up: makes sure it is on the wanted line, retrying
+  /// while the core's controller starts. Nothing is tested here.
   Future<void> _applyNode() async {
     final p = active;
     if (p == null) return;
-    final group = settings.selection == SelectionMode.auto ? 'auto' : _pick;
     final want = settings.selection == SelectionMode.manual ? _wantedNode(p, _nodeOptions) : null;
-    var up = false;
     final since = DateTime.now();
     for (var i = 0; i < 12 && DateTime.now().difference(since) < const Duration(seconds: 12); i++) {
       if (!connected) return;
       try {
-        // sing-box's cache may have brought back an older choice.
-        if (await clash.now('proxy') != group) {
-          await clash.select('proxy', group);
-          await clash.closeConnections();
-        }
-        up = true;
-        if (want == null || await _steer(want)) {
+        if (await _line() != null && (want == null || await _steer(want, cut: true))) {
           selectedNode = await _line();
+          _home = want ?? _firstChoice(p) ?? selectedNode;
           if (want != null) {
             if (settings.node != want) {
               // Found again by protocol after a rotation.
@@ -520,10 +564,7 @@ class AppController extends ChangeNotifier {
       await Future<void>.delayed(const Duration(milliseconds: 700));
     }
     if (!connected) return;
-    try {
-      selectedNode = await _line();
-    } catch (_) {}
-    _log(up && want != null ? tr('{} 連不上，暫時使用 {}', [_lineLabel(p, want), _lineLabel(p, selectedNode)]) : tr('未能切換到所選線路，請再揀一次'), warn: true);
+    _log(tr('未能切換到所選線路，請再揀一次'), warn: true);
     notifyListeners();
   }
 
@@ -608,6 +649,7 @@ class AppController extends ChangeNotifier {
       delays.clear();
       diagnosis = null; // the last connection's; this one is not tested yet
       _exitDown = false;
+      _home = _lastFull = null;
       await core.start(cfg);
     });
   }
@@ -939,19 +981,8 @@ class AppController extends ChangeNotifier {
 
   /// Selects a node. A choice by the user is kept (manual mode, or auto
   /// for "auto"), also before connecting; while connected, the VPN then
-  /// reconnects on it so nothing stays on the old line. [manual] false:
-  /// an automatic switch, made in place.
-  Future<void> selectNode(String tag, {bool manual = true}) async {
-    if (!manual) {
-      try {
-        await clash.select('proxy', tag);
-        selectedNode = tag;
-      } catch (e) {
-        message = tr('切換節點失敗：{}', [e]);
-      }
-      notifyListeners();
-      return;
-    }
+  /// reconnects on it so nothing stays on the old line.
+  Future<void> selectNode(String tag) async {
     final mode = tag == 'auto' ? SelectionMode.auto : SelectionMode.manual;
     final same = settings.selection == mode && (mode == SelectionMode.auto || settings.node == tag);
     final n = active?.nodeByTag(tag);
@@ -976,30 +1007,31 @@ class AppController extends ChangeNotifier {
     }
   }
 
-  Future<void> refreshDelays() async {
-    final p = active;
-    if (p == null || !connected) return;
-    try {
-      selectedNode = await _line();
-      autoNode = await clash.now('auto');
-    } catch (_) {}
-    await Future.wait(
-      p.nodes.map((n) async {
-        delays[n.tag] = await clash.delay(n.tag);
-        notifyListeners();
-      }),
-    );
-    notifyListeners();
+  /// The list of lines is on the screen: tests them, unless that was done
+  /// a moment ago.
+  Future<void> linesShown() async {
+    final t = _lastFull;
+    if (t != null && DateTime.now().difference(t) < const Duration(minutes: 5)) return;
+    await evaluate();
   }
 
   // ---- anti-blocking loop ----
 
   void _startLoops() {
     _stopLoops();
-    _evalTimer = Timer.periodic(const Duration(minutes: 2), (_) => evaluate());
+    _lookAgain();
     _netTimer = Timer.periodic(const Duration(seconds: 10), (_) => _watchNetwork());
     _refreshTimer = Timer.periodic(const Duration(minutes: 10), (_) => _maybeRefresh());
     unawaited(_watchNetwork());
+  }
+
+  /// Looks at the line in use once in a while, at no fixed pace; [soon]
+  /// when something is to be confirmed. The core finds a dead line by
+  /// itself: this is for the number on the screen and for reports.
+  void _lookAgain({bool soon = false}) {
+    _evalTimer?.cancel();
+    final s = soon ? 45 + _random.nextInt(45) : 240 + _random.nextInt(300);
+    _evalTimer = Timer(Duration(seconds: s), () => evaluate(full: false));
   }
 
   void _stopLoops() {
@@ -1050,7 +1082,9 @@ class AppController extends ChangeNotifier {
     String plain(String cfg) {
       final j = jsonDecode(cfg) as Map<String, dynamic>;
       for (final o in (j['outbounds'] as List? ?? const [])) {
-        if (o is Map && o['tag'] == _pick) o['outbounds'] = [...o['outbounds'] as List]..sort();
+        if (o is! Map) continue;
+        if (o['type'] == 'keep') o.remove('default');
+        if (o['tag'] == _group || o['tag'] == _hopGroup) o['outbounds'] = [...o['outbounds'] as List]..sort();
       }
       return jsonEncode(j);
     }
@@ -1062,9 +1096,25 @@ class AppController extends ChangeNotifier {
     }
   }
 
+  /// Shows it when the core has moved to another line by itself, and finds
+  /// out what happened to the one before.
+  Future<void> _watchLine() async {
+    final p = active;
+    if (p == null || !connected || _evaluating || _home == null) return;
+    try {
+      final now = await _line();
+      if (now == null || now == selectedNode || _evaluating || !connected) return;
+      _log(tr('{} 連不上，暫時使用 {}', [_lineLabel(p, selectedNode), _lineLabel(p, now)]), warn: true);
+      selectedNode = now;
+      notifyListeners();
+      await evaluate(brisk: false);
+    } catch (_) {}
+  }
+
   /// Re-evaluates soon after the device changes network (Wi-Fi <-> 4G,
   /// new hotspot...), since the best protocol depends on the network.
   Future<void> _watchNetwork() async {
+    unawaited(_watchLine());
     List<NetworkInterface> list;
     try {
       list = await NetworkInterface.list(includeLoopback: false);
@@ -1084,10 +1134,12 @@ class AppController extends ChangeNotifier {
     _netFingerprint = fp;
     networkType = type;
     _findingRounds.clear(); // old findings belong to the old network
+    final p = active;
+    if (p != null) _home = _firstChoice(p) ?? _home;
     _log(tr('網絡已變更（{}），重新評估線路', [_netLabel(type)]));
     notifyListeners();
     _netDebounce?.cancel();
-    _netDebounce = Timer(const Duration(seconds: 3), () => evaluate());
+    _netDebounce = Timer(const Duration(seconds: 3), () => evaluate(full: _eager, brisk: false));
   }
 
   static String _netLabel(String t) => {'wifi': 'Wi-Fi', 'cellular': tr('流動數據'), 'ethernet': tr('有線網絡')}[t] ?? tr('其他網絡');
@@ -1098,7 +1150,8 @@ class AppController extends ChangeNotifier {
   /// sing-box replaces `http://` test URLs with its default
   /// (www.gstatic.com), which is blocked in mainland China, so a delay
   /// test through `direct` would always report "offline" there.
-  Future<bool> _probeLocal() async {
+  @visibleForTesting
+  Future<bool> probeLocal() async {
     Future<bool> one(String url) async {
       final c = HttpClient()
         ..findProxy = ((_) => 'DIRECT')
@@ -1119,41 +1172,103 @@ class AppController extends ChangeNotifier {
     return results.any((ok) => ok);
   }
 
+  /// Up to three tests of a line; two that fail are enough.
   Future<NodeProbe> _probeNode(NodeInfo n) async {
     final samples = <int?>[];
-    for (var i = 0; i < 3; i++) {
+    for (var i = 0; i < 3 && connected; i++) {
       samples.add(await clash.delay(n.tag, url: probeUrl, timeoutMs: 5000));
+      if (i == 1 && samples.every((e) => e == null)) break;
     }
     return NodeProbe(n, samples);
   }
 
-  /// Probes the local network and every node, then
+  /// The lowest delay is only known by testing every line, so that is done
+  /// on connecting and on a new network when the user asked for it.
+  bool get _eager => settings.selection == SelectionMode.auto || (settings.selection == SelectionMode.smart && settings.preference == Preference.speed);
+
+  /// Whether the line in use answers, and the one chosen when the core had
+  /// to leave it. False: every line has to be looked at.
+  Future<bool> _glance(Profile p) async {
+    final now = await _line();
+    if (now == null) return false;
+    var ms = await clash.delay(now, url: probeUrl, timeoutMs: 5000);
+    ms ??= await clash.delay(now, url: probeUrl, timeoutMs: 5000);
+    if (ms == null) return false;
+    delays[now] = ms;
+    // Blocked ports are reported when seen twice.
+    if (_findingRounds.values.any((r) => r == 1)) return false;
+    selectedNode = now;
+    final home = _home;
+    if (home != null && home != now) {
+      final back = await clash.delay(home, url: probeUrl, timeoutMs: 5000);
+      delays[home] = back;
+      if (back != null && await _steer(home)) {
+        selectedNode = home;
+        _log(tr('{} 已恢復，轉回所選線路', [_lineLabel(p, home)]));
+      }
+    }
+    final d = diagnosis;
+    if (d == null || (d.condition != NetCondition.normal && d.condition != NetCondition.udpRestricted)) {
+      diagnosis = Diagnosis(condition: NetCondition.normal, findings: const [], scores: const {}, best: selectedNode);
+    }
+    lastEvaluated = DateTime.now();
+    return true;
+  }
+
+  /// Looks at the lines. Not [full]: only the one in use, and no other as
+  /// long as it answers. Full (the user asked, or the line in use is
+  /// dead): one line after another, then
   ///  * picks the best node for the current network (smart mode),
   ///  * reports ports / protocols that look blocked (after two rounds),
   ///  * remembers a probable server IP block and reports it once the hub
   ///    is reachable again.
-  Future<void> evaluate() async {
+  ///
+  /// [brisk]: three lines at a time, for someone who waits for it.
+  Future<void> evaluate({bool full = true, bool? brisk}) async {
     final p = active;
     if (p == null || !connected || _evaluating || p.nodes.isEmpty) return;
     _evaluating = true;
     notifyListeners();
     try {
-      final localOk = await _probeLocal();
-      final probes = await Future.wait(p.nodes.map(_probeNode));
-      if (!connected) return;
+      if (!full && await _glance(p)) {
+        await _checkExit(p, offline: false);
+        await _flushServerReport(p);
+        return;
+      }
+      final localOk = await probeLocal();
+      final running = _running;
       String? current;
       try {
         current = await _line();
-        autoNode = await clash.now('auto');
+      } catch (_) {}
+      // A tunnel only counts when it was picked by hand.
+      final all = p.nodes.where((n) => running.contains(n.tag)).toList();
+      final plain = all.where((n) => !n.isTunnel || settings.selection == SelectionMode.manual).toList();
+      final nodes = (plain.isEmpty ? all : plain)..sort((a, b) => (a.tag == current ? 0 : 1) - (b.tag == current ? 0 : 1));
+      final probes = <NodeProbe>[];
+      final todo = localOk ? nodes : nodes.take(1).toList();
+      final atOnce = brisk ?? full ? 3 : 1;
+      for (var i = 0; i < todo.length; i += atOnce) {
+        if (i > 0) await Future<void>.delayed(Duration(milliseconds: 200 + _random.nextInt(600)));
+        if (!connected) return;
+        await Future.wait([
+          for (final n in todo.skip(i).take(atOnce))
+            _probeNode(n).then((pr) {
+              probes.add(pr);
+              delays[n.tag] = pr.median;
+              notifyListeners();
+            }),
+        ]);
+      }
+      if (!connected || probes.isEmpty) return;
+      _lastFull = DateTime.now();
+      try {
+        current = await _line();
       } catch (_) {}
       final d = diagnose(probes: probes, localOk: localOk, current: current, preference: settings.preference);
       final previous = diagnosis?.condition;
       diagnosis = d;
       lastEvaluated = DateTime.now();
-      for (final pr in probes) {
-        delays[pr.node.tag] = pr.median;
-      }
-      final previousLine = selectedNode;
       selectedNode = current;
       if (d.condition != previous) {
         switch (d.condition) {
@@ -1168,34 +1283,33 @@ class AppController extends ChangeNotifier {
       }
 
       // Selection.
-      if (settings.selection == SelectionMode.smart && d.best != null && d.best != current) {
-        if (await _steer(d.best!)) _log(tr('智能選擇：{}', [_lineLabel(p, d.best)]));
-        selectedNode = await _line();
-      } else if (settings.selection == SelectionMode.manual) {
-        // The core left a line that stopped answering: say so, and go back
-        // once the line has recovered.
-        final want = _wantedNode(p, _nodeOptions);
-        if (want != null && want != current) {
-          final ok = probes.where((e) => e.node.tag == want).firstOrNull?.successRate == 1;
-          if (ok && await _steer(want)) {
-            _log(tr('{} 已恢復，轉回所選線路', [_lineLabel(p, want)]));
-          } else if (current != previousLine) {
-            _log(tr('{} 連不上，暫時使用 {}', [_lineLabel(p, want), _lineLabel(p, current)]), warn: true);
-          }
-          selectedNode = await _line();
+      if (d.condition == NetCondition.normal || d.condition == NetCondition.udpRestricted) {
+        bool works(String? t) => probes.any((e) => e.node.tag == t && e.reachable);
+        final want = settings.selection == SelectionMode.manual ? _wantedNode(p, _nodeOptions) : null;
+        final String? to;
+        switch (settings.selection) {
+          case SelectionMode.smart:
+            to = d.best;
+          case SelectionMode.auto:
+            to = lowestDelay(probes, current);
+          case SelectionMode.manual:
+            // Another line only while the one picked does not answer.
+            to = want == null || works(want) ? want : (works(current) ? current : d.best);
         }
-      } else if (settings.selection == SelectionMode.auto && current != 'auto') {
-        await clash.select('proxy', 'auto');
-        selectedNode = 'auto';
+        if (to != null && to != current && await _steer(to, cut: !works(current))) {
+          selectedNode = to;
+          if (want == null) {
+            _log(tr('智能選擇：{}', [_lineLabel(p, to)]));
+          } else if (to == want) {
+            _log(tr('{} 已恢復，轉回所選線路', [_lineLabel(p, want)]));
+          } else {
+            _log(tr('{} 連不上，暫時使用 {}', [_lineLabel(p, want), _lineLabel(p, to)]), warn: true);
+          }
+        }
+        _home = want ?? to ?? current;
       }
 
-      // The lines above only show that the hub answers; with Multi Hop the
-      // traffic also needs the exit.
-      final exitOk = !hopping || d.condition == NetCondition.offline || await clash.delay('hop') != null;
-      if (!exitOk && !_exitDown) _log(tr('多跳出口 {} 連不上，請換另一個國家或取消多跳', [hopExitLabel(p.hopExit)]), warn: true);
-      if (exitOk && _exitDown) _log(tr('多跳出口已恢復'));
-      _exitDown = !exitOk;
-
+      await _checkExit(p, offline: d.condition == NetCondition.offline);
       await _handleFindings(p, d);
       if (d.condition == NetCondition.normal || d.condition == NetCondition.udpRestricted) {
         await _flushServerReport(p);
@@ -1204,8 +1318,18 @@ class AppController extends ChangeNotifier {
       debugPrint('evaluate failed: $e');
     } finally {
       _evaluating = false;
+      if (connected) _lookAgain(soon: _findingRounds.values.any((r) => r == 1));
       notifyListeners();
     }
+  }
+
+  /// The lines only show that the hub answers; with Multi Hop the traffic
+  /// also needs the exit.
+  Future<void> _checkExit(Profile p, {required bool offline}) async {
+    final ok = !hopping || offline || await clash.delay('hop') != null;
+    if (!ok && !_exitDown) _log(tr('多跳出口 {} 連不上，請換另一個國家或取消多跳', [hopExitLabel(p.hopExit)]), warn: true);
+    if (ok && _exitDown) _log(tr('多跳出口已恢復'));
+    _exitDown = !ok;
   }
 
   Future<void> _handleFindings(Profile p, Diagnosis d) async {

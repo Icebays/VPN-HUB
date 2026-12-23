@@ -104,7 +104,7 @@ void main() {
     expect(i.exit, (ip: '192.0.2.77', country: 'KR'));
     expect(i.own.ip, '198.51.100.24');
     expect(asked.toSet(), {null, c.settings.mixedPort});
-    c.autoNode = 'hy2';
+    c.selectedNode = 'hy2';
     expect(way(w), 'device sealed > network sealed > host plain > exit plain > web');
     expect(w.path[1].note, 'Hysteria2');
 

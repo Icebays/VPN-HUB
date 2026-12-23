@@ -21,7 +21,6 @@ VPN 已恢復	VPN 已恢复	VPN 已恢復	VPN is back
 這個連結不完整，請在面板再產生一個	这个链接不完整，请在面板再产生一个	條連結唔完整，請喺面板再整一條	This link is incomplete. Create another one in the panel.
 登入已逾時，請再輸入一次密碼	登录已超时，请再输入一次密码	登入逾時，請再入一次密碼	Sign-in timed out. Enter your password again.
 已登入伺服器「{}」	已登录服务器“{}”	登入咗伺服器「{}」	Signed in to server “{}”
-切換節點失敗：{}	切换节点失败：{}	轉唔到節點：{}	Could not switch node: {}
 改用{}，重新連接	改用{}，重新连接	轉用{}，重新連接	Switching to {} and reconnecting
 自動選擇	自动选择	自動揀	automatic selection
 伺服器端口已更新，已重新載入設定	服务器端口已更新，已重新载入设置	伺服器端口更新咗，已經重新載入設定	The server's ports changed, settings reloaded
@@ -174,7 +173,7 @@ UDP 受限	UDP 受限	UDP 受限	UDP restricted
 連接後可以手動選擇線路。	连接后可以手动选择线路。	連接之後可以自己揀線路。	You can choose a line once connected.
 智能	智能	智能	Smart
 手動	手动	手動	Manual
-手動模式：App 不會自動切換線路。	手动模式：App 不会自动切换线路。	手動模式：App 唔會自動轉線路。	Manual: the app does not switch lines by itself.
+手動模式：所選線路連不上時才暫時用其他線路。WireGuard 和 OpenVPN 選用了才會啟動和測試。	手动模式：所选线路连不上时才暂时用其他线路。WireGuard 和 OpenVPN 选用了才会启动和测试。	手動模式：揀咗嗰條連唔到先暫時用其他線路。WireGuard 同 OpenVPN 揀咗先會啟動同測試。	Manual: another line is used only while yours does not answer. WireGuard and OpenVPN start, and are tested, only once picked.
 找到新路由器	找到新路由器	搵到新路由器	New router found
 VPN-HUB 路由器「{}」	VPN-HUB 路由器“{}”	VPN-HUB 路由器「{}」	VPN-HUB router “{}”
 已配對	已配对	配對咗	Paired
@@ -191,8 +190,8 @@ VPN-HUB 路由器「{}」	VPN-HUB 路由器“{}”	VPN-HUB 路由器「{}」	VP
 尚未偵測。	尚未检测。	仲未偵測。	Not checked yet.
 剛剛偵測過。	刚刚检测过。	啱啱偵測過。	Checked just now.
 {} 分鐘前偵測。	{} 分钟前检测。	{} 分鐘前偵測。	Checked {} min ago.
-按成功率、延遲、穩定度和防識別能力為目前網絡挑選協議，網絡變更時重新評估。{}	按成功率、延迟、稳定度和防识别能力为目前网络挑选协议，网络变更时重新评估。{}	按成功率、延遲、穩定度同防識別能力，為而家嘅網絡揀協議，網絡變咗會重新評估。{}	Picks a protocol for this network by success rate, delay, stability and how hard it is to detect, and again when the network changes. {}
-只按延遲挑選最快的線路。	只按延迟挑选最快的线路。	淨係按延遲揀最快嘅線路。	Picks the line with the lowest delay.
+由最難被識別的線路開始用，連不上才逐條試其他線路。{}	从最难被识别的线路开始用，连不上才逐条试其他线路。{}	由最難俾人認出嘅線路開始用，連唔到先逐條試其他線路。{}	Starts on the line that is hardest to spot, and tries the others one by one only when it stops answering. {}
+連接時和轉換網絡時測試所有線路，使用延遲最低的一條。	连接时和切换网络时测试所有线路，使用延迟最低的一条。	連接同轉網絡嗰陣測試晒所有線路，用延遲最低嗰條。	Tests every line on connecting and when the network changes, then uses the one with the lowest delay.
 使用你在線路列表點選的線路。	使用你在线路列表点选的线路。	用你喺線路列表揀嘅線路。	Uses the line you tapped in the list.
 逾時	超时	逾時	Timed out
 最佳	最佳	最佳	Best
@@ -804,7 +803,7 @@ TUN 全局模式	TUN 全局模式	TUN 全局模式	TUN (all traffic)
 已寫入	已写入	寫咗入去	Written
 已連接 	已连接 	連接咗 	Connected 
 先導入管理員給你的二維碼或 vpnhub:// 鏈接	先导入管理员给你的二维码或 vpnhub:// 链接	先導入管理員俾你嘅二維碼或者 vpnhub:// 連結	First import the QR code or the vpnhub:// link from your admin
-按成功率、延遲、穩定度和防識別能力為目前網絡挑選協議，網絡變更時重新評估。	按成功率、延迟、稳定度和防识别能力为目前网络挑选协议，网络变更时重新评估。	按成功率、延遲、穩定度同防識別能力，為而家嘅網絡揀協議，網絡變咗會重新評估。	Picks a protocol for this network by success rate, delay, stability and how hard it is to detect, and again when the network changes. 
+由最難被識別的線路開始用，連不上才逐條試其他線路。	从最难被识别的线路开始用，连不上才逐条试其他线路。	由最難俾人認出嘅線路開始用，連唔到先逐條試其他線路。	Starts on the line that is hardest to spot, and tries the others one by one only when it stops answering. 
 {} 條線路	{} 条线路	{} 條線路	{} lines
 連接中切換主機會自動重新連接。	连接中切换主机会自动重新连接。	連緊嗰陣換主機會自動重新連接。	Changing the host while connected reconnects by itself.
 已加入管理	已加入管理	加入咗管理	Added to Manage

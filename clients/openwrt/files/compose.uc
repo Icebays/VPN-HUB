@@ -19,7 +19,15 @@
 // proxy. Without Multi Hop in the hub profile (no "hop" outbound), hop
 // devices and domains are treated as global / proxy.
 //
-//   ucode compose.uc <hub profile> <output>
+// With "quiet" as the third argument the lines are also put the quiet way, as
+// the app does (withNode in controller.dart): "line" holds them, the one to
+// start on first, and "proxy" is the core's "keep" outbound, which carries the
+// traffic over that line and moves on when it stops answering. The hub's own
+// groups test every protocol all the time, which gives the hub away on a
+// network that watches for it. WireGuard and OpenVPN are easy to recognise and
+// greet the hub as soon as they are there: only one picked by hand is.
+//
+//   ucode compose.uc <hub profile> <output> [quiet]
 
 import { readfile, writefile } from 'fs';
 import { cursor } from 'uci';
@@ -169,6 +177,68 @@ if (dns && (length(direct.domains) || length(remote_domains))) {
 	}
 	splice(dr, 0, 0, ...first);
 }
+
+function quiet_lines() {
+	const outs = as_list(profile.outbounds);
+	const find = (tag, kind) => filter(outs, (o) => o.tag == tag && o.type == kind)[0];
+	const sel = find('proxy', 'selector');
+	if (!sel) return;
+	const protos = { vless: 'vless-reality', vmess: 'vmess-ws', 'openvpn-client': 'openvpn' };
+	let proto = {}, tunnel = {};
+	for (let o in outs) proto[o.tag] = protos[o.type] ?? o.type;
+	for (let o in as_list(profile.endpoints)) { proto[o.tag] = protos[o.type] ?? o.type; tunnel[o.tag] = true; }
+	const all = filter(sel.outbounds, (t) => t != 'auto' && t != 'direct');
+
+	const main = (k) => ctx.get('vpnhub_client', 'main', k);
+	let want = null;
+	if (main('selection') == 'manual' && main('node'))
+		want = index(all, main('node')) >= 0 ? main('node') : filter(all, (t) => proto[t] == main('node_proto'))[0];
+	// The hardest to spot first.
+	const order = ['vless-reality', 'hysteria2', 'shadowsocks', 'vmess-ws'];
+	const rank = (t) => {
+		if (want && t == want) return -2;
+		if (want && proto[t] == proto[want]) return -1;
+		const i = index(order, proto[t]);
+		return i < 0 ? 9 : i;
+	};
+	const place = (list, r) => {
+		let by = {};
+		for (let i = 0; i < length(list); i++) by[list[i]] = i;
+		return sort([...list], (a, b) => (r(a) - r(b)) || (by[a] - by[b]));
+	};
+	let lines = filter(all, (t) => !tunnel[t] || t == want);
+	if (!length(lines)) lines = slice(all, 0, 1);
+	if (!length(lines)) return;
+	lines = place(lines, rank);
+
+	const url = find('auto', 'urltest')?.url ?? 'https://www.gstatic.com/generate_204';
+	let front = [
+		{ type: 'keep', tag: 'proxy', outbound: 'line', default: lines[0], url },
+		{ type: 'selector', tag: 'line', outbounds: lines, interrupt_exist_connections: false }
+	];
+	const twin = find('hop', 'urltest');
+	if (twin) {
+		const tags = place(twin.outbounds, (t) => {
+			const i = index(lines, replace(t, /^多跳 /, ''));
+			return i < 0 ? length(lines) : i;
+		});
+		push(front, { type: 'keep', tag: 'hop', outbound: 'hop-line', default: tags[0], url: twin.url ?? url },
+			{ type: 'selector', tag: 'hop-line', outbounds: tags, interrupt_exist_connections: false });
+	}
+	const drop = twin ? ['proxy', 'auto', 'hop'] : ['proxy', 'auto'];
+	profile.outbounds = [...front, ...filter(outs, (o) => index(drop, o.tag) < 0)];
+
+	if (profile.endpoints) {
+		profile.endpoints = filter(profile.endpoints, (e) => index(all, e.tag) < 0 || index(lines, e.tag) >= 0);
+		for (let e in profile.endpoints)
+			if (e.type == 'wireguard') for (let peer in as_list(e.peers)) peer.persistent_keepalive_interval ??= 25;
+	}
+	// The rule lists are fetched while the core starts, before a tunnel is up.
+	const plain = filter(lines, (t) => !tunnel[t])[0];
+	for (let c in as_list(profile.http_clients))
+		if (c.detour == 'proxy' || c.detour == 'auto') c.detour = plain && plain != lines[0] ? plain : 'proxy';
+}
+if (ARGV[2] == 'quiet') quiet_lines();
 
 writefile(out, sprintf('%.J\n', profile));
 print(sprintf('%d device rule(s), %d direct, %d proxy and %d hop target(s)%s\n',

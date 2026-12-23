@@ -65,7 +65,7 @@ mkdir -p /etc/vpnhub-client
 touch /etc/crontabs/root
 sed -i "/vpnhub-client/d" /etc/crontabs/root
 echo "*/30 * * * * /usr/bin/vpnhub-client update >/dev/null 2>&1" >> /etc/crontabs/root
-echo "*/3 * * * * /usr/bin/vpnhub-client check >/dev/null 2>&1" >> /etc/crontabs/root
+echo "*/3 * * * * /usr/bin/vpnhub-client check quiet >/dev/null 2>&1" >> /etc/crontabs/root
 echo "*/5 * * * * /usr/bin/vpnhub-client ddns update >/dev/null 2>&1" >> /etc/crontabs/root
 echo "* * * * * ucode /usr/share/vpnhub-client/router.uc tick >/dev/null 2>&1" >> /etc/crontabs/root
 /etc/init.d/cron enable 2>/dev/null || true

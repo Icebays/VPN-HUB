@@ -96,7 +96,7 @@ void main() {
       setLanguage(language);
       if (on) {
         (c.core as PhoneCore).s = CoreStatus.connected;
-        c.autoNode = 'hy2';
+        c.selectedNode = 'hy2';
         c.connectedSince = DateTime.now().subtract(const Duration(minutes: 47));
       }
       c
