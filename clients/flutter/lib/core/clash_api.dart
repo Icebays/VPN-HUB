@@ -37,6 +37,24 @@ class ClashApi {
 
   Future<void> select(String group, String name) => _call('PUT', '/proxies/${Uri.encodeComponent(group)}', body: {'name': name});
 
+  /// Bytes sent and received a second through the core, once a second.
+  Stream<(int up, int down)> traffic() async* {
+    final c = HttpClient()..findProxy = (_) => 'DIRECT';
+    try {
+      final req = await c.getUrl(Uri.parse('http://127.0.0.1:$port/traffic')).timeout(const Duration(seconds: 5));
+      req.headers.set(HttpHeaders.authorizationHeader, 'Bearer $secret');
+      final resp = await req.close().timeout(const Duration(seconds: 5));
+      if (resp.statusCode != 200) throw HttpException('clash api ${resp.statusCode}');
+      await for (final line in resp.transform(utf8.decoder).transform(const LineSplitter())) {
+        if (line.trim().isEmpty) continue;
+        final j = jsonDecode(line) as Map<String, dynamic>;
+        yield ((j['up'] as num?)?.toInt() ?? 0, (j['down'] as num?)?.toInt() ?? 0);
+      }
+    } finally {
+      c.close(force: true);
+    }
+  }
+
   /// Ends every open connection; apps open new ones through the current
   /// line. A failure is ignored: the line has changed all the same.
   Future<void> closeConnections() async {

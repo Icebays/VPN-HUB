@@ -535,6 +535,11 @@ public final class AppModel: ObservableObject {
     }
 
     /// The exits this user may pick, from the hub.
+    /// Addresses and speed; the logic keeps them fresh while it is asked.
+    func connectionInfo() async -> ConnectionInfo {
+        ConnectionInfo(try? await backend.call("connectionInfo", nil))
+    }
+
     func hopExits() async throws -> [HopExitItem] {
         HopExitItem.list(try await backend.call("hopExits", nil))
     }

@@ -13,6 +13,7 @@ import 'glass.dart';
 import 'hop_page.dart';
 import 'world_map.dart';
 import 'router_page.dart';
+import 'status_card.dart';
 import 'theme.dart';
 import '../i18n.dart';
 
@@ -311,6 +312,7 @@ class _Map extends StatefulWidget {
 
 class _MapState extends State<_Map> {
   World? _world;
+  bool _details = false;
 
   @override
   void initState() {
@@ -379,7 +381,7 @@ class _MapState extends State<_Map> {
           phase: phase,
           semanticLabel: '${_title(widget.state)}${where == null ? '' : '，$where'}',
           // The caption sits at the top of the free part.
-          insets: where == null ? ins : ins.copyWith(top: ins.top + 48),
+          insets: ins.copyWith(top: ins.top + 48),
           onPinTap: (id) {
             final group = members[id] ?? const [];
             HapticFeedback.selectionClick();
@@ -393,50 +395,33 @@ class _MapState extends State<_Map> {
             }
           },
         ),
-        if (where != null)
-          Positioned(
-            left: ins.left + widget.side,
-            top: ins.top + 4,
-            child: IgnorePointer(
-              child: _MapCaption(state: widget.state, place: where),
-            ),
+        // A touch anywhere else on the map closes the card.
+        if (_details)
+          Positioned.fill(
+            child: Listener(behavior: HitTestBehavior.translucent, onPointerDown: (_) => setState(() => _details = false)),
           ),
-      ],
-    );
-  }
-}
-
-/// Where traffic is seen from: the device's country while off, the
-/// host's once connected.
-class _MapCaption extends StatelessWidget {
-  const _MapCaption({required this.state, required this.place});
-  final _State state;
-  final String place;
-
-  @override
-  Widget build(BuildContext context) {
-    final on = state == _State.on;
-    final tone = _tone(state);
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        color: Hue.card.withValues(alpha: .9),
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: Hue.line),
-      ),
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(10, 6, 12, 6),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(_icon(state), size: 15, color: tone),
-            const SizedBox(width: 6),
-            Text(
-              on ? tr('經{}連線', [place]) : tr('你在{}', [place]),
-              style: Theme.of(context).textTheme.labelLarge?.copyWith(color: Hue.text, fontWeight: FontWeight.w600),
-            ),
-          ],
+        // Where traffic is seen from: the device's country while off, the
+        // host's once connected.
+        Positioned(
+          left: ins.left + widget.side,
+          top: ins.top + 4,
+          child: StatusCard(
+            controller: c,
+            icon: _icon(widget.state),
+            tone: _tone(widget.state),
+            text: where == null
+                ? _title(widget.state)
+                : phase == MapPhase.on
+                ? tr('經{}連線', [where])
+                : tr('你在{}', [where]),
+            open: _details,
+            onToggle: () {
+              HapticFeedback.selectionClick();
+              setState(() => _details = !_details);
+            },
+          ),
         ),
-      ),
+      ],
     );
   }
 }

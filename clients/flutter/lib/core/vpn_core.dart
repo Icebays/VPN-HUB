@@ -69,6 +69,17 @@ class ChannelCore implements VpnCore {
     if (Platform.isAndroid) _method.invokeMethod('language', {'code': code}).ignore();
   }
 
+  /// iPhone: Cloudflare's trace, asked around the tunnel; null elsewhere
+  /// or without an answer.
+  static Future<String?> directTrace() async {
+    if (!Platform.isIOS) return null;
+    try {
+      return await _method.invokeMethod<String>('directTrace').timeout(const Duration(seconds: 12));
+    } catch (_) {
+      return null;
+    }
+  }
+
   void _set(CoreStatus s) {
     _status = s;
     _ctrl.add(s);

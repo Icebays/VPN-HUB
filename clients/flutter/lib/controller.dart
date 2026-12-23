@@ -8,6 +8,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'dart:io';
 
 import 'core/clash_api.dart';
+import 'core/connection_info.dart';
 import 'core/hop.dart';
 import 'core/profile_fix.dart';
 import 'core/diagnosis.dart';
@@ -107,6 +108,9 @@ class AppController extends ChangeNotifier {
   DateTime? connectedSince;
   Profile? get active => profiles.where((p) => p.id == activeId).firstOrNull;
   ClashApi get clash => ClashApi(_apiSecret);
+
+  /// Addresses and speed, for the card behind the state chip.
+  late ConnectionWatch watch = ConnectionWatch(this);
 
   static const _kProfiles = 'profiles';
   static const _kSettings = 'settings';
@@ -1064,7 +1068,7 @@ class AppController extends ChangeNotifier {
       return;
     }
     // Ignore our own tunnel interfaces.
-    list = list.where((i) => !RegExp(r'^(tun|utun|sing|wg|ppp-vpn|vpnhub)').hasMatch(i.name)).toList();
+    list = list.where((i) => !tunnelName.hasMatch(i.name)).toList();
     final fp = (list.map((i) => '${i.name}=${i.addresses.map((a) => a.address).join(',')}').toList()..sort()).join(';');
     final type = networkTypeOf(list.map((i) => i.name));
     if (_netFingerprint == null) {

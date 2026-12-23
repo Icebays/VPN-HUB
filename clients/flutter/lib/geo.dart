@@ -11,8 +11,12 @@ import 'i18n.dart';
 /// A place by Cloudflare's trace: the country (ISO 3166) and the data
 /// centre (IATA airport code) that answered.
 class Spot {
-  const Spot({this.country, this.colo});
+  const Spot({this.country, this.colo, this.ip});
   final String? country, colo;
+
+  /// The address Cloudflare saw. Never stored, and not part of "the same
+  /// place".
+  final String? ip;
 
   bool get known => (country ?? '').isNotEmpty || (colo ?? '').isNotEmpty;
 
@@ -115,6 +119,21 @@ class World {
   }
 }
 
+/// Reads Cloudflare's trace; null when it says nothing useful.
+Spot? parseTrace(String body) {
+  String? loc, colo, ip;
+  for (final line in const LineSplitter().convert(body)) {
+    final i = line.indexOf('=');
+    if (i < 0) continue;
+    final k = line.substring(0, i), v = line.substring(i + 1).trim();
+    if (k == 'loc' && RegExp(r'^[A-Za-z]{2}$').hasMatch(v)) loc = v.toUpperCase();
+    if (k == 'colo' && RegExp(r'^[A-Za-z]{3}$').hasMatch(v)) colo = v.toUpperCase();
+    if (k == 'ip') ip = InternetAddress.tryParse(v)?.address;
+  }
+  final s = Spot(country: loc, colo: colo, ip: ip);
+  return s.known ? s : null;
+}
+
 /// Asks Cloudflare's trace where this connection comes out. With
 /// [proxyPort] the request goes through the tunnel (where the server is);
 /// without it, straight out (where the phone is).
@@ -128,16 +147,7 @@ Future<Spot?> traceSpot({int? proxyPort, Duration timeout = const Duration(secon
     final resp = await req.close().timeout(timeout);
     if (resp.statusCode != 200) return null;
     final body = await resp.transform(utf8.decoder).join().timeout(timeout);
-    String? loc, colo;
-    for (final line in const LineSplitter().convert(body)) {
-      final i = line.indexOf('=');
-      if (i < 0) continue;
-      final k = line.substring(0, i), v = line.substring(i + 1).trim();
-      if (k == 'loc' && RegExp(r'^[A-Za-z]{2}$').hasMatch(v)) loc = v.toUpperCase();
-      if (k == 'colo' && RegExp(r'^[A-Za-z]{3}$').hasMatch(v)) colo = v.toUpperCase();
-    }
-    final s = Spot(country: loc, colo: colo);
-    return s.known ? s : null;
+    return parseTrace(body);
   } catch (_) {
     return null;
   } finally {

@@ -321,6 +321,18 @@ public final class DemoBackend: Backend {
         case "setSettings":
             for (k, v) in a["values"] as? [String: Any] ?? [:] { settings[k] = v }
             push()
+        case "connectionInfo":
+            let on = status == "connected", away = hop && !hopExit.isEmpty
+            let host: [String: Any] = ["ip": "203.0.113.10", "country": "HK", "place": "香港"]
+            var r: [String: Any] = [
+                "host": host, "own": ["ip": "198.51.100.24", "country": "GB", "place": "英國"], "lan": "192.168.1.20", "loading": false,
+            ]
+            if on {
+                r["exit"] = away ? ["ip": "192.0.2.77", "country": "KR", "place": "南韓"] : host
+                r["down"] = 2_411_724 + Int.random(in: 0...200_000)
+                r["up"] = 222_208 + Int.random(in: 0...20_000)
+            }
+            return r
         case "hopExits":
             try await Task.sleep(nanoseconds: 300_000_000)
             return Self.exitList

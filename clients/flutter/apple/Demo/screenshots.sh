@@ -186,6 +186,7 @@ if [ -n "$duo" ] && use "$duo"; then
   snap_args=(--display="$outer")
   shoot duo-closed-home-light light stopped home medium
   shoot duo-closed-connected-dark dark connected home small
+  shoot duo-closed-status-light light connected home small -statusCard YES
   shoot duo-closed-manage-light light stopped manage medium
 
   # Open: simctl has no fold command, so hinge (or duoctl) sends Device
@@ -197,6 +198,7 @@ if [ -n "$duo" ] && use "$duo"; then
     if fold open landscape-left; then
       shoot duo-open-home-light light stopped home medium
       shoot duo-open-connected-dark dark connected home small
+      shoot duo-open-status-light light connected home medium -statusCard YES
       shoot duo-open-manage-light light stopped manage medium
       shoot duo-open-server-light light stopped manage medium -server s1
     fi
@@ -229,6 +231,8 @@ if use "$iphone"; then
   shoot connected-light light connected home small
   shoot connected-dark dark connected home small
   shoot panel-light light connected home large
+  shoot status-light light connected home small -statusCard YES -hop YES
+  shoot status-dark dark stopped home medium -statusCard YES
   shoot profiles-light light connected profiles medium
   shoot settings-dark dark connected settings medium
   shoot manage-light light stopped manage medium
@@ -301,6 +305,7 @@ macshot() { # name style status tab [extra args]
   echo "mac-$1.png"
 }
 macshot home-light light connected home
+macshot status-light light connected home -statusCard YES
 macshot home-dark dark stopped home
 macshot settings-light light connected settings
 macshot manage-dark dark stopped manage
