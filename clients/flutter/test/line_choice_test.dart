@@ -4,6 +4,8 @@ import 'dart:convert';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:vpnhub/controller.dart';
+import 'package:vpnhub/core/clash_api.dart';
+import 'package:vpnhub/core/diagnosis.dart';
 import 'package:vpnhub/core/vpn_core.dart';
 import 'package:vpnhub/models.dart';
 
@@ -52,8 +54,37 @@ Profile _profile() => Profile(
 );
 
 Map _out(String cfg, String tag) => ((jsonDecode(cfg) as Map)['outbounds'] as List).firstWhere((o) => o['tag'] == tag) as Map;
-String? _default(String cfg) => _out(cfg, 'proxy')['default'] as String?;
-List _pick(String cfg) => _out(cfg, 'pick')['outbounds'] as List;
+List _lines(String cfg) => _out(cfg, 'line')['outbounds'] as List;
+
+/// The core's controller: [dead] lines do not answer; it notes each test.
+class FakeClash extends ClashApi {
+  FakeClash() : super('');
+  String on = 'VLESS-Reality';
+  final dead = <String>{};
+  final delays = <String, int>{};
+  final tested = <String>[];
+  int cuts = 0;
+  @override
+  Future<String?> now(String group) async => group == 'line' ? on : throw StateError(group);
+  @override
+  Future<void> select(String group, String name) async => group == 'line' ? on = name : throw StateError(group);
+  @override
+  Future<void> closeConnections() async => cuts++;
+  @override
+  Future<int?> delay(String name, {String url = ClashApi.testUrl, int timeoutMs = 6000}) async {
+    tested.add(name);
+    return dead.contains(name) ? null : delays[name] ?? 50;
+  }
+}
+
+class QuietController extends AppController {
+  QuietController(CountingCore core) : super(core: core);
+  final fake = FakeClash();
+  @override
+  ClashApi get clash => fake;
+  @override
+  Future<bool> probeLocal() async => true;
+}
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -64,44 +95,81 @@ void main() {
     ..profiles.add(_profile())
     ..activeId = 'a';
 
-  test('the line picked is where the core starts, not VLESS-Reality', () {
+  test('the line picked is where the core starts, with the others behind it, never a way around the VPN', () {
     final c = make(CountingCore())
       ..settings.selection = SelectionMode.manual
       ..settings.node = 'Shadowsocks'
       ..settings.nodeProto = 'shadowsocks';
     final cfg = c.withNode(jsonEncode(_cfg), c.active!);
-    expect(_default(cfg), 'pick');
-    expect(_pick(cfg).first, 'Shadowsocks');
+    expect(_out(cfg, 'proxy'), {'type': 'keep', 'tag': 'proxy', 'outbound': 'line', 'default': 'Shadowsocks', 'url': 'https://www.gstatic.com/generate_204'});
+    expect(_out(cfg, 'line')['type'], 'selector');
+    expect(_lines(cfg), ['Shadowsocks', 'VLESS-Reality', 'Hysteria2 20443']);
+    expect(c.withNode(cfg, c.active!), cfg, reason: 'done twice, the same');
   });
 
-  test('the line picked has the others behind it, never a way around the VPN', () {
-    final c = make(CountingCore())
-      ..settings.selection = SelectionMode.manual
-      ..settings.node = 'Shadowsocks'
-      ..settings.nodeProto = 'shadowsocks';
-    final cfg = c.withNode(jsonEncode(_cfg), c.active!);
-    expect(_pick(cfg), ['Shadowsocks', 'VLESS-Reality', 'Hysteria2 20443']);
-    expect(_out(cfg, 'pick')['type'], 'urltest');
-    expect(_out(cfg, 'proxy')['outbounds'], contains('pick'));
-    expect(_pick(c.withNode(cfg, c.active!)), _pick(cfg), reason: 'done twice, the same');
-  });
-
-  test('the rule lists do not wait for the picked tunnel', () {
-    final c = make(CountingCore())..settings.selection = SelectionMode.manual;
+  Map full() {
     final j = jsonDecode(jsonEncode(_cfg)) as Map;
-    (j['outbounds'] as List).add({
-      'type': 'urltest',
-      'tag': 'auto',
-      'outbounds': ['VLESS-Reality'],
-      'interval': '3m',
-      'idle_timeout': '30m',
-    });
-    j['http_clients'] = [
-      {'tag': 'via-proxy', 'detour': 'proxy'},
+    ((j['outbounds'] as List).first as Map)['outbounds'] = ['auto', 'VLESS-Reality', 'Hysteria2 20443', 'Shadowsocks', 'WireGuard', 'OpenVPN', 'direct'];
+    (j['outbounds'] as List).addAll([
+      {
+        'type': 'urltest',
+        'tag': 'auto',
+        'outbounds': ['VLESS-Reality', 'Hysteria2 20443', 'Shadowsocks'],
+        'interval': '30s',
+        'url': 'https://example.com/204',
+      },
+      {
+        'type': 'urltest',
+        'tag': 'hop',
+        'outbounds': ['多跳 Shadowsocks', '多跳 VLESS-Reality', '多跳 Hysteria2 20443'],
+        'interval': '30s',
+      },
+    ]);
+    j['endpoints'] = [
+      {
+        'type': 'wireguard',
+        'tag': 'WireGuard',
+        'peers': [<String, dynamic>{}],
+      },
+      {'type': 'openvpn-client', 'tag': 'OpenVPN'},
     ];
-    final cfg = c.withNode(jsonEncode(j), c.active!);
-    expect((jsonDecode(cfg) as Map)['http_clients'][0]['detour'], 'auto');
-    expect(_out(cfg, 'auto')['interval'], '30s');
+    j['http_clients'] = [
+      {'tag': 'via-proxy', 'detour': 'auto'},
+    ];
+    return j;
+  }
+
+  AppController withTunnels() {
+    final c = make(CountingCore());
+    c.active!.nodes.addAll([
+      NodeInfo(tag: 'WireGuard', proto: 'wireguard', host: 'h', port: 51820),
+      NodeInfo(tag: 'OpenVPN', proto: 'openvpn', host: 'h', port: 1194),
+    ]);
+    return c;
+  }
+
+  test('nothing in the profile tests lines on its own, and no tunnel starts unasked', () {
+    final c = withTunnels();
+    final cfg = c.withNode(jsonEncode(full()), c.active!);
+    expect(cfg, isNot(contains('urltest')));
+    expect(_out(cfg, 'proxy')['url'], 'https://example.com/204');
+    expect(_lines(cfg), ['VLESS-Reality', 'Hysteria2 20443', 'Shadowsocks']);
+    expect(_out(cfg, 'hop')['default'], '多跳 VLESS-Reality');
+    expect(_out(cfg, 'hop-line')['outbounds'], ['多跳 VLESS-Reality', '多跳 Hysteria2 20443', '多跳 Shadowsocks']);
+    expect((jsonDecode(cfg) as Map)['endpoints'], isEmpty);
+    expect((jsonDecode(cfg) as Map)['http_clients'][0]['detour'], 'proxy');
+  });
+
+  test('a tunnel picked by hand is the only one there; the rule lists do not wait for it', () {
+    final c = withTunnels()
+      ..settings.selection = SelectionMode.manual
+      ..settings.node = 'WireGuard'
+      ..settings.nodeProto = 'wireguard';
+    final j = jsonDecode(c.withNode(jsonEncode(full()), c.active!)) as Map;
+    expect(_lines(jsonEncode(j)).first, 'WireGuard');
+    expect([for (final e in j['endpoints'] as List) e['tag']], ['WireGuard']);
+    expect(j['endpoints'][0]['peers'][0]['persistent_keepalive_interval'], 25);
+    expect(j['http_clients'][0]['detour'], 'VLESS-Reality');
   });
 
   test('a rotation renamed the line: the same protocol is used', () {
@@ -109,16 +177,87 @@ void main() {
       ..settings.selection = SelectionMode.manual
       ..settings.node = 'Hysteria2 30000'
       ..settings.nodeProto = 'hysteria2';
-    expect(_pick(c.withNode(jsonEncode(_cfg), c.active!)).first, 'Hysteria2 20443');
+    expect(_lines(c.withNode(jsonEncode(_cfg), c.active!)).first, 'Hysteria2 20443');
   });
 
-  test('auto starts on auto, smart on the preferred line', () {
-    final c = make(CountingCore())..settings.selection = SelectionMode.auto;
-    expect(_default(c.withNode(jsonEncode(_cfg), c.active!)), 'auto');
-    c.settings.selection = SelectionMode.smart;
-    final cfg = c.withNode(jsonEncode(_cfg), c.active!);
-    expect(_default(cfg), 'pick');
-    expect(_pick(cfg).first, 'VLESS-Reality');
+  test('auto and smart start on the line hardest to spot', () {
+    final c = make(CountingCore());
+    for (final m in [SelectionMode.auto, SelectionMode.smart]) {
+      c.settings.selection = m;
+      expect(_out(c.withNode(jsonEncode(_cfg), c.active!), 'proxy')['default'], 'VLESS-Reality');
+    }
+  });
+
+  group('testing', () {
+    late QuietController c;
+    late CountingCore core;
+    Future<void> up([void Function()? set]) async {
+      core = CountingCore();
+      c = QuietController(core)
+        ..locate = false
+        ..profiles.add(_profile())
+        ..activeId = 'a';
+      set?.call();
+      c.running = c.withNode(jsonEncode(_cfg), c.active!);
+      core.s = CoreStatus.connected;
+    }
+
+    test('a line that works: it alone is tested, once', () async {
+      await up();
+      await c.evaluate(full: false);
+      expect(c.fake.tested, ['VLESS-Reality']);
+      expect(c.delays, {'VLESS-Reality': 50});
+      expect(c.diagnosis?.condition, NetCondition.normal);
+    });
+
+    test('the list opened: each line in turn, and not again right after', () async {
+      await up();
+      await c.linesShown();
+      expect(c.fake.tested.toSet().toList(), ['VLESS-Reality', 'Hysteria2 20443', 'Shadowsocks']);
+      expect(c.fake.tested.length, 9);
+      await c.linesShown();
+      expect(c.fake.tested.length, 9);
+    });
+
+    test('the line in use dead: the others are tried and the next one is used', () async {
+      await up();
+      c.fake.dead.add('VLESS-Reality');
+      await c.evaluate(full: false);
+      expect(c.fake.on, 'Hysteria2 20443');
+      expect(c.fake.cuts, 1);
+      expect(c.selectedNode, 'Hysteria2 20443');
+    });
+
+    test('a line picked by hand comes back once it works again', () async {
+      await up(() {
+        c.settings
+          ..selection = SelectionMode.manual
+          ..node = 'Shadowsocks'
+          ..nodeProto = 'shadowsocks';
+      });
+      c.fake
+        ..on = 'Shadowsocks'
+        ..dead.add('Shadowsocks');
+      await c.evaluate(full: false);
+      expect(c.fake.on, 'VLESS-Reality');
+      await c.evaluate(full: false); // the block is confirmed
+      expect(c.fake.on, 'VLESS-Reality');
+      c.fake.dead.clear();
+      c.fake.tested.clear();
+      await c.evaluate(full: false);
+      expect(c.fake.on, 'Shadowsocks');
+      expect(c.fake.tested, ['VLESS-Reality', 'Shadowsocks']);
+    });
+
+    test('lowest delay: the fastest line, and stays when another is about as fast', () async {
+      await up(() => c.settings.selection = SelectionMode.auto);
+      c.fake.delays.addAll({'VLESS-Reality': 300, 'Hysteria2 20443': 90, 'Shadowsocks': 200});
+      await c.evaluate();
+      expect(c.fake.on, 'Hysteria2 20443');
+      c.fake.delays['Shadowsocks'] = 80;
+      await c.evaluate();
+      expect(c.fake.on, 'Hysteria2 20443');
+    });
   });
 
   test('without an exit picked nothing hops, though Multi Hop is allowed', () {

@@ -21,6 +21,8 @@ import (
 	"github.com/sagernet/sing-box/option"
 	"github.com/sagernet/sing/common/json"
 	"github.com/sagernet/sing/service"
+
+	"github.com/icebays/vpn-hub/clients/mobile-core/keep"
 )
 
 var (
@@ -49,7 +51,7 @@ func Start(configJSON string, workDir string) error {
 		}
 	}
 
-	ctx := include.Context(service.ContextWith(context.Background(), deprecated.NewStderrManager(log.StdLogger())))
+	ctx := boxContext(service.ContextWith(context.Background(), deprecated.NewStderrManager(log.StdLogger())))
 	options, err := json.UnmarshalExtendedContext[option.Options](ctx, []byte(configJSON))
 	if err != nil {
 		return err
@@ -67,6 +69,14 @@ func Start(configJSON string, workDir string) error {
 	}
 	instance, cancel = b, stop
 	return nil
+}
+
+// boxContext is include.Context with the "keep" outbound added.
+func boxContext(ctx context.Context) context.Context {
+	outbounds := include.OutboundRegistry()
+	keep.Register(outbounds)
+	return box.Context(ctx, include.InboundRegistry(), outbounds, include.EndpointRegistry(),
+		include.DNSTransportRegistry(), include.ServiceRegistry(), include.CertificateProviderRegistry())
 }
 
 // Stop shuts sing-box down. It is safe to call when not running.

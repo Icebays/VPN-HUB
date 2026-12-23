@@ -145,7 +145,12 @@ jobs:
         run: |
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;${NDK_VERSION}" > /dev/null
           echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/${NDK_VERSION}" >> "$GITHUB_ENV"
-      - name: Fetch sing-box + build hev-socks5-tunnel
+      # The core is built from source (packaging/core/source.sh).
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: clients/mobile-core/go.mod
+          cache-dependency-path: clients/mobile-core/go.sum
+      - name: Build sing-box + build hev-socks5-tunnel
         run: scripts/fetch-cores.sh android
       - name: Signing key (optional)
         env:
@@ -298,6 +303,11 @@ jobs:
           fi
           grep '^version:' pubspec.yaml
       - run: apple/select-xcode.sh
+      # The core is built from source (packaging/core/source.sh).
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: clients/mobile-core/go.mod
+          cache-dependency-path: clients/mobile-core/go.sum
       - run: scripts/fetch-cores.sh macos
       - run: flutter build macos --release
       - name: Package DMG
@@ -366,6 +376,11 @@ jobs:
             sed -i.bak "s/^version: .*/version: ${RELEASE_TAG#v}+$n/" pubspec.yaml && rm pubspec.yaml.bak
           fi
           grep '^version:' pubspec.yaml
+      # The core is built from source (packaging/core/source.sh).
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: clients/mobile-core/go.mod
+          cache-dependency-path: clients/mobile-core/go.sum
       - run: scripts/fetch-cores.sh windows
         shell: bash
       - run: flutter build windows --release
@@ -416,6 +431,11 @@ jobs:
       - run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq clang cmake ninja-build pkg-config libgtk-3-dev
+      # The core is built from source (packaging/core/source.sh).
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: clients/mobile-core/go.mod
+          cache-dependency-path: clients/mobile-core/go.sum
       - run: scripts/fetch-cores.sh linux
       - run: flutter build linux --release
       - run: |

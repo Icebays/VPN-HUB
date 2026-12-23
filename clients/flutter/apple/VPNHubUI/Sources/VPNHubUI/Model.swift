@@ -491,6 +491,7 @@ public final class AppModel: ObservableObject {
     func resume() { fire("resume") }
     func pause(minutes: Int) { fire("pause", ["minutes": minutes]) }
     func evaluate() { fire("evaluate") }
+    func linesShown() { fire("linesShown") }
     func select(profile id: String) { fire("selectProfile", ["id": id]) }
     func select(node tag: String) { fire("selectNode", ["tag": tag]) }
     func clearMessage() { fire("clearMessage") }

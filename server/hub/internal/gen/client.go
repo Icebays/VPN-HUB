@@ -116,8 +116,9 @@ func ClientOutbound(s *core.Settings, st *core.State, u *core.User, n Node) (M, 
 			"peers": []M{{
 				"address": n.Host, "port": n.Port,
 				"public_key": k.WGPublicKey, "pre_shared_key": u.WGPresharedKey,
-				"allowed_ips":                   []string{"0.0.0.0/0", "::/0"},
-				"persistent_keepalive_interval": 25,
+				// No keepalive: with one the tunnel greets the hub every
+				// 25 s though another line is in use.
+				"allowed_ips": []string{"0.0.0.0/0", "::/0"},
 			}},
 		}, true
 	case core.ProtoOpenVPN:
@@ -245,9 +246,11 @@ func ClientConfig(s *core.Settings, st *core.State, u *core.User, o ClientOption
 	if len(proxyTags) > 0 {
 		groups = append(groups, M{
 			"type": "urltest", "tag": tagAuto, "outbounds": proxyTags,
-			// Only these tests notice a line that is silently dropped,
-			// and until then there is no internet.
-			"url": s.Client.URLTestURL, "interval": "30s", "tolerance": 100, "idle_timeout": "5m",
+			// For other sing-box apps: VPN-HUB's own replace both groups
+			// and test nothing while the line in use works. Each round
+			// tries every protocol, which a network that looks for
+			// proxies notices, so no more often than sing-box's default.
+			"url": s.Client.URLTestURL, "interval": "3m", "tolerance": 100, "idle_timeout": "5m",
 			// Switching node only affects new connections: open ones (a
 			// video call, a download) are not cut every time a probe
 			// finds a slightly faster node.
@@ -257,7 +260,7 @@ func ClientConfig(s *core.Settings, st *core.State, u *core.User, o ClientOption
 	if len(hopTags) > 0 {
 		groups = append(groups, M{
 			"type": "urltest", "tag": TagHop, "outbounds": hopTags,
-			"url": s.Client.URLTestURL, "interval": "30s", "tolerance": 150, "idle_timeout": "5m",
+			"url": s.Client.URLTestURL, "interval": "3m", "tolerance": 150, "idle_timeout": "5m",
 			"interrupt_exist_connections": false,
 		})
 	}

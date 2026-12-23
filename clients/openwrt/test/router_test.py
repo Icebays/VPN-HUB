@@ -589,6 +589,91 @@ s.sendto(q, ("8.8.8.8", 53)); d = s.recv(512); print(".".join(map(str, d[-4:])))
 '''
 
 
+@test
+def lines():
+    """The lines, against a real hub on the internet side (VPNHUB: a static
+    vpnhub): how often they are tested, and what happens when one is cut."""
+    if not (os.environ.get('VPNHUB') and os.environ.get('SING_BOX')):
+        print('      skipped: needs VPNHUB and SING_BOX')
+        return
+
+    def hub(cmd, check=True):
+        return sh('docker', 'exec', WAN, 'sh', '-c', 'export VPNHUB_DIR=/tmp/hub; ' + cmd, check=check)
+    for v, name in (('VPNHUB', 'vpnhub'), ('SING_BOX', 'sing-box')):
+        sh('docker', 'cp', '-L', os.environ[v], f'{WAN}:/usr/bin/{name}')
+    # The hub's own panel is the site Reality borrows its handshake from, and
+    # what the lines are tested with.
+    site = 'https://198.51.100.7:8443/'
+    hub('vpnhub init --dir /tmp/hub --host 198.51.100.7 --admin-pass hub-password --firewall nft >/dev/null')
+    c = json.loads(hub('cat /tmp/hub/config.json'))
+    c['protocols']['vless_reality'].update(handshake_server='198.51.100.7', handshake_port=8443)
+    c['client']['urltest_url'] = site
+    sh('docker', 'exec', '-i', WAN, 'sh', '-c', 'cat > /tmp/hub/config.json', inp=json.dumps(c).encode())
+    sh('docker', 'exec', '-d', WAN, 'sh', '-c', 'cd /tmp; VPNHUB_DIR=/tmp/hub exec vpnhub serve > /tmp/hub.log 2>&1')
+    wait(lambda: hub('ls /tmp/hub/control.sock', check=False), 20, 'the hub')
+    link = re.search(r'vpnhub://\S+', hub('vpnhub user add router')).group(0)
+    cert = ns(WAN, 'python3', '-c', 'import ssl; print(ssl.get_server_certificate(("198.51.100.7", 8443)))')
+    sh('docker', 'exec', '-i', RT, 'sh', '-c', 'cat >> /etc/ssl/certs/ca-certificates.crt', inp=cert.encode())
+
+    def vc(*a):
+        return rt(f"VPNHUB_PROBE_URL={site} VPNHUB_LOCAL_PROBES=http://198.51.100.7/ vpnhub-client {' '.join(a)}")
+
+    def current():
+        return json.loads(vc('status --json'))['current']
+    rt('uci set vpnhub_client.main.bypass_cn=0; uci commit vpnhub_client')
+    vc(f"import '{link}'")
+    wait(lambda: current(), 20, 'the VPN to start')
+    p = json.loads(rt('cat /tmp/vpnhub-client/run.json'))
+    eq(('VLESS' in current(), p['outbounds'][0]['type'], p.get('endpoints')), (True, 'keep', []), 'starts on Reality, no tunnel')
+    surf = lambda: web(PC, 'http://198.51.100.7/')[1].strip() == 'internet'
+    wait(surf, 15, 'the internet through the VPN')
+
+    # New connections to the hub's lines, by port.
+    ns(WAN, 'nft', """table inet seen { set s { type inet_proto . inet_service; flags dynamic; counter; }
+chain c { type filter hook prerouting priority -150; ip saddr 203.0.113.2 th dport != { 53, 80, 8443 } ct state new add @s { meta l4proto . th dport }
+}
+set cut { type inet_service; flags interval; }
+chain x { type filter hook prerouting priority -140; th dport @cut drop
+}
+}""")
+
+    def seen():
+        j = json.loads(ns(WAN, 'nft', '-j', 'list', 'set', 'inet', 'seen', 's'))
+        ns(WAN, 'nft', 'flush', 'set', 'inet', 'seen', 's')
+        got = [e['elem']['val']['concat'] for x in j['nftables'] for e in x.get('set', {}).get('elem', [])]
+        return sorted({port for _, port in got})
+    vless = [o['server_port'] for o in p['outbounds'] if o['type'] == 'vless']
+    due = lambda: rt('echo 0 > /tmp/vpnhub-client/next')
+    due()
+    vc('check quiet')
+    vc('check quiet')
+    eq(seen(), vless[:1], 'only the line in use is tested')
+
+    ns(WAN, 'nft', 'add', 'element', 'inet', 'seen', 'cut', '{ %s }' % ', '.join(map(str, vless)))
+    t0 = time.time()
+    wait(surf, 40, 'another line to take over')
+    print(f'      back after {time.time() - t0:.1f}s on {current()}; tried {seen()}', flush=True)
+    eq('Hysteria2' in current(), True, 'the next line')
+    due()
+    vc('check quiet')
+    eq('Hysteria2' in current(), True, 'stays while Reality is cut')
+    ns(WAN, 'nft', 'flush', 'set', 'inet', 'seen', 'cut')
+    due()
+    vc('check quiet')
+    eq('VLESS' in current(), True, 'back once it answers')
+
+    vc('check')
+    st = json.loads(vc('status --json'))['state']
+    eq({n['proto'] for n in st['nodes'] if not n['tested']}, {'wireguard', 'openvpn'}, 'tunnels are not started for a test')
+    eq([n for n in st['nodes'] if n['tested'] and n['delay'] < 0], [], 'the others answer')
+    wg = next(n['tag'] for n in st['nodes'] if n['proto'] == 'wireguard')
+    vc(f"select '{wg}'")
+    wait(lambda: current() == wg and surf(), 20, 'WireGuard once picked')
+    vc('select smart')
+    wait(lambda: 'VLESS' in current() and surf(), 20, 'smart again')
+    eq(json.loads(rt('cat /tmp/vpnhub-client/run.json')).get('endpoints'), [], 'no tunnel left')
+
+
 def main():
     only = sys.argv[1:]
     failed = 0

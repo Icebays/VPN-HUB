@@ -2,7 +2,7 @@
 //
 //   flutter test integration_test -d linux \
 //     --dart-define=VPNHUB_LINK='vpnhub://import?...' \
-//     --dart-define=TEST_URL=http://example.com/
+//     --dart-define=TEST_URL=http://example.com/ [--dart-define=BYPASS_CN=false]
 //
 // Imports the profile, connects (proxy mode), sends traffic through every
 // node and disconnects.
@@ -44,6 +44,7 @@ void main() {
     final c = AppController();
     await c.load();
     c.settings.autoReport = false;
+    c.settings.bypassCN = const bool.fromEnvironment('BYPASS_CN', defaultValue: true); // needs GitHub
 
     final profile = await c.importLink(link);
     expect(profile.nodes, isNotEmpty, reason: 'hub /info returned no nodes');

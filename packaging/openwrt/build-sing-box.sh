@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Builds a slim sing-box for routers: only what VPN-HUB uses
-# (VLESS-Reality, VMess, Shadowsocks, Hysteria2, WireGuard, OpenVPN, TUN, Clash API).
+# (VLESS-Reality, VMess, Shadowsocks, Hysteria2, WireGuard, OpenVPN, TUN, Clash API),
+# plus the "keep" outbound (packaging/core/source.sh).
 # The upstream release also carries Tailscale, Cloudflared, NaiveProxy, OpenConnect,
 # DHCP, ACME and more, and is about twice the size.
 #
@@ -26,11 +27,8 @@ OUT=$(cd "$OUT" && pwd)
 WORK=$(mktemp -d)
 trap 'rm -rf "$WORK"' EXIT
 
-# The module from the Go proxy: the same source as the upstream tag.
 export GOTOOLCHAIN=${GOTOOLCHAIN:-auto} GOFLAGS=-mod=mod
-src=$(cd "$WORK" && go mod download -json "github.com/sagernet/sing-box@v$SB_VER" | sed -n 's/^[[:space:]]*"Dir": "\(.*\)",$/\1/p')
-[ -d "$src" ] || { echo "could not fetch sing-box v$SB_VER" >&2; exit 1; }
-cp -r "$src" "$WORK/src"; chmod -R u+w "$WORK/src"
+"$(dirname "$0")/../core/source.sh" "$SB_VER" "$WORK/src"
 cd "$WORK/src"
 LDFLAGS="-X 'github.com/sagernet/sing-box/constant.Version=$SB_VER' $(cat release/LDFLAGS) -s -w -buildid="
 

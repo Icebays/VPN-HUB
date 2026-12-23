@@ -217,8 +217,8 @@ return view.extend({
 			rows.push(E('tr', { 'class': 'tr' + (inUse ? ' vh-cur' : '') }, [
 				E('td', { 'class': 'td' }, PROTO[n.proto] || n.proto),
 				E('td', { 'class': 'td' }, n.network.toUpperCase() + ' ' + n.port),
-				E('td', { 'class': 'td' }, n.delay < 0 ? E('span', { 'style': 'color:#c0392b' }, '逾時') : n.delay + ' ms'),
-				E('td', { 'class': 'td' }, Math.round(n.rate * 100) + '%'),
+				E('td', { 'class': 'td' }, n.tested === false ? '未測試' : n.delay < 0 ? E('span', { 'style': 'color:#c0392b' }, '逾時') : n.delay + ' ms'),
+				E('td', { 'class': 'td' }, n.tested === false ? '—' : Math.round(n.rate * 100) + '%'),
 				E('td', { 'class': 'td' }, tags),
 				E('td', { 'class': 'td cbi-section-actions' }, inUse || !s.running ? '' :
 					E('button', { 'class': 'btn cbi-button', 'click': ui.createHandlerFn(this, 'action', [ 'select', n.tag ], '已切換到 ' + n.tag + '（手動模式）') }, '使用'))
@@ -241,7 +241,7 @@ return view.extend({
 			]),
 			E('div', { 'class': 'cbi-section' }, [
 				E('h3', {}, '線路'),
-				E('p', { 'class': 'cbi-section-descr' }, '每 3 分鐘測試所有節點三次。智能選擇按成功率、延遲、穩定度和防識別能力挑選；端口或協議連續兩次失敗時會通知伺服器更換端口。'),
+				E('p', { 'class': 'cbi-section-descr' }, '平時只看使用中的線路有沒有回應，連不上才逐條試其他線路；按「立即偵測」會測試全部。WireGuard 和 OpenVPN 只在選用時啟動。端口或協議連續兩次失敗時會通知伺服器更換端口。'),
 				E('table', { 'class': 'table' }, rows)
 			]),
 			events.length ? E('div', { 'class': 'cbi-section' }, [ E('h3', {}, '最近動態'), E('ul', { 'class': 'vh-ev' }, events) ]) : '',

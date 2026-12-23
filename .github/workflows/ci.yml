@@ -80,7 +80,8 @@ jobs:
       - working-directory: clients/mobile-core
         run: |
           TAGS=with_gvisor,with_quic,with_wireguard,with_utls,with_clash_api,with_openvpn,badlinkname,tfogo_checklinkname0
-          go vet -tags "$TAGS" .
+          go vet -tags "$TAGS" ./...
+          go test -race -tags "$TAGS" -ldflags=-checklinkname=0 ./keep
           GOOS=darwin GOARCH=arm64 CGO_ENABLED=0 go build -tags "$TAGS" -ldflags=-checklinkname=0 -o /dev/null .
 
   flutter:
@@ -134,13 +135,18 @@ jobs:
           auth="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$TOKEN" | base64 | tr -d '\n')"
           git -c http.extraheader="$auth" fetch -q --depth 1 origin "${GITHUB_SHA}"
           git checkout -q --detach FETCH_HEAD
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: clients/mobile-core/go.mod
+          cache-dependency-path: clients/mobile-core/go.sum
+      - name: The router's sing-box, and the hub
+        run: |
+          packaging/openwrt/build-sing-box.sh 1.14.9 /tmp/sb amd64
+          cd server/hub && CGO_ENABLED=0 go build -o /tmp/vpnhub ./cmd/vpnhub
       - name: Router tests
         env:
           OPENWRT: ${{ matrix.openwrt }}
-          SING_BOX_VERSION: "1.14.9"
-        run: |
-          curl -fsSL --retry 3 "https://github.com/SagerNet/sing-box/releases/download/v${SING_BOX_VERSION}/sing-box-${SING_BOX_VERSION}-linux-amd64-musl.tar.gz" | tar xz
-          sudo OPENWRT="$OPENWRT" SING_BOX="$PWD/sing-box-${SING_BOX_VERSION}-linux-amd64-musl/sing-box" clients/openwrt/test/router_test.py
+        run: sudo OPENWRT="$OPENWRT" SING_BOX=/tmp/sb/sing-box-amd64 VPNHUB=/tmp/vpnhub clients/openwrt/test/router_test.py
 
   apple:
     name: iPhone / Mac SwiftUI (build + screenshots)
@@ -245,7 +251,7 @@ jobs:
       - run: |
           sudo apt-get install -y -qq shellcheck
           shellcheck -S error server/install.sh server/openwrt/install.sh server/docker/entrypoint.sh \
-            clients/openwrt/install.sh clients/openwrt/vpnhub-client clients/openwrt/vpnhub-router-api clients/openwrt/files/portal/portal.cgi server/scripts/build-release.sh packaging/openwrt/build-packages.sh packaging/openwrt/build-sing-box.sh \
+            clients/openwrt/install.sh clients/openwrt/vpnhub-client clients/openwrt/vpnhub-router-api clients/openwrt/files/portal/portal.cgi server/scripts/build-release.sh packaging/openwrt/build-packages.sh packaging/openwrt/build-sing-box.sh packaging/core/source.sh \
             packaging/openwrt/make-bundles.sh \
             clients/flutter/scripts/fetch-cores.sh clients/flutter/ios/scripts/build-frameworks.sh \
             clients/flutter/apple/Demo/screenshots.sh clients/flutter/apple/select-xcode.sh
