@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -55,7 +56,7 @@ func TestOldApps(t *testing.T) {
 		if code != c.want {
 			t.Errorf("%+v: got %d", c, code)
 		}
-		if code == 403 && (!strings.Contains(body, "請更新到 3.6.1") || (c.platform != "ios") != strings.Contains(body, releasesURL)) {
+		if code == 403 && (!strings.Contains(body, "請更新到 3.6.1") || !strings.Contains(body, map[string]string{"android": "/s/" + token + "/open", "windows": releasesURL}[c.platform])) {
 			t.Errorf("%+v: %s", c, body)
 		}
 	}
@@ -66,8 +67,69 @@ func TestOldApps(t *testing.T) {
 	if err := json.Unmarshal([]byte(body), &info); err != nil {
 		t.Fatal(err)
 	}
-	if want := (appInfo{Latest: "3.6.1", Min: "3.6.0", MinIOS: "3.5.0", Android: releasesURL, Desktop: releasesURL}); info.App != want {
+	if want := (appInfo{Latest: "3.6.1", Min: "3.6.0", MinIOS: "3.5.0", Android: releasesURL, Desktop: releasesURL, Direct: true}); info.App != want {
 		t.Errorf("got %+v", info.App)
+	}
+}
+
+func TestAndroidAppThroughTheHub(t *testing.T) {
+	apk := strings.Repeat("0123456789", 20000)
+	var asked []string
+	github := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		asked = append(asked, r.URL.Path)
+		if strings.Contains(r.URL.Path, "v9.9.9") {
+			http.NotFound(w, r)
+			return
+		}
+		http.ServeContent(w, r, "x.apk", time.Unix(1, 0), strings.NewReader(apk))
+	}))
+	defer github.Close()
+	s, token := appVersionServer(t)
+	s.Updater.Releases = github.URL
+	get := func(path, rng string) *httptest.ResponseRecorder {
+		r := httptest.NewRequest(http.MethodGet, path, nil)
+		if rng != "" {
+			r.Header.Set("Range", rng)
+		}
+		w := httptest.NewRecorder()
+		s.Handler().ServeHTTP(w, r)
+		return w
+	}
+	at := "/s/" + token + "/android.apk"
+	if w := get(at, ""); w.Code != 200 || w.Body.String() != apk || w.Header().Get("Content-Length") != "200000" {
+		t.Errorf("whole: %d, %d bytes, %v", w.Code, w.Body.Len(), w.Header())
+	}
+	if w := get(at+"?v=3.6.1", "bytes=199990-"); w.Code != 206 || w.Body.String() != "0123456789" || w.Header().Get("Content-Range") != "bytes 199990-199999/200000" {
+		t.Errorf("rest: %d %q %v", w.Code, w.Body, w.Header())
+	}
+	if want := []string{"/latest/download/" + androidFile, "/download/v3.6.1/" + androidFile}; !slices.Equal(asked, want) {
+		t.Errorf("asked for %v", asked)
+	}
+	asked = nil
+	for path, want := range map[string]int{
+		at + "?v=9.9.9": http.StatusGone, at + "?v=../../x": http.StatusBadGateway,
+		"/s/0123456789abcdef0123/android.apk": http.StatusNotFound,
+	} {
+		if w := get(path, ""); w.Code != want {
+			t.Errorf("%s: %d, want %d", path, w.Code, want)
+		}
+	}
+	if len(asked) != 1 {
+		t.Errorf("asked for %v", asked)
+	}
+	// Full: no more at the same time.
+	var p passing
+	for i := range perUserPass {
+		if !p.start("a") {
+			t.Fatal(i)
+		}
+	}
+	if p.start("a") || !p.start("b") {
+		t.Error("limit per user")
+	}
+	p.end("a")
+	if !p.start("a") {
+		t.Error("place not given back")
 	}
 }
 

@@ -3,6 +3,8 @@ import 'dart:convert';
 import 'dart:math';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart' show PlatformException;
+import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'dart:io';
@@ -209,6 +211,7 @@ class AppController extends ChangeNotifier {
     });
     unawaited(scanRouter());
     unawaited(locateMe());
+    unawaited(_dropUpdate());
     notifyListeners();
   }
 
@@ -233,10 +236,18 @@ class AppController extends ChangeNotifier {
     final p = active;
     if (p == null) return null;
     if (_tooOld) {
-      return AppUpdate(current: version, wanted: p.appMin!, tooOld: true, url: p.appUrl, until: _mayUpdate ? _updateUntil : null, mayConnect: _mayAllow);
+      return AppUpdate(
+        current: version,
+        wanted: p.appMin!,
+        tooOld: true,
+        url: p.appUrl,
+        until: _mayUpdate ? _updateUntil : null,
+        mayConnect: _mayAllow,
+        direct: p.appDirect,
+      );
     }
     if (!olderThan(version, p.appLatest) || p.appUrl == null || _updateSeen == p.appLatest) return null;
-    return AppUpdate(current: version, wanted: p.appLatest!, tooOld: false, url: p.appUrl);
+    return AppUpdate(current: version, wanted: p.appLatest!, tooOld: false, url: p.appUrl, direct: p.appDirect);
   }
 
   Future<void> closeUpdate() async {
@@ -244,6 +255,59 @@ class AppController extends ChangeNotifier {
     notifyListeners();
     final v = _updateSeen;
     if (v != null) await (await SharedPreferences.getInstance()).setString(_kUpdateSeen, v);
+  }
+
+  /// How far the download of the update is, 0 to 1; null: none going on.
+  double? updateProgress;
+
+  /// Where downloaded updates go; tests set another.
+  Future<Directory> Function() updateDir = () async => Directory('${(await getTemporaryDirectory()).path}/update');
+
+  /// Has the system install it; tests set another.
+  Future<void> Function(String path) installApp = ChannelCore.install;
+
+  /// Android: downloads the update through the host (no need to reach
+  /// GitHub) and has the system install it.
+  Future<void> downloadUpdate() async {
+    final p = active, want = p?.appLatest;
+    if (p == null || want == null || updateProgress != null) return;
+    updateProgress = 0;
+    message = null;
+    notifyListeners();
+    try {
+      final dir = await updateDir();
+      final apk = File('${dir.path}/VPN-HUB-$want.apk');
+      await dir.create(recursive: true);
+      // Older ones are of no use any more.
+      await for (final f in dir.list()) {
+        if (!f.path.startsWith(apk.path)) await f.delete(recursive: true);
+      }
+      // Asked again soon: the same file; later a fresh one, in case the
+      // system would not take it.
+      final fresh = await apk.exists() && DateTime.now().difference(await apk.lastModified()) < const Duration(minutes: 30);
+      if (!fresh) {
+        await _hub(p).downloadApp(want, apk, (done) {
+          if ((done * 100).floor() == (updateProgress! * 100).floor()) return;
+          updateProgress = done;
+          notifyListeners();
+        });
+      }
+      await installApp(apk.path);
+    } catch (e) {
+      message = e is PlatformException ? tr('下載失敗：{}', [e.message ?? e.code]) : '$e';
+    } finally {
+      updateProgress = null;
+      notifyListeners();
+    }
+  }
+
+  /// Once updated, the file is of no use any more.
+  Future<void> _dropUpdate() async {
+    if (!Platform.isAndroid || olderThan(version, active?.appLatest)) return;
+    try {
+      final dir = await updateDir();
+      if (await dir.exists()) await dir.delete(recursive: true);
+    } catch (_) {}
   }
 
   /// Connects for half an hour although this version is too old: where the

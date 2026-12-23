@@ -88,6 +88,9 @@ class ChannelCore implements VpnCore {
     }
   }
 
+  /// Android: has the system install the APK at [path] (it asks first).
+  static Future<void> install(String path) => _method.invokeMethod<void>('install', {'path': path});
+
   /// iPhone: what the tunnel noted about runs that ended on their own,
   /// told once (JSON; see TunnelDiary in PacketTunnelProvider.swift).
   static Future<String?> deaths() async {

@@ -75,6 +75,69 @@ class HubClient {
     throw HubException(tr('無法連接訂閱伺服器：{}', [lastError]));
   }
 
+  /// Downloads the Android app [version] through the hub into [to], and
+  /// goes on where an earlier try stopped. [onProgress]: 0 to 1.
+  Future<void> downloadApp(String version, File to, void Function(double) onProgress) async {
+    final part = File('${to.path}.part');
+    final uri = Uri.parse('${profile.subUrl}/android.apk').replace(queryParameters: {'v': version});
+    Object? lastError;
+    // A line that breaks goes on from there; three times without a byte
+    // more is enough.
+    for (var idle = 0; idle < 3;) {
+      final viaProxy = proxyPort != null && idle.isEven;
+      final had = await part.exists() ? await part.length() : 0;
+      final client = _client(viaProxy: viaProxy);
+      IOSink? out;
+      var got = had;
+      try {
+        final req = await client.getUrl(uri).timeout(const Duration(seconds: 15));
+        req.headers.set(HttpHeaders.acceptEncodingHeader, 'identity');
+        if (had > 0) req.headers.set(HttpHeaders.rangeHeader, 'bytes=$had-');
+        final resp = await req.close().timeout(const Duration(seconds: 45));
+        if (resp.statusCode == HttpStatus.requestedRangeNotSatisfiable) {
+          await part.delete(); // not a part of this file
+          idle++;
+          continue;
+        }
+        if (resp.statusCode != HttpStatus.ok && resp.statusCode != HttpStatus.partialContent) {
+          String? msg;
+          try {
+            msg = (jsonDecode(await resp.transform(utf8.decoder).join()) as Map)['error'] as String?;
+          } catch (_) {}
+          throw HubException(msg == null ? tr('伺服器錯誤 {}: {}', [resp.statusCode, '']) : trAny(msg));
+        }
+        final goesOn = resp.statusCode == HttpStatus.partialContent;
+        if (!goesOn) got = 0;
+        final total = resp.contentLength < 0 ? null : got + resp.contentLength;
+        out = part.openWrite(mode: goesOn ? FileMode.append : FileMode.write);
+        await out.addStream(
+          resp.timeout(const Duration(seconds: 45)).map((b) {
+            got += b.length;
+            if (total != null) onProgress(got / total);
+            return b;
+          }),
+        );
+        await out.close();
+        out = null;
+        if (total == null || got == total) {
+          await part.rename(to.path);
+          return;
+        }
+      } on HubException {
+        rethrow;
+      } catch (e) {
+        lastError = e;
+      } finally {
+        try {
+          await out?.close();
+        } catch (_) {}
+        client.close(force: true);
+      }
+      idle = got > had ? 0 : idle + 1;
+    }
+    throw HubException(tr('下載失敗：{}', [lastError ?? '']));
+  }
+
   /// The hub's public key as a router pins it (curl's `sha256//…`), read
   /// from the certificate this profile pins; null without one.
   Future<String?> publicKeyPin() async {
@@ -139,7 +202,8 @@ class HubClient {
     profile
       ..appLatest = entry('latest')
       ..appMin = entry(Platform.isIOS ? 'min_ios' : 'min')
-      ..appUrl = url != null && url.startsWith('https://') ? url : null;
+      ..appUrl = url != null && url.startsWith('https://') ? url : null
+      ..appDirect = Platform.isAndroid && a['direct'] == true;
   }
 
   void _readHop(Object? h) {

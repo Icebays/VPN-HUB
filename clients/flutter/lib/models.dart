@@ -68,6 +68,7 @@ class Profile {
     this.appLatest,
     this.appMin,
     this.appUrl,
+    this.appDirect = false,
   });
 
   final String id;
@@ -96,6 +97,10 @@ class Profile {
   /// From the hub: the app's newest version, the oldest that may connect,
   /// and where this device gets it.
   String? appLatest, appMin, appUrl;
+
+  /// Android: the hub itself hands on the app, for those who cannot reach
+  /// GitHub.
+  bool appDirect;
 
   /// Parses `vpnhub://import?url=...&fp=...&name=...` or a plain https URL.
   static Profile? fromLink(String link) {
@@ -152,6 +157,7 @@ class Profile {
     appLatest: j['app_latest'] as String?,
     appMin: j['app_min'] as String?,
     appUrl: j['app_url'] as String?,
+    appDirect: j['app_direct'] == true,
   );
 
   Map<String, dynamic> toJson() => {
@@ -170,6 +176,7 @@ class Profile {
     'app_latest': ?appLatest,
     'app_min': ?appMin,
     'app_url': ?appUrl,
+    if (appDirect) 'app_direct': true,
   };
 }
 

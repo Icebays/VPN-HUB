@@ -44,11 +44,13 @@ type openCfg struct {
 	Desktop string `json:"desktop"`
 	Package string `json:"package"`
 	Name    string `json:"name"`
+	// Direct: the hub hands on the Android app (appdownload.go).
+	Direct bool `json:"direct"`
 }
 
 func (s *Server) handleOpenPage(w http.ResponseWriter, r *http.Request) {
 	set := s.settings()
-	c := openCfg{IOS: set.Panel.IOSAppURL, Android: set.Panel.AndroidAppURL, Desktop: releasesURL, Package: androidPkg, Name: set.Name}
+	c := openCfg{IOS: set.Panel.IOSAppURL, Android: set.Panel.AndroidAppURL, Desktop: releasesURL, Package: androidPkg, Name: set.Name, Direct: s.passesApp(set)}
 	if c.IOS == "" {
 		c.IOS = defaultAppURL
 	}
@@ -128,15 +130,19 @@ var host=link.slice(9,link.indexOf("?"));
 var name=q.n||q.name||C.name||"VPN-HUB";
 if(host==="admin"){$("title").textContent="把管理面板加到 App";$("what").textContent="在 App 管理「"+name+"」。連結只可使用一次，十分鐘內有效。"}
 else{$("title").textContent="導入「"+name+"」";$("what").textContent="把這個訂閱加到 VPN-HUB App，之後在 App 內一鍵連接。"}
-var target=link;
-if(android){target="intent://"+link.slice(9)+"#Intent;scheme=vpnhub;package="+C.package+";S.browser_fallback_url="+encodeURIComponent(C.android)+";end"}
+var target=link,noapp=C.android,asked=/[?&]get=1/.test(location.search);
+// The person's own hub hands on the app, for those who cannot reach
+// GitHub. Only from this very host: the link may have come from anyone.
+var tok=/\/s\/([A-Za-z0-9_-]{16,})$/.exec(q.url||"");
+if(android&&C.direct&&host==="import"&&tok){$("get").href="/s/"+tok[1]+"/android.apk";noapp=location.origin+"/s/open?get=1#"+raw}
+if(android){target="intent://"+link.slice(9)+"#Intent;scheme=vpnhub;package="+C.package+";S.browser_fallback_url="+encodeURIComponent(noapp)+";end"}
 $("open").href=target;
 if(inapp){$("inapp").hidden=false;return}
 if(!android&&!ios){$("hint").textContent="在電腦上：安裝桌面版 App 後按「開啟 App」，或用手機掃描管理員的二維碼。";return}
 var left=false;
 document.addEventListener("visibilitychange",function(){if(document.hidden)left=true});
 window.addEventListener("pagehide",function(){left=true});
-if(android){location.href=target;return}
+if(android){if(!asked)location.href=target;return}
 // iPhone: open on the tap (Safari asks first otherwise); if no app takes
 // the link the page is still here, so go to the download.
 $("open").addEventListener("click",function(){left=false;setTimeout(function(){if(!left&&!document.hidden)location.href=C.ios},2000)});

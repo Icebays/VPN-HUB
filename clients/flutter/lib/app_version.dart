@@ -20,7 +20,7 @@ bool olderThan(String? a, String? b) {
 
 /// What to tell someone on an old version of the app.
 class AppUpdate {
-  const AppUpdate({required this.current, required this.wanted, required this.tooOld, this.url, this.until, this.mayConnect = false});
+  const AppUpdate({required this.current, required this.wanted, required this.tooOld, this.url, this.until, this.mayConnect = false, this.direct = false});
 
   final String current;
 
@@ -38,4 +38,7 @@ class AppUpdate {
 
   /// With [tooOld]: that half hour is still to be had (once a day).
   final bool mayConnect;
+
+  /// The app downloads and installs it by itself, through the host.
+  final bool direct;
 }

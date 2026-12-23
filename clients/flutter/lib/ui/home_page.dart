@@ -794,7 +794,7 @@ class _UpdateCard extends StatelessWidget {
     final u = controller.appUpdate;
     if (u == null) return const SizedBox.shrink();
     final color = u.tooOld ? Hue.coral : Hue.amber;
-    final until = u.until;
+    final until = u.until, progress = controller.updateProgress;
     String hm(DateTime t) => '${t.hour.toString().padLeft(2, '0')}:${t.minute.toString().padLeft(2, '0')}';
     return Container(
       margin: const EdgeInsets.only(top: 6),
@@ -822,19 +822,41 @@ class _UpdateCard extends StatelessWidget {
           if (u.tooOld && until == null && !u.mayConnect) ...[const SizedBox(height: 4), Text(tr('更新用的 30 分鐘今日已用過，明天可以再用。'))],
           if (u.url == null) ...[const SizedBox(height: 4), Text(tr('請向管理員索取新版本。'))],
           const SizedBox(height: 4),
-          Wrap(
-            spacing: 8,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            children: [
-              if (u.url != null)
-                FilledButton(
-                  onPressed: () => launchUrl(Uri.parse(u.url!), mode: LaunchMode.externalApplication),
-                  child: Text(tr('更新')),
-                ),
-              if (u.mayConnect) TextButton(onPressed: controller.connectToUpdate, child: Text(tr('先連 30 分鐘去更新'))),
-              if (!u.tooOld) TextButton(onPressed: controller.closeUpdate, child: Text(tr('稍後'))),
-            ],
-          ),
+          if (progress != null)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(0, 6, 0, 8),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: LinearProgressIndicator(
+                      value: progress,
+                      color: Hue.accent,
+                      backgroundColor: Hue.line,
+                      borderRadius: BorderRadius.circular(3),
+                      minHeight: 6,
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Text(tr('下載中 {}%', [(progress * 100).floor()])),
+                ],
+              ),
+            )
+          else
+            Wrap(
+              spacing: 8,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                if (u.direct)
+                  FilledButton(onPressed: controller.downloadUpdate, child: Text(tr('更新')))
+                else if (u.url != null)
+                  FilledButton(
+                    onPressed: () => launchUrl(Uri.parse(u.url!), mode: LaunchMode.externalApplication),
+                    child: Text(tr('更新')),
+                  ),
+                if (u.mayConnect) TextButton(onPressed: controller.connectToUpdate, child: Text(tr('先連 30 分鐘去更新'))),
+                if (!u.tooOld) TextButton(onPressed: controller.closeUpdate, child: Text(tr('稍後'))),
+              ],
+            ),
         ],
       ),
     );

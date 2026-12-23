@@ -72,7 +72,7 @@ func (s *Server) handleSub(w http.ResponseWriter, r *http.Request) {
 	}
 	q := r.URL.Query()
 	set := s.settings()
-	if text := s.tooOld(r, set); text != "" {
+	if text := s.tooOld(r, set, u); text != "" {
 		writeErr(w, http.StatusForbidden, errors.New(text))
 		return
 	}
@@ -133,6 +133,9 @@ type appInfo struct {
 	IOS     string `json:"ios,omitempty"`
 	Android string `json:"android,omitempty"`
 	Desktop string `json:"desktop,omitempty"`
+	// Direct: the hub itself hands on the Android app, at android.apk
+	// beside this.
+	Direct bool `json:"direct,omitempty"`
 }
 
 // oldAppAgent is what the apps up to 3.6.0 call themselves, whatever
@@ -142,7 +145,7 @@ const oldAppAgent = "vpnhub-app/1.0"
 
 // tooOld is what such an old app gets to show instead of a profile, when
 // the admin asks for a newer one. Empty: go on.
-func (s *Server) tooOld(r *http.Request, set core.Settings) string {
+func (s *Server) tooOld(r *http.Request, set core.Settings, u *core.User) string {
 	if r.UserAgent() != oldAppAgent {
 		return ""
 	}
@@ -151,8 +154,8 @@ func (s *Server) tooOld(r *http.Request, set core.Settings) string {
 	case "ios":
 		min, where = set.Client.MinIOSVersion, set.Panel.IOSAppURL
 	case "android":
-		if set.Panel.AndroidAppURL != "" {
-			where = set.Panel.AndroidAppURL
+		if where = set.Panel.AndroidAppURL; where == "" {
+			where = ShareURL(set, u.Token) // GitHub may be out of reach
 		}
 	}
 	if !update.Older("3.6.0", min) {
@@ -202,6 +205,7 @@ func (s *Server) handleSubInfo(w http.ResponseWriter, r *http.Request) {
 			Min: set.Client.MinAppVersion, MinIOS: set.Client.MinIOSVersion,
 			IOS: set.Panel.IOSAppURL, Android: set.Panel.AndroidAppURL, Desktop: releasesURL,
 		}
+		out.App.Direct = s.passesApp(*set)
 		if out.App.Android == "" {
 			out.App.Android = releasesURL
 		}

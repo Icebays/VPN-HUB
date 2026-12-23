@@ -1184,4 +1184,9 @@ const i18nTable = <String, List<String>>{
   '這個 App 版本太舊，不能連接。舊版有些功能可能用不到，亦可能有已修正的安全和連線問題。請更新到 {} 或以上。 {}': ['这个 App 版本太旧，不能连接。旧版有些功能可能用不了，也可能有已修正的安全和连接问题。请更新到 {} 或以上。 {}', '呢個 App 版本太舊，唔可以連接。舊版有啲功能可能用唔到，亦可能有已經修正咗嘅安全同連線問題。請更新到 {} 或以上。 {}', 'This version of the app is too old to connect. Some features may not work in an old version, and it may have security and connection problems that are fixed since. Update to {} or later. {}'],
   '你處於受限制網絡，連線可能受影響': ['你处于受限制网络，连接可能受影响', '你處於受限制網絡，連線可能受影響', 'You\'re on a restricted network. Connections may be affected'],
   '你處於受限制網絡，此線路可能並不適用': ['你处于受限制网络，此线路可能并不适用', '你處於受限制網絡，呢條線路可能用唔到', 'You\'re on a restricted network. This line may not work'],
+  '下載中 {}%': ['下载中 {}%', '下載緊 {}%', 'Downloading {}%'],
+  '太多人正在下載，請稍後再試': ['太多人正在下载，请稍后再试', '太多人下載緊，請遲啲再試', 'Too many downloads at once. Try again later'],
+  '主機連不上 GitHub，請稍後再試': ['主机连不上 GitHub，请稍后再试', '主機連唔到 GitHub，請遲啲再試', 'The host cannot reach GitHub. Try again later'],
+  'GitHub 上還沒有這個版本，請稍後再試': ['GitHub 上还没有这个版本，请稍后再试', 'GitHub 上仲未有呢個版本，請遲啲再試', 'This version is not on GitHub yet. Try again later'],
+  '版本不正確：{}': ['版本不正确：{}', '版本唔正確：{}', 'Wrong version: {}'],
 };
