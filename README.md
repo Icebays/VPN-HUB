@@ -152,6 +152,9 @@
 <td align="center"><img src="docs/screenshots/app/ios-panel.png" width="230"><br>把面板拉到最高：網絡狀況和所有線路</td>
 </tr>
 <tr>
+<td align="center"><img src="docs/screenshots/app/ios-status.png" width="230"><br>按左上角的狀態：原地放大，用一條線顯示流量經過哪裏</td>
+</tr>
+<tr>
 <td align="center"><img src="docs/screenshots/app/ios-home-dark.png" width="230"><br>深色模式</td>
 <td align="center"><img src="docs/screenshots/app/ios-profiles.png" width="230"><br>訂閱：掃描二維碼或貼上鏈接，左掃更新或刪除</td>
 <td align="center"><img src="docs/screenshots/app/ios-settings.png" width="230"><br>設定</td>
