@@ -132,7 +132,7 @@ if [ "${ONLY:-}" = store ]; then
     shoot store-iphone-2 light connected home small -hop YES -store YES
     shoot store-iphone-3 light connected home medium -hop YES -VPNHubSheet exits -store YES
     shoot store-iphone-4 light connected home medium -VPNHubSheet lines -store YES
-    shoot store-iphone-5 light stopped manage medium -store YES
+    shoot store-iphone-5 light stopped manage medium -server s1 -store YES
     shoot store-iphone-6 light stopped manage medium -router r1 -routerTab 1 -store YES
     shoot store-iphone-7 dark connected home small -store YES
     done_with
@@ -141,7 +141,7 @@ if [ "${ONLY:-}" = store ]; then
   if [ -n "$pad" ] && use "$pad"; then
     shoot store-ipad-1 light connected home medium -store YES
     shoot store-ipad-2 light connected home medium -hop YES -store YES
-    shoot store-ipad-3 light stopped manage medium -store YES
+    shoot store-ipad-3 light stopped manage medium -server s1 -store YES
     shoot store-ipad-4 light stopped manage medium -router r1 -routerTab 1 -store YES
     shoot store-ipad-5 dark connected home medium -store YES
     done_with
