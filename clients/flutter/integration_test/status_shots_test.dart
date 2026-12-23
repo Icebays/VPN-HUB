@@ -65,6 +65,8 @@ void main() {
       ('readme', true, true, Brightness.light, 'zh-Hant', const Size(400, 860)),
       ('readme-paused', false, false, Brightness.light, 'zh-Hant', const Size(400, 860)),
       ('readme-router', false, false, Brightness.light, 'zh-Hant', const Size(400, 860)),
+      ('readme-outer', true, false, Brightness.light, 'zh-Hant', const Size(411, 923)),
+      ('readme-landscape', true, true, Brightness.light, 'zh-Hant', const Size(923, 822)),
       ('readme-fold', true, true, Brightness.light, 'zh-Hant', const Size(840, 900)),
     ]) {
       final readme = name.startsWith('readme');
@@ -148,12 +150,16 @@ void main() {
 
       if (name == 'readme-paused') c.pausedUntil = DateTime(2026, 1, 1, 10, 11);
       if (name == 'readme-router') {
+        // The scan has found no router by now; say that it did.
+        await shot('$name-closed');
         c
           ..lanRouter = RouterInfo(id: 'r1', name: '客廳', host: '192.168.1.1')
-          ..autoPaused = true;
+          ..autoPaused = true
+          ..message = null;
+        c.saveSettings().ignore();
       }
       await shot('$name-closed');
-      if (name == 'readme-paused' || name == 'readme-router') continue;
+      if (const ['readme-paused', 'readme-router', 'readme-outer'].contains(name)) continue;
       final icon = find.descendant(of: find.byType(StatusCard), matching: find.byType(InkWell)).first;
       await t.tap(icon);
       await shot('$name-open');
