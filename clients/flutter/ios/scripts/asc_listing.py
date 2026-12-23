@@ -7,7 +7,7 @@ Sets, from LISTING.json (ios/appstore/listing.json): the app version and
 its build, the text in each language, categories, age rating, content
 rights, a free price, the countries (all but excludeTerritories), the
 App Review notes, and the screenshots in SHOTS_DIR (ios-store-iphone-N.png,
-ios-store-ipad-N.png). It never submits for review and never changes the
+ios-store-ipad-N.png, ios-store-duo-N.png). It never submits for review and never changes the
 review contact details; App Privacy is not in the API at all.
 
 Environment: as asc_signing.py (ASC_KEY_ID, ASC_ISSUER_ID, ASC_KEY),
@@ -18,6 +18,7 @@ import glob
 import hashlib
 import json
 import os
+import struct
 import sys
 import time
 import urllib.error
@@ -280,17 +281,21 @@ def review(ver, cfg):
     print("notes set; sign-in not required" + ("; test link included" if link else ""))
 
 
-def upload_one(set_id, path):
-    data = open(path, "rb").read()
-    shot = api("POST", "/appScreenshots", {"data": {"type": "appScreenshots",
-        "attributes": {"fileName": os.path.basename(path), "fileSize": len(data)},
-        "relationships": {"appScreenshotSet": rel("appScreenshotSets", set_id)}}})["data"]
-    for op in shot["attributes"]["uploadOperations"]:
+def send_parts(operations, data):
+    for op in operations:
         part = data[op["offset"]:op["offset"] + op["length"]]
         req = urllib.request.Request(op["url"], method=op["method"], data=part)
         for h in op.get("requestHeaders", []):
             req.add_header(h["name"], h["value"])
         urllib.request.urlopen(req, timeout=120).read()
+
+
+def upload_one(set_id, path):
+    data = open(path, "rb").read()
+    shot = api("POST", "/appScreenshots", {"data": {"type": "appScreenshots",
+        "attributes": {"fileName": os.path.basename(path), "fileSize": len(data)},
+        "relationships": {"appScreenshotSet": rel("appScreenshotSets", set_id)}}})["data"]
+    send_parts(shot["attributes"]["uploadOperations"], data)
     api("PATCH", f"/appScreenshots/{shot['id']}", {"data": {"type": "appScreenshots", "id": shot["id"], "attributes": {
         "uploaded": True, "sourceFileChecksum": hashlib.md5(data).hexdigest()}}})
     return shot["id"]
@@ -331,6 +336,109 @@ def screenshots(locs, shots):
     print(f"all {len(made)} accepted")
 
 
+def png_size(path):
+    with open(path, "rb") as f:
+        return struct.unpack(">II", f.read(24)[16:24])
+
+
+def duo_groups():
+    """The placement groups for iPhone Duo screenshots: [(group, {specId:
+    (width, height)}, how many fit)]. Apple asks to look these up rather
+    than write them down."""
+    refs = [d["attributes"] for d in api("GET", "/appAssetLibraryRefData?filter[features]=APP_STORE_VERSIONS")["data"]]
+
+    def every(key):
+        return [x for a in refs for x in a.get(key) or []]
+
+    duo = {g["placementProfileGroupId"] for g in every("placementProfileGroups") if g.get("displayClassId") == "IPHONE_DUO"}
+    dims = {i["specId"]: (i["dimensions"]["minWidth"], i["dimensions"]["minHeight"]) for i in every("imageSpecs")}
+    limits = {g: lim["maxCount"] for f in every("features") if f["featureId"] == "APP_STORE_VERSIONS"
+              for p in f["placementPolicies"] if p["placementType"] == "APP_SCREENSHOT"
+              for lim in p["groupLimits"] for g in lim["groupIds"]}
+    found = [(m["placementGroupId"], {x: dims[x] for x in m["specs"] if x in dims}, limits.get(m["placementGroupId"], 10))
+             for t in every("placementTypes") if t["placementTypeId"] == "APP_SCREENSHOT"
+             for m in t["specMappings"] if m["placementGroupId"] in duo]
+    if not found:
+        raise Fail("App Store Connect lists no iPhone Duo screenshots, only "
+                   + ", ".join(sorted(g["placementProfileGroupId"] for g in every("placementProfileGroups"))))
+    return found
+
+
+@section("Screenshots: iPhone Duo")
+def duo_screenshots(app, locs, shots):
+    """Through the App Asset Library: the older screenshot sets have no
+    iPhone Duo. Each file is uploaded once and placed in every language."""
+    files = sorted(glob.glob(os.path.join(shots, "*store-duo-*.png")))
+    if not files:
+        print("none here")
+        return
+    # Which files go in which group (normally one group takes both displays).
+    groups, specs, todo = [], set(), list(files)
+    for group, sizes, limit in duo_groups():
+        fits = [f for f in todo if png_size(f) in sizes.values()]
+        todo = [f for f in todo if f not in fits]
+        print(f"{group}: {len(fits)} of at most {limit}, sizes {sorted(sizes.values())}")
+        if len(fits) > limit:
+            raise Fail(f"{len(fits)} screenshots, but only {limit} fit")
+        if fits:
+            groups.append((group, fits))
+            specs |= set(sizes)
+    if todo:
+        raise Fail("wrong size: " + ", ".join(f"{os.path.basename(f)} {png_size(f)}" for f in todo))
+    library = api("GET", f"/apps/{app['id']}/assetLibrary")["data"]["id"]
+
+    images = {}
+    for f in files:
+        data = open(f, "rb").read()
+        img = api("POST", "/appAssetLibraryImages", {"data": {"type": "appAssetLibraryImages",
+            "attributes": {"fileName": os.path.basename(f), "fileSize": len(data), "category": "APP_SCREENSHOTS_AND_PREVIEWS",
+                           "referenceName": os.path.splitext(os.path.basename(f))[0]},
+            "relationships": {"assetLibrary": rel("appAssetLibraries", library)}}})["data"]
+        send_parts(img["attributes"]["uploadOperations"], data)
+        api("PATCH", f"/appAssetLibraryImages/{img['id']}", {"data": {
+            "type": "appAssetLibraryImages", "id": img["id"], "attributes": {"uploaded": True}}})
+        images[f] = img["id"]
+    # Apple checks each image after the upload.
+    states = {}
+    for _ in range(60):
+        states = {i: api("GET", f"/appAssetLibraryImages/{i}")["data"]["attributes"] for i in images.values()}
+        if all(a["state"] not in ("AWAITING_UPLOAD", "UPLOAD_COMPLETE") for a in states.values()):
+            break
+        time.sleep(5)
+    bad = [f"{a['fileName']}: {a['state']} {a.get('stateDetails') or ''}" for a in states.values()
+           if a["state"] != "PREPARE_FOR_SUBMISSION" or a.get("specId") not in specs]
+    if bad:
+        raise Fail("not accepted: " + "; ".join(bad))
+
+    # The new ones are fine, so they take the place of the old ones.
+    replaced = set()
+    for loc, lid in locs.items():
+        for group, fits in groups:
+            old = api("GET", f"/appStoreVersionLocalizations/{lid}/placements?filter[placementType]=APP_SCREENSHOT"
+                             f"&filter[placementGroup]={group}&include=image&limit=50")["data"]
+            for p in old:
+                image = ((p.get("relationships", {}).get("image") or {}).get("data") or {}).get("id")
+                if image:
+                    replaced.add(image)
+                api("DELETE", f"/appAssetLibraryPlacements/{p['id']}")
+            placed = [api("POST", "/appAssetLibraryPlacements", {"data": {"type": "appAssetLibraryPlacements",
+                "attributes": {"placementType": "APP_SCREENSHOT", "placementGroup": group},
+                "relationships": {"image": rel("appAssetLibraryImages", images[f]),
+                                  "appStoreVersionLocalization": rel("appStoreVersionLocalizations", lid)}}})["data"]["id"]
+                      for f in fits]
+            api("POST", "/appAssetLibraryPlacementOrderingRequests", {"data": {
+                "type": "appAssetLibraryPlacementOrderingRequests", "attributes": {"placementGroup": group},
+                "relationships": {
+                    "orderedPlacements": {"data": [{"type": "appAssetLibraryPlacements", "id": p} for p in placed]},
+                    "appStoreVersionLocalization": rel("appStoreVersionLocalizations", lid)}}})
+            print(f"{loc}: {len(placed)} placed in {group}")
+    # Old images that no other page or released version uses any more.
+    for image in replaced:
+        if not api("GET", f"/appAssetLibraryImages/{image}/placements?limit=1")["data"]:
+            code, _ = call("DELETE", f"/appAssetLibraryImages/{image}")
+            print(f"old image {image}: " + ("deleted" if code == 204 else f"kept (HTTP {code})"))
+
+
 def main():
     cfg = json.load(open(sys.argv[1]))
     shots = sys.argv[2]
@@ -351,6 +459,7 @@ def main():
     review(ver, cfg)
     if locs:
         screenshots(locs, shots)
+        duo_screenshots(app, locs, shots)
     print()
     if problems:
         print("Not done:\n- " + "\n- ".join(problems))

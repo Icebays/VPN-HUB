@@ -139,6 +139,88 @@ public final class DemoBackend: Backend {
          "city": "Proton 瑞士", "region": "歐洲", "ready": true, "at": ["lon": 8.54, "lat": 47.37]],
     ]
 
+    /// `-store YES` in English (App Store screenshots): the sample names too.
+    private static let english = UserDefaults.standard.bool(forKey: "store") && Lang.system == .en
+
+    private static func inEnglish(_ v: Any?) -> Any? {
+        guard english else { return v }
+        if let s = v as? String { return sampleNames.reduce(s) { $0.replacingOccurrences(of: $1.0, with: $1.1) } }
+        if let a = v as? [Any] { return a.map { inEnglish($0) ?? $0 } }
+        if let d = v as? [String: Any] {
+            // The app translates the regions itself.
+            return d.reduce(into: [String: Any]()) { $0[$1.key] = $1.key == "region" ? $1.value : inEnglish($1.value) ?? $1.value }
+        }
+        return v
+    }
+
+    /// Longer ones first, as some contain others.
+    private static let sampleNames: [(String, String)] = [
+        ("Hysteria2 的 UDP 端口逾時，已改用 VLESS-Reality", "Hysteria2’s UDP ports timed out, now on VLESS-Reality"),
+        ("路由器上到網，但查不到網站地址，所以打不開網頁。可以改用公共 DNS。", "The router is online but cannot look up websites, so pages do not open. A public DNS can fix this."),
+        ("客廳 OpenWrt", "Living room"),
+        ("媽媽 iPhone", "Mum’s iPhone"),
+        ("細佬 Switch", "Leo’s Switch"),
+        ("域名解析（DNS）", "Domain names (DNS)"),
+        ("阿拉伯聯合酋長國", "United Arab Emirates"),
+        ("斷線約 3 分鐘", "It was off for about 3 minutes"),
+        ("媽媽 iPad", "Mum’s iPad"),
+        ("DNS 出問題", "DNS problem"),
+        ("NAS 網頁", "NAS web page"),
+        ("已連接 香港", "Connected to Hong Kong"),
+        ("有新裝置連入", "New device joined"),
+        ("阿姆斯特丹", "Amsterdam"),
+        ("約翰內斯堡", "Johannesburg"),
+        ("線路正常：", "Line is fine: "),
+        ("寬頻已恢復", "Broadband is back"),
+        ("香港銀行", "Hong Kong banks"),
+        ("克雷塔羅", "Querétaro"),
+        ("法蘭克福", "Frankfurt"),
+        ("客廳電視", "Living room TV"),
+        ("已導入：", "Imported: "),
+        ("寬頻接駁", "Broadband link"),
+        ("洛杉磯", "Los Angeles"),
+        ("新加坡", "Singapore"),
+        ("加拿大", "Canada"),
+        ("多倫多", "Toronto"),
+        ("墨西哥", "Mexico"),
+        ("西班牙", "Spain"),
+        ("馬德里", "Madrid"),
+        ("新西蘭", "New Zealand"),
+        ("奧克蘭", "Auckland"),
+        ("聖保羅", "São Paulo"),
+        ("蘇黎世", "Zurich"),
+        ("互聯網", "Internet"),
+        ("連得到", "Reachable"),
+        ("香港", "Hong Kong"),
+        ("東京", "Tokyo"),
+        ("日本", "Japan"),
+        ("大阪", "Osaka"),
+        ("美國", "United States"),
+        ("倫敦", "London"),
+        ("英國", "United Kingdom"),
+        ("南韓", "South Korea"),
+        ("首爾", "Seoul"),
+        ("台灣", "Taiwan"),
+        ("台北", "Taipei"),
+        ("泰國", "Thailand"),
+        ("曼谷", "Bangkok"),
+        ("杜拜", "Dubai"),
+        ("印度", "India"),
+        ("孟買", "Mumbai"),
+        ("紐約", "New York"),
+        ("丹佛", "Denver"),
+        ("德國", "Germany"),
+        ("法國", "France"),
+        ("巴黎", "Paris"),
+        ("荷蘭", "Netherlands"),
+        ("澳洲", "Australia"),
+        ("悉尼", "Sydney"),
+        ("巴西", "Brazil"),
+        ("南非", "South Africa"),
+        ("瑞士", "Switzerland"),
+        ("中國", "China"),
+    ]
+
     /// The exits; for App Store screenshots (`-store YES`) without other
     /// companies' names: every exit as a plain WireGuard one.
     private static var exitList: [[String: Any]] {
@@ -150,6 +232,9 @@ public final class DemoBackend: Backend {
             if e["id"] as? String == "wireguard:a1" {
                 e["label"] = "瑞士 蘇黎世"
                 e["city"] = "蘇黎世"
+            }
+            if english, let city = e["city"] as? String, let country = e["countryName"] as? String {
+                e["label"] = city == country ? city : "\(city), \(country)"
             }
             return e
         }
@@ -192,7 +277,7 @@ public final class DemoBackend: Backend {
     }
 
     private func push() {
-        let s = state
+        let s = Self.inEnglish(state) as? [String: Any] ?? [:]
         DispatchQueue.main.async { self.onState?(s) }
     }
 
@@ -204,6 +289,10 @@ public final class DemoBackend: Backend {
     }
 
     public func call(_ method: String, _ args: [String: Any]?) async throws -> Any? {
+        Self.inEnglish(try await answer(method, args))
+    }
+
+    private func answer(_ method: String, _ args: [String: Any]?) async throws -> Any? {
         let a = args ?? [:]
         switch method {
         case "state": return state
@@ -219,7 +308,7 @@ public final class DemoBackend: Backend {
             await set("stopping")
             await set("stopped", after: 0.6)
         case "toggle":
-            return try await call(status == "connected" ? "disconnect" : "connect", nil)
+            return try await answer(status == "connected" ? "disconnect" : "connect", nil)
         case "selectProfile":
             activeId = a["id"] as? String ?? activeId
             push()

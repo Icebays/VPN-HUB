@@ -7,7 +7,7 @@ name: App Store listing
 # for review: check the page on appstoreconnect.apple.com and submit there.
 #
 # The text is in clients/flutter/ios/appstore/listing.json. Screenshots:
-# "framed" uploads the captioned ones in clients/flutter/ios/appstore/
+# "take" only takes new plain ones and uploads nothing; "framed" uploads the captioned ones in clients/flutter/ios/appstore/
 # screenshots (made from plain ones with appstore/compose); "plain" takes
 # new ones in the simulators and uploads those. Secrets: the
 # same as TestFlight, plus APPLE_REVIEW_LINK (optional) with the share
@@ -16,9 +16,9 @@ on:
   workflow_dispatch:
     inputs:
       screenshots:
-        description: "framed: the captioned screenshots in the repository; plain: simulator ones"
+        description: "framed: the captioned screenshots in the repository; plain: simulator ones; take: only take simulator ones, change nothing in App Store Connect"
         type: choice
-        options: [framed, plain]
+        options: [framed, plain, take]
         default: framed
       shots_from_run:
         description: "plain only: reuse the screenshots of this earlier run (its number in the address); empty: take new ones"
@@ -34,8 +34,12 @@ env:
 
 jobs:
   screenshots:
-    name: App Store screenshots (iPhone 6.9", iPad 13")
-    if: inputs.screenshots == 'plain' && inputs.shots_from_run == ''
+    name: App Store screenshots (${{ matrix.only == 'store' && 'iPhone 6.9", iPad 13"' || 'iPhone Duo' }})
+    if: inputs.screenshots == 'take' || (inputs.screenshots == 'plain' && inputs.shots_from_run == '')
+    strategy:
+      fail-fast: false
+      matrix:
+        only: [store, store-duo]
     runs-on: xcode-27
     timeout-minutes: 60
     steps:
@@ -55,9 +59,14 @@ jobs:
         timeout-minutes: 5
       - run: brew install xcodegen
         timeout-minutes: 10
+      # simctl cannot fold the iPhone Duo (see ci.yml).
+      - name: Install hinge (folds the iPhone Duo simulator)
+        if: matrix.only == 'store-duo'
+        timeout-minutes: 10
+        run: brew install artemnovichkov/tap/hinge || brew install skarol/tap/duoctl
       - run: clients/flutter/apple/Demo/screenshots.sh "$PWD/store-shots"
         env:
-          ONLY: store
+          ONLY: ${{ matrix.only }}
         timeout-minutes: 45
       - name: Check the sizes
         run: |
@@ -74,7 +83,7 @@ jobs:
         if: always()
         timeout-minutes: 10
         with:
-          name: store-screenshots
+          name: store-screenshots-${{ matrix.only }}
           path: |
             store-shots/ios-store-*.png
             store-shots/log.txt
@@ -83,7 +92,7 @@ jobs:
   listing:
     name: Fill in App Store Connect
     needs: screenshots
-    if: ${{ !cancelled() && (needs.screenshots.result == 'success' || needs.screenshots.result == 'skipped') }}
+    if: ${{ !cancelled() && inputs.screenshots != 'take' && (needs.screenshots.result == 'success' || needs.screenshots.result == 'skipped') }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
@@ -105,7 +114,8 @@ jobs:
       - uses: actions/download-artifact@v4
         if: inputs.screenshots == 'plain'
         with:
-          name: store-screenshots
+          pattern: store-screenshots*
+          merge-multiple: true
           path: store-shots
           run-id: ${{ inputs.shots_from_run || github.run_id }}
           github-token: ${{ github.token }}

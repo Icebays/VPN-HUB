@@ -3,7 +3,8 @@
 # screenshots of every screen into $1 (default: out). Needs Xcode 26 and
 # xcodegen (brew install xcodegen). ONLY=duo: just the iPhone Duo shots
 # (needs Xcode 27.1 or later, and hinge or duoctl to open it). ONLY=store:
-# just the App Store screenshots.
+# just the App Store screenshots of iPhone and iPad; ONLY=store-duo: those
+# of iPhone Duo.
 set -euo pipefail
 cd "$(dirname "$0")"
 out=$(mkdir -p "${1:-out}" && cd "${1:-out}" && pwd)
@@ -108,37 +109,7 @@ shoot() { # name appearance status tab detent [extra args]; a failure skips the 
   step "ios-$1.png"
 }
 
-# ONLY=store: App Store screenshots at the sizes App Store Connect asks
-# for: iPhone 6.9" (Pro Max, 1320 x 2868) and iPad 13" (2064 x 2752),
-# light, demo data only. Saved as ios-store-iphone-N.png and ios-store-ipad-N.png.
-if [ "${ONLY:-}" = store ]; then
-  big=$(find_sim '^ +iPhone [0-9]+ Pro Max \(' tail)
-  if [ -n "$big" ] && use "$big"; then
-    shoot store-iphone-1 light connected home small -store YES
-    shoot store-iphone-2 light connected home small -hop YES -store YES
-    shoot store-iphone-3 light connected home medium -hop YES -VPNHubSheet exits -store YES
-    shoot store-iphone-4 light connected home medium -VPNHubSheet lines -store YES
-    shoot store-iphone-5 light stopped manage medium -store YES
-    shoot store-iphone-6 dark connected home small -store YES
-    done_with
-  fi
-  pad=$(find_sim '^ +iPad Pro 13-inch' tail)
-  if [ -n "$pad" ] && use "$pad"; then
-    shoot store-ipad-1 light connected home medium -store YES
-    shoot store-ipad-2 light connected home medium -hop YES -store YES
-    shoot store-ipad-3 light stopped manage medium -store YES
-    shoot store-ipad-4 dark connected home medium -store YES
-    done_with
-  fi
-  step "finished"
-  exit 0
-fi
-
-# iPhone Duo first (Xcode 27.1 or later): closed, the outer display
-# (compact width, bars on the side); open, the inner display (regular
-# width). The simulator starts in one of them; the log shows its displays.
-duo=$(find_sim '^ +iPhone Duo \(' tail)
-if [ -n "$duo" ] && use "$duo"; then
+duo_panels() { # sets outer and inner: the iPhone Duo's displays
   # Its screens: simctl needs one named. The device's own panels are
   # display class 0 (the others are for capture and TV out): the larger
   # is the inner display, the other the outer one. It starts closed: the
@@ -148,6 +119,68 @@ if [ -n "$duo" ] && use "$duo"; then
   step "panels (width uuid): $(echo "$panels" | tr '\n' ' ')"
   outer=$(echo "$panels" | head -1 | cut -d' ' -f2)
   inner=$(echo "$panels" | tail -1 | cut -d' ' -f2)
+}
+
+# ONLY=store: App Store screenshots at the sizes App Store Connect asks
+# for: iPhone 6.9" (Pro Max, 1320 x 2868) and iPad 13" (2064 x 2752),
+# in English, demo data only. Saved as ios-store-iphone-N.png and ios-store-ipad-N.png.
+if [ "${ONLY:-}" = store ]; then
+  lang=en
+  big=$(find_sim '^ +iPhone [0-9]+ Pro Max \(' tail)
+  if [ -n "$big" ] && use "$big"; then
+    shoot store-iphone-1 light connected home small -store YES
+    shoot store-iphone-2 light connected home small -hop YES -store YES
+    shoot store-iphone-3 light connected home medium -hop YES -VPNHubSheet exits -store YES
+    shoot store-iphone-4 light connected home medium -VPNHubSheet lines -store YES
+    shoot store-iphone-5 light stopped manage medium -store YES
+    shoot store-iphone-6 light stopped manage medium -router r1 -routerTab 1 -store YES
+    shoot store-iphone-7 dark connected home small -store YES
+    done_with
+  fi
+  pad=$(find_sim '^ +iPad Pro 13-inch' tail)
+  if [ -n "$pad" ] && use "$pad"; then
+    shoot store-ipad-1 light connected home medium -store YES
+    shoot store-ipad-2 light connected home medium -hop YES -store YES
+    shoot store-ipad-3 light stopped manage medium -store YES
+    shoot store-ipad-4 light stopped manage medium -router r1 -routerTab 1 -store YES
+    shoot store-ipad-5 dark connected home medium -store YES
+    done_with
+  fi
+  step "finished"
+  exit 0
+fi
+
+# ONLY=store-duo: iPhone Duo's own App Store screenshots, open (inner
+# display, 2007 x 2853) and closed (outer display, 1398 x 2034).
+if [ "${ONLY:-}" = store-duo ]; then
+  lang=en
+  duo=$(find_sim '^ +iPhone Duo \(' tail)
+  if [ -z "$duo" ] || ! use "$duo"; then
+    step "no iPhone Duo simulator"
+    exit 1
+  fi
+  duo_panels
+  snap_args=(--display="$outer")
+  shoot store-duo-5 light connected home small -store YES
+  shoot store-duo-6 dark connected home small -hop YES -store YES
+  snap_args=(--display="$inner")
+  fold open landscape-left
+  shoot store-duo-1 light connected home medium -store YES
+  shoot store-duo-2 light connected home medium -hop YES -store YES
+  shoot store-duo-3 light stopped manage medium -server s1 -store YES
+  shoot store-duo-4 light stopped manage medium -router r1 -routerTab 1 -store YES
+  fold close portrait || true
+  done_with
+  step "finished"
+  exit 0
+fi
+
+# iPhone Duo first (Xcode 27.1 or later): closed, the outer display
+# (compact width, bars on the side); open, the inner display (regular
+# width). The simulator starts in one of them; the log shows its displays.
+duo=$(find_sim '^ +iPhone Duo \(' tail)
+if [ -n "$duo" ] && use "$duo"; then
+  duo_panels
 
   # Closed: the outer display.
   snap_args=(--display="$outer")
