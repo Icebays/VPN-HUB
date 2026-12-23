@@ -51,6 +51,8 @@ func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {
 		ActiveUsers   int                   `json:"active_users"`
 		Protocols     []protoStatus         `json:"protocols"`
 		Health        core.Health           `json:"health"`
+		CertExpires   *time.Time            `json:"cert_expires,omitempty"` // the admin's own certificate
+		CertError     string                `json:"cert_error,omitempty"`
 		ServerTime    time.Time             `json:"server_time"`
 	}
 	now := time.Now()
@@ -69,6 +71,13 @@ func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {
 		}
 		out.Health = core.ComputeHealth(st, now)
 	})
+	if set := s.settings(); set.Panel.TLS == "file" {
+		if c, err := loadOwnCert(set); err != nil {
+			out.CertError = err.Error()
+		} else {
+			out.CertExpires = &c.leaf.NotAfter
+		}
+	}
 	out.Version = s.Version
 	out.Firewall = s.Hub.FW.Name()
 	out.FirewallError = s.Hub.FirewallError()
@@ -100,9 +109,9 @@ func AppImportLink(set core.Settings, st *core.State, subURL string) string {
 	q := url.Values{}
 	q.Set("url", subURL)
 	q.Set("name", set.Name)
-	if set.Panel.TLS == "self-signed" || set.Panel.TLS == "" {
-		q.Set("fp", st.Keys.PanelCertSHA256)
-		q.Set("pin", st.Keys.PanelPinSHA256)
+	if fp, pin := linkPin(set, st); fp != "" {
+		q.Set("fp", fp)
+		q.Set("pin", pin)
 	}
 	return "vpnhub://import?" + q.Encode()
 }
@@ -430,15 +439,16 @@ func (s *Server) handleSettingsPut(w http.ResponseWriter, r *http.Request) {
 	if next.DDNS.Enabled && next.DDNS.UseAsPublicHost && next.DDNS.Domain != "" {
 		next.PublicHost = next.DDNS.Domain
 	}
+	if next.Panel.TLS == "file" {
+		if _, err := loadOwnCert(next); err != nil {
+			writeErr(w, http.StatusBadRequest, err)
+			return
+		}
+	}
 	restartNeeded := false
 	err := s.Hub.Store.Update(func(set *core.Settings, st *core.State) error {
 		old := *set
-		// The panel listener and path cannot change on the fly.
-		a, b := next.Panel, old.Panel
-		a.PublicURL, b.PublicURL, a.TrustedProxies, b.TrustedProxies = "", "", "", ""
-		if a != b {
-			restartNeeded = true
-		}
+		restartNeeded = s.needsRestart(old.Panel, next.Panel)
 		*set = next
 		if set.Protocols.SS.Method != old.Protocols.SS.Method {
 			st.Keys.SSServerKey = core.SSKey(set.Protocols.SS.Method)

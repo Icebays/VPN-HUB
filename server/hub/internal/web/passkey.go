@@ -150,7 +150,7 @@ func relyingParty(set core.Settings) rp {
 		}
 	}
 	if out.ID == "" {
-		out.Reason = "需要網域和有效憑證：先在 DDNS 設定網域，再把面板 TLS 設為 Let's Encrypt（acme）或自己的憑證"
+		out.Reason = "需要網域和有效證書：在「TLS / SSL 證書」貼上或上載證書，或在 DDNS 設定網域後把面板 TLS 設為 Let's Encrypt"
 	}
 	return out
 }
@@ -586,9 +586,7 @@ func (s *Server) handleAppLink(w http.ResponseWriter, r *http.Request) {
 	var user, fp, pin string
 	s.Hub.Store.Read(func(_ *core.Settings, st *core.State) {
 		user = st.AdminUser
-		if set.Panel.TLS == "self-signed" || set.Panel.TLS == "" {
-			fp, pin = st.Keys.PanelCertSHA256, st.Keys.PanelPinSHA256
-		}
+		fp, pin = linkPin(set, st)
 	})
 	code := s.pend.put("pair", user, true, pairTTL)
 	q := url.Values{}

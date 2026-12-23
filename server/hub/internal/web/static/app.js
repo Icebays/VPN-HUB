@@ -288,6 +288,10 @@ function alertItems(s) {
     else if (a.kind === "protocol") out.push(["warn", `${label(a.proto)} 可能被識別`, `${who}回報這個協議的所有端口都無法連接（${when}），已自動輪換。反覆出現時可暫時停用此協議。`]);
     else out.push(["info", `${label(a.proto)} 有端口被封`, `${who}回報（${when}），已換上新端口，舊端口列入黑名單。`]);
   }
+  const days = s.cert_expires ? Math.floor((new Date(s.cert_expires) - new Date(s.server_time)) / 864e5) : 99;
+  if (s.cert_error) out.push(["warn", "TLS 證書用不到", `${s.cert_error}。面板暫時用自簽證書。`]);
+  else if (days < 0) out.push(["danger", "TLS 證書已過期", "面板暫時用自簽證書，用網域匯入的 App 會更新不到訂閱。請到「設定 → TLS / SSL 證書」換上新證書。"]);
+  else if (days < 21) out.push(["warn", `TLS 證書 ${days} 天後過期`, "請到「設定 → TLS / SSL 證書」換上續期後的證書。"]);
   if (!out.length) out.push(["ok", "一切正常", "過去 24 小時沒有封鎖回報。"]);
   const u = s.update;
   if (u && u.kind && u.kind !== "none") {
@@ -662,6 +666,7 @@ function group(title, desc, body, cls = "") {
 }
 async function loadSettings() {
   settings = await api("GET", "settings");
+  loadTLS();
   loadSecurity();
   loadHop();
   api("GET", "update").then(renderUpdate).catch(() => renderUpdate(null));
@@ -738,12 +743,12 @@ async function loadSettings() {
         ${inp("cl_remote", c.remote_dns, "海外 DNS")}
         ${inp("cl_local", c.local_dns, "國內 DNS")}
         ${inp("cl_update", c.update_interval_hours, "訂閱更新間隔（小時）", "number")}</div>`) +
-    group("面板與防火牆", "這部分的修改需要重新啟動 vpnhub 才生效。",
+    group("面板與防火牆", "修改監聽地址、面板路徑或防火牆後端後，需要重新啟動 vpnhub 才生效。",
       `<div class="grid-2" style="display:grid;gap:16px">
         ${inp("pn_listen", s.panel.listen, "監聽地址")}
         ${inp("pn_path", s.panel.path, "面板路徑")}
-        ${sel("pn_tls", s.panel.tls, "TLS", ["self-signed", "acme", "file", "off"])}
-        ${inp("pn_domain", s.panel.domain || "", "域名（acme 用）")}
+        <label class="field">TLS 證書<select name="pn_tls">${TLS_MODES.map(([v, t]) => `<option value="${v}" ${v === s.panel.tls ? "selected" : ""}>${t}</option>`).join("")}</select></label>
+        ${inp("pn_domain", s.panel.domain || "", "面板網域", "text", "例如 vpn.example.com；使用證書時要填")}
         ${inp("pn_public", s.panel.public_url || "", "對外訂閱網址", "text", "使用 CDN 或反向代理時填寫，例如 https://vpn.example.com")}
         ${inp("pn_proxies", s.panel.trusted_proxies || "", "信任的反向代理", "text", "IP 或網段，逗號分隔。本機、內網和 Cloudflare 已自動信任")}
         ${inp("pn_ios", s.panel.ios_app_url || "", "iPhone App 下載網址", "text", "App Store 上架後填寫；留空就用 GitHub 下載頁")}
@@ -852,6 +857,97 @@ async function addToApp() {
 }
 $("#add-to-app").addEventListener("click", addToApp);
 
+// ---------- TLS certificate ----------
+const TLS_MODES = [["self-signed", "自簽證書"], ["file", "自己的證書"], ["acme", "Let's Encrypt（自動申請）"], ["off", "關閉（只用 HTTP）"]];
+const fmtDay = (t) => new Date(t).toLocaleDateString("zh-Hant", { year: "numeric", month: "2-digit", day: "2-digit" });
+const daysLeft = (t) => Math.floor((new Date(t) - Date.now()) / 864e5);
+// Reads a certificate file; a binary (DER) one becomes PEM text.
+async function readPEM(f, type) {
+  if (f.size > 256 * 1024) throw new Error("檔案太大，不像證書");
+  const b = new Uint8Array(await f.arrayBuffer());
+  if (b[0] !== 0x30) return new TextDecoder().decode(b);
+  if (/\.(pfx|p12)$/i.test(f.name)) throw new Error("不支援 .pfx / .p12，請先轉成 PEM（openssl pkcs12 -in 檔案 -nodes -out cert.pem）");
+  const s = btoa(String.fromCharCode(...b)).replace(/.{64}/g, "$&\n");
+  return `-----BEGIN ${type}-----\n${s}\n-----END ${type}-----\n`;
+}
+function certFacts(c) {
+  const left = daysLeft(c.not_after);
+  return `<dl class="cert">
+    <div><dt>網域</dt><dd>${esc(c.names.join("、"))}</dd></div>
+    <div><dt>簽發者</dt><dd>${esc(c.issuer || "—")}</dd></div>
+    <div><dt>有效期至</dt><dd class="${left < 21 ? "bad" : ""}">${esc(fmtDay(c.not_after))}（${left < 0 ? "已過期" : `尚餘 ${left} 天`}）</dd></div>
+  </dl>${c.why ? `<p class="note bad">${esc(c.why)}</p>` : ""}`;
+}
+async function loadTLS(warning = "") {
+  const box = $("#tls");
+  let t;
+  try { t = await api("GET", "tls"); } catch { box.innerHTML = ""; return; }
+  const own = t.mode === "file";
+  const status = own && t.cert ? `<div class="update-head"><b>${daysLeft(t.cert.not_after) < 0 ? "自己的證書已過期，暫時用自簽證書" : "正在使用自己的證書"}</b></div>${certFacts(t.cert)}`
+    : own ? `<div class="update-head"><b>證書用不到，暫時用自簽證書</b></div><p class="note bad">${esc(t.error)}</p>`
+    : t.mode === "acme" ? `<div class="update-head"><b>正在使用 Let's Encrypt 證書</b><span>${esc(t.domain || "")}，自動續期。</span></div>`
+    : t.mode === "self-signed" ? `<div class="update-head"><b>正在使用自簽證書</b><span>瀏覽器會警告；App 用證書指紋核對，不受影響。</span></div>`
+    : `<div class="update-head"><b>面板沒有使用 TLS</b><span>只用 HTTP。</span></div>`;
+  const here = own && t.cert && t.domain && location.hostname !== t.domain;
+  box.innerHTML = `<form class="group" id="tls-form" autocomplete="off">
+    <div class="group-head"><h2>TLS / SSL 證書</h2><p>貼上或上載你網域的證書，面板和訂閱鏈接就用它。已用 IP 匯入的 App 和路由器不受影響。</p></div>
+    <div class="group-body">
+      <div class="update-box">${status}
+        ${here ? `<p class="muted">面板新網址：<a href="${esc(t.panel_url)}">${esc(t.panel_url)}</a></p>` : ""}
+        ${warning ? `<p class="note bad">${esc(warning)}</p>` : ""}
+        ${t.restart_needed ? `<p class="note bad">要重新啟動 vpnhub 才生效。</p>` : ""}
+        ${own ? `<div class="update-actions"><button class="btn sm danger" type="button" id="tls-off">改回自簽證書</button></div>` : ""}
+      </div>
+      <div class="cert-in">
+        <div class="field"><div class="cert-top"><label for="tls-cert">證書（連中間證書）</label><label class="btn sm">上載檔案<input type="file" data-pem="tls-cert" data-type="CERTIFICATE" accept=".pem,.crt,.cer,.cert,.der,.txt,.pfx,.p12"></label></div>
+          <textarea id="tls-cert" rows="7" spellcheck="false" autocapitalize="off" placeholder="-----BEGIN CERTIFICATE-----" aria-describedby="tls-cert-h"></textarea><small id="tls-cert-h">通常是 fullchain.pem 或 .crt</small></div>
+        <div class="field"><div class="cert-top"><label for="tls-key">私鑰</label><label class="btn sm">上載檔案<input type="file" data-pem="tls-key" data-type="PRIVATE KEY" accept=".pem,.key,.der,.txt"></label></div>
+          <textarea id="tls-key" rows="7" spellcheck="false" autocapitalize="off" placeholder="-----BEGIN PRIVATE KEY-----" aria-describedby="tls-key-h"></textarea><small id="tls-key-h">通常是 privkey.pem 或 .key；只存在這部伺服器，不會再顯示</small></div>
+      </div>
+      <label class="field">使用的網域<input id="tls-domain" value="${esc(own ? t.domain || "" : "")}" placeholder="留空就用證書內的網域" autocapitalize="off" spellcheck="false"><small>通配證書（*.example.com）要填，例如 vpn.example.com。網域要指向這部伺服器。</small></label>
+      <p class="form-error" id="tls-error" role="alert"></p>
+    </div>
+    <div class="group-actions"><button class="btn primary" type="submit">${own ? "更換證書" : "使用這張證書"}</button></div></form>`;
+  const fail = (m) => { $("#tls-error").textContent = m; };
+  $$("[data-pem]", box).forEach((i) => i.addEventListener("change", async () => {
+    const f = i.files[0];
+    i.value = "";
+    if (!f) return;
+    fail("");
+    try { $("#" + i.dataset.pem).value = await readPEM(f, i.dataset.type); } catch (e) { fail(e.message); }
+  }));
+  $("#tls-form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    fail("");
+    const body = { cert: $("#tls-cert").value, key: $("#tls-key").value, domain: $("#tls-domain").value.trim() };
+    if (!body.cert.trim()) return fail("請先貼上或上載證書");
+    const b = $("[type=submit]", e.target);
+    b.disabled = true;
+    try {
+      const c = await api("PUT", "tls", { ...body, dry_run: true });
+      if (!c.cert.trusted && !(await ask("這張證書不受信任，仍然使用？", `${c.cert.why}。用網域匯入過的 App 和路由器可能更新不到訂閱，要重新匯入。`, "仍然使用", true))) return;
+      const r = await api("PUT", "tls", body);
+      toast(r.restart_needed ? "已儲存證書，重新啟動 vpnhub 後生效" : "已換上證書，即時生效");
+      settings = await api("GET", "settings");
+      syncTLSFields();
+      loadSecurity();
+      await loadTLS(r.warning);
+    } catch (err) { fail(err.message); }
+    finally { b.disabled = false; }
+  });
+  const off = $("#tls-off");
+  if (off) off.addEventListener("click", async () => {
+    if (!(await ask("改回自簽證書？", "上載的證書和私鑰會從伺服器刪除。用這張證書匯入的 App 要重新匯入，通行密鑰也會暫停使用。", "改回自簽", true))) return;
+    try { await api("DELETE", "tls"); toast("已改回自簽證書"); settings = await api("GET", "settings"); syncTLSFields(); loadSecurity(); } catch (err) { toast(err.message, true); }
+    loadTLS();
+  });
+}
+// The settings form keeps what the certificate section just changed.
+function syncTLSFields() {
+  const f = $("#settings-form");
+  if (f.elements.pn_tls) { f.elements.pn_tls.value = settings.panel.tls; f.elements.pn_domain.value = settings.panel.domain || ""; }
+}
+
 // ---------- passkeys ----------
 let pkState = null;
 async function loadSecurity() {
@@ -866,7 +962,7 @@ async function loadSecurity() {
     : k.active ? `<p class="note">已開啟：登入時輸入密碼後，要用通行密鑰確認。</p>`
     : `<p class="muted">開啟後，登入面板和 App 都要在密碼之後用通行密鑰確認（Face ID、指紋或螢幕鎖）。手機 App 確認一次之後不用再登入。</p>`;
   box.innerHTML = `<section class="group">
-    <div class="group-head"><h2>通行密鑰（二步驗證）</h2><p>只支援通行密鑰。需要面板用網域和有效憑證（Let's Encrypt）。</p></div>
+    <div class="group-head"><h2>通行密鑰（二步驗證）</h2><p>只支援通行密鑰。需要面板用網域和有效證書（自己的證書或 Let's Encrypt）。</p></div>
     <div class="group-body">
       ${status}
       ${rows ? `<ul class="pk-list">${rows}</ul>` : ""}
