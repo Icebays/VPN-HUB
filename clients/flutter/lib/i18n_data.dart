@@ -803,7 +803,7 @@ const i18nTable = <String, List<String>>{
   '已寫入': ['已写入', '寫咗入去', 'Written'],
   '已連接 ': ['已连接 ', '連接咗 ', 'Connected '],
   '先導入管理員給你的二維碼或 vpnhub:// 鏈接': ['先导入管理员给你的二维码或 vpnhub:// 链接', '先導入管理員俾你嘅二維碼或者 vpnhub:// 連結', 'First import the QR code or the vpnhub:// link from your admin'],
-  '由最難被識別的線路開始用，連不上才逐條試其他線路。': ['从最难被识别的线路开始用，连不上才逐条试其他线路。', '由最難俾人認出嘅線路開始用，連唔到先逐條試其他線路。', 'Starts on the line that is hardest to spot, and tries the others one by one only when it stops answering.'],
+  '由最難被識別的線路開始用，連不上才逐條試其他線路。': ['从最难被识别的线路开始用，连不上才逐条试其他线路。', '由最難俾人認出嘅線路開始用，連唔到先逐條試其他線路。', 'Starts on the line that is hardest to spot, and tries the others one by one only when it stops answering. '],
   '{} 條線路': ['{} 条线路', '{} 條線路', '{} lines'],
   '連接中切換主機會自動重新連接。': ['连接中切换主机会自动重新连接。', '連緊嗰陣換主機會自動重新連接。', 'Changing the host while connected reconnects by itself.'],
   '已加入管理': ['已加入管理', '加入咗管理', 'Added to Manage'],

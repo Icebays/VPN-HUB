@@ -4012,7 +4012,7 @@
 "由最難被識別的線路開始用，連不上才逐條試其他線路。": [
 "从最难被识别的线路开始用，连不上才逐条试其他线路。",
 "由最難俾人認出嘅線路開始用，連唔到先逐條試其他線路。",
-"Starts on the line that is hardest to spot, and tries the others one by one only when it stops answering."
+"Starts on the line that is hardest to spot, and tries the others one by one only when it stops answering. "
 ],
 "{} 條線路": [
 "{} 条线路",
