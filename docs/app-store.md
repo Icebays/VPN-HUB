@@ -163,11 +163,11 @@ VPN-HUB is a client for self-hosted servers. It does not offer a VPN service.
 - The app collects no data, and does not sell, use or disclose any data to third parties. Privacy policy: https://github.com/icebays/vpn-hub/blob/main/PRIVACY.md
 - The "Multi Hop" feature only appears when the administrator of the user's own server has set it up with their own provider account on that server.
 
-How to test (the interface is in Traditional Chinese):
+How to test (the interface follows the device's language: English, Traditional Chinese, Simplified Chinese or Cantonese; the names below are the English ones):
 1. Copy this link on the test device: ⚠️ <paste the apple-review share link here>
-2. Open VPN-HUB, tap 貼上鏈接 (Paste link), and allow the VPN configuration when iOS asks.
-3. Tap 連接 (Connect). The status changes to 已連接 (Connected) and the map draws a line to the server.
-4. Optional: the chip at the top right (線路, Line) lists the protocols; 暫停 (Pause) pauses the tunnel.
+2. Open VPN-HUB, tap Paste a link, and allow the VPN configuration when iOS asks.
+3. Tap Connect. The status changes to Protected and the map draws a line to the server.
+4. Optional: the chip at the top right (Line) lists the protocols; Pause pauses the tunnel.
 
 The test server stays online during review. Thank you.
 ```
@@ -191,10 +191,22 @@ The test server stays online during review. Thank you.
 
 ## 7. 截圖
 
-App 支援 iPhone 和 iPad，所以兩種都要提供：
+| 裝置 | 尺寸 | 要求 |
+|---|---|---|
+| iPhone 6.9 吋 | 1320 × 2868 | 一定要有 iPhone 截圖。較細的型號由 Apple 自動縮放 |
+| iPad 13 吋 | 2064 × 2752 | App 支援 iPad，所以一定要有 |
+| iPhone Duo 打開（內屏） | 2007 × 2853 | 用 iOS 27.1 SDK 或以上的 App，2027 年 4 月起一定要有。交了之後，商店頁會顯示「為 iPhone Duo 而設」的標記 |
+| iPhone Duo 合上（外屏） | 1398 × 2034 | 同上 |
 
-- iPhone 6.9 吋：1320 × 2868
-- iPad 13 吋：2064 × 2752
+尺寸和日期以 Apple 的 [Screenshot specifications](https://developer.apple.com/help/app-store-connect/reference/app-information/screenshot-specifications/) 為準。
+
+加好標題的圖在 `clients/flutter/ios/appstore/screenshots`。「App Store listing」有三個選項：
+
+- `framed`：上載上面這批圖
+- `plain`：即場用模擬器拍新的，直接上載，不加標題
+- `take`：只拍新的，不改動 App Store Connect
+
+iPhone Duo 的圖經 App Asset Library 上載，因為舊的截圖 API 沒有這個型號。
 
 截圖裏不要出現「翻牆」等字眼，也不要出現真實伺服器的 IP 地址。
 

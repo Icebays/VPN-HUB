@@ -4,7 +4,8 @@
 // 2. python3 prep.py PLAIN_DIR PREP_DIR   (hides the iPad clock)
 // 3. node render.js PREP_DIR ../screenshots ../marketing   (needs Playwright and the Inter font)
 // Usage: node render.js SHOTS_DIR OUT_DIR [EXTRAS_DIR]
-// Writes ios-store-iphone-N.png (1320x2868), ios-store-ipad-N.png (2064x2752);
+// Writes ios-store-iphone-N.png (1320x2868), ios-store-ipad-N.png (2064x2752)
+// and ios-store-duo-N.png (iPhone Duo: open 2007x2853, then closed 1398x2034);
 // with EXTRAS_DIR: header-1920.png, header-3840.png and search-result.png there.
 const { chromium } = require('playwright');
 const fs = require('fs');
@@ -60,6 +61,14 @@ function layout(kind) {
   if (kind === 'iphone') return {
     pad: 150, h1: 118, sub: 46, top: 180, lineY: 590, devTop: 676, bottom: 64,
     bezel: 26, radius: 186, island: [517, 42, 285, 110], node: 15, stroke: 10,
+  };
+  if (kind === 'duo') return {
+    pad: 300, h1: 140, sub: 56, top: 190, lineY: 650, devTop: 760, bottom: 70,
+    bezel: 30, radius: 130, island: null, node: 17, stroke: 11,
+  };
+  if (kind === 'duo-closed') return {
+    pad: 200, h1: 104, sub: 42, top: 120, lineY: 492, devTop: 566, bottom: 60,
+    bezel: 26, radius: 130, island: [1199, 88, 111, 111], node: 13, stroke: 8.5,
   };
   return {
     pad: 300, h1: 140, sub: 56, top: 190, lineY: 650, devTop: 760, bottom: 70,
@@ -148,11 +157,11 @@ function search(srcDir) {
     await page.close();
     console.log('wrote', file);
   };
-  for (const kind of ['iphone', 'ipad']) {
+  for (const kind of Object.keys(cfg)) {
     const [W, H] = cfg[kind].size;
     for (let i = 0; i < cfg[kind].slides.length; i++) {
       if (!fs.existsSync(path.join(shots, cfg[kind].slides[i].shot))) continue;
-      await shotPage(slide(kind, i), W, H, `ios-store-${kind}-${i + 1}.png`);
+      await shotPage(slide(kind, i), W, H, `ios-store-${cfg[kind].file || kind}-${(cfg[kind].first || 1) + i}.png`);
     }
   }
   if (extras) {
