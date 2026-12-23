@@ -1,5 +1,7 @@
 import 'dart:async';
+import 'dart:math' as math;
 
+import 'package:flutter/physics.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
@@ -41,7 +43,7 @@ class HomePage extends StatelessWidget {
           builder: (context, box) {
             final wide = box.maxWidth >= 860;
             final side = wide ? 36.0 : 16.0;
-            final top = [_Header(controller: c, sidebar: sidebar && !wide, pill: !wide && p != null), if (c.message != null) _Message(text: c.message!)];
+            final top = [if (p == null) _Header(sidebar: sidebar && !wide), if (c.message != null) _Message(text: c.message!)];
             if (p == null) {
               return ListView(padding: EdgeInsets.fromLTRB(side, pad.top + 6, side, pad.bottom + 24), children: [...top, const _Empty()]);
             }
@@ -89,9 +91,8 @@ List<Widget> activityList(BuildContext context, AppController controller) {
   ];
 }
 
-/// Phones: the map under everything, the header at the top, the VPN box
-/// at the bottom. The map keeps what matters in the part they leave
-/// free. On a short screen (landscape) the bottom scrolls.
+/// Phones: the map under everything, two buttons at the top, the panel at
+/// the bottom. The map keeps what matters in the part they leave free.
 class _Stage extends StatefulWidget {
   const _Stage({required this.controller, required this.top});
   final AppController controller;
@@ -102,6 +103,7 @@ class _Stage extends StatefulWidget {
 }
 
 class _StageState extends State<_Stage> {
+  // The room the buttons and the panel take from the map.
   double _top = 120, _bottom = 330;
   final _details = ValueNotifier(false);
 
@@ -117,20 +119,18 @@ class _StageState extends State<_Stage> {
     final s = _stateOf(c);
     final pad = MediaQuery.paddingOf(context);
     const side = 16.0;
-    final bottomGap = pad.bottom + 12;
     return LayoutBuilder(
       builder: (context, box) {
-        final room = box.maxHeight - pad.top - _top - bottomGap - 40;
         return Stack(
           fit: StackFit.expand,
           children: [
             _Map(
               controller: c,
               state: s,
-              insets: EdgeInsets.only(top: _top, bottom: _bottom + bottomGap),
+              insets: EdgeInsets.only(top: _top, bottom: _bottom),
               details: _details,
             ),
-            // A soft fade under the status bar and the logo.
+            // A soft fade under the status bar and the buttons.
             Positioned(
               top: 0,
               left: 0,
@@ -157,40 +157,287 @@ class _StageState extends State<_Stage> {
                 onSize: (z) => setState(() => _top = z.height),
                 child: Padding(
                   padding: EdgeInsets.only(top: pad.top + 6),
-                  child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: widget.top),
-                ),
-              ),
-            ),
-            Positioned(
-              left: side,
-              right: side,
-              bottom: bottomGap,
-              child: _Measure(
-                onSize: (z) => setState(() => _bottom = z.height),
-                // On a big or unfolded phone the box keeps a phone's width.
-                child: Center(
-                  heightFactor: 1,
-                  child: ConstrainedBox(
-                    constraints: BoxConstraints(maxHeight: room.clamp(200, double.infinity), maxWidth: 520),
-                    child: SingleChildScrollView(
-                      reverse: true,
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          if (c.lanRouter != null) ...[_Floating(child: _RouterCard(controller: c)), const SizedBox(height: 10)],
-                          _Floating(child: _VpnBox(controller: c)),
-                        ],
-                      ),
-                    ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [const SizedBox(height: 52), ...widget.top], // The room of _Chips.
                   ),
                 ),
               ),
             ),
-            _Status(controller: c, state: s, left: side, top: _top + 4, open: _details),
+            Positioned(
+              left: 0,
+              right: 0,
+              bottom: 0,
+              child: _Panel(controller: c, room: box.maxHeight - pad.top - 60, onCover: (h) => setState(() => _bottom = h)),
+            ),
+            _Chips(controller: c, state: s, margins: EdgeInsets.fromLTRB(side, pad.top + 8, side, 0), open: _details),
           ],
         );
       },
+    );
+  }
+}
+
+/// How far up the panel is: the state and the buttons; also the host and
+/// the country; everything.
+enum _Detent { small, medium, large }
+
+/// The connection card of a phone, as on the iPhone: it reaches down to
+/// the bottom of the screen, around the tab bar floating on it, and is
+/// pulled up for more or down to see the map.
+class _Panel extends StatefulWidget {
+  const _Panel({required this.controller, required this.room, required this.onCover});
+  final AppController controller;
+
+  /// The height it may grow to, from the bottom of the screen.
+  final double room;
+
+  /// Told how much of the screen it covers, for the map.
+  final ValueChanged<double> onCover;
+
+  @override
+  State<_Panel> createState() => _PanelState();
+}
+
+class _PanelState extends State<_Panel> with SingleTickerProviderStateMixin {
+  static const _edge = 8.0, _grabber = 22.0, _side = 14.0;
+
+  var _detent = _Detent.medium;
+  double _top = 64, _rows = 70, _actions = 64;
+  double? _target, _cover;
+  bool _dragging = false;
+  _State? _last;
+
+  /// The height of the part above the tab bar.
+  late final _height = AnimationController.unbounded(vsync: this);
+  final _scroll = ScrollController();
+
+  @override
+  void dispose() {
+    _height.dispose();
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  double _of(_Detent d, double large) => switch (d) {
+    _Detent.small => math.min(_grabber + _top + _actions, large),
+    _Detent.medium => math.min(_grabber + _top + _rows + _actions, large),
+    _Detent.large => large,
+  };
+
+  void _go(_Detent d) => setState(() => _detent = d);
+
+  /// Moves to [to], from wherever it is and as fast as it is going.
+  void _settle(double to, [double velocity = 0]) {
+    if (_target == null || MediaQuery.disableAnimationsOf(context)) {
+      _height.value = to;
+    } else {
+      _height.animateWith(SpringSimulation(SpringDescription.withDampingRatio(mass: 1, stiffness: 320, ratio: .88), _height.value, to, velocity));
+    }
+    _target = to;
+  }
+
+  void _drag(double dy, double large) {
+    _dragging = true;
+    _height.value = (_height.value - dy).clamp(_of(_Detent.small, large) - 24, large + 16);
+  }
+
+  /// Lets go: on to the height nearest to where the throw would end.
+  void _drop(double velocity, double large) {
+    if (!_dragging) return;
+    _dragging = false;
+    final end = _height.value - velocity * .18;
+    final next = _Detent.values.reduce((a, b) => (_of(a, large) - end).abs() <= (_of(b, large) - end).abs() ? a : b);
+    if (next != _Detent.large && _scroll.hasClients) _scroll.jumpTo(0);
+    _settle(_of(next, large), -velocity);
+    _go(next);
+  }
+
+  /// Dragging the list down from its top moves the panel.
+  bool _listMoved(ScrollNotification n, double large) {
+    if (n.depth != 0) return false;
+    if (n is OverscrollNotification && n.dragDetails != null && n.overscroll < 0) {
+      _drag(-n.overscroll, large);
+    } else if (n is ScrollUpdateNotification && n.dragDetails != null && _dragging && (n.scrollDelta ?? 0) > 0) {
+      _drag(-n.scrollDelta!, large);
+    } else if (n is ScrollEndNotification && _dragging) {
+      final v = n.dragDetails?.primaryVelocity ?? 0;
+      // Not while the list is being told that it ended.
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _drop(v, large);
+      });
+    }
+    return false;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = widget.controller, s = _stateOf(c);
+    // Show the line flying to the server.
+    if (s == _State.connecting && _last != null && _last != s) _detent = _Detent.small;
+    _last = s;
+
+    // The part behind the tab bar, or above the system's own bar.
+    final under = math.max(MediaQuery.paddingOf(context).bottom - _edge, 0.0);
+    final large = math.max(widget.room - under - _edge, 120.0);
+    // Too short for anything but a list (a phone on its side).
+    final short = _grabber + _top + _actions + 40 > large;
+    final to = short ? large : _of(_detent, large);
+    if (to != _target && !_dragging) _settle(to);
+    final cover = (short ? large : math.min(to, _of(_Detent.medium, large))) + under + _edge;
+    if (cover != _cover) {
+      _cover = cover;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) widget.onCover(cover);
+      });
+    }
+
+    final top = _Measure(
+      onSize: (z) => setState(() => _top = z.height),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: _side),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (c.lanRouter != null)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 12),
+                child: _RouterCard(controller: c, margin: EdgeInsets.zero),
+              ),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 6),
+              child: _VpnState(controller: c),
+            ),
+          ],
+        ),
+      ),
+    );
+    final shape = RoundedRectangleBorder(
+      borderRadius: const BorderRadius.vertical(top: Radius.circular(28), bottom: Radius.circular(36)),
+      side: BorderSide(color: Hue.line),
+    );
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(_edge, 0, _edge, _edge),
+      child: Center(
+        heightFactor: 1,
+        child: ConstrainedBox(
+          // On a big or unfolded phone it keeps a phone's width.
+          constraints: const BoxConstraints(maxWidth: 520),
+          child: GestureDetector(
+            onVerticalDragUpdate: short ? null : (d) => _drag(d.delta.dy, large),
+            onVerticalDragEnd: short ? null : (d) => _drop(d.primaryVelocity ?? 0, large),
+            onVerticalDragCancel: short ? null : () => _drop(0, large),
+            child: DecoratedBox(
+              decoration: ShapeDecoration(
+                shape: shape,
+                shadows: [
+                  BoxShadow(
+                    color: Colors.black.withValues(alpha: Hue.p.dark ? .45 : .14),
+                    blurRadius: 28,
+                    offset: const Offset(0, 2),
+                  ),
+                ],
+              ),
+              child: Material(
+                color: Hue.card,
+                shape: shape,
+                clipBehavior: Clip.antiAlias,
+                child: AnimatedBuilder(
+                  animation: _height,
+                  builder: (context, child) {
+                    // Pulled below its smallest, it slides down whole
+                    // instead of squeezing what is in it.
+                    final h = _height.value + under, whole = math.max(h, short ? 0.0 : _of(_Detent.small, large) + under + .01);
+                    return SizedBox(
+                      height: h,
+                      child: OverflowBox(alignment: Alignment.topCenter, minHeight: whole, maxHeight: whole, child: child),
+                    );
+                  },
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Semantics(
+                        button: true,
+                        label: tr('拉動以顯示更多'),
+                        child: GestureDetector(
+                          behavior: HitTestBehavior.opaque,
+                          onTap: () => _go(_Detent.values[(_detent.index + 1) % 3]),
+                          child: SizedBox(
+                            height: _grabber,
+                            child: Center(
+                              child: Container(
+                                width: 36,
+                                height: 4,
+                                decoration: BoxDecoration(color: Hue.muted.withValues(alpha: .45), borderRadius: BorderRadius.circular(2)),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                      if (!short) top,
+                      Expanded(
+                        child: NotificationListener<ScrollNotification>(
+                          onNotification: (n) => _listMoved(n, large),
+                          child: ScrollConfiguration(
+                            // The panel moves instead of a glow or a stretch.
+                            behavior: ScrollConfiguration.of(context).copyWith(overscroll: false),
+                            child: SingleChildScrollView(
+                              controller: _scroll,
+                              physics: _detent == _Detent.large || short ? const ClampingScrollPhysics() : const NeverScrollableScrollPhysics(),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: [
+                                  if (short) top,
+                                  _Measure(
+                                    onSize: (z) => setState(() => _rows = z.height),
+                                    child: Padding(
+                                      padding: const EdgeInsets.fromLTRB(8, 8, 8, 4),
+                                      child: Column(
+                                        mainAxisSize: MainAxisSize.min,
+                                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                                        children: [
+                                          const Divider(indent: 12, endIndent: 12),
+                                          _VpnChoices(controller: c),
+                                        ],
+                                      ),
+                                    ),
+                                  ),
+                                  Padding(
+                                    padding: const EdgeInsets.fromLTRB(_side, 4, _side, 12),
+                                    child: Column(
+                                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                                      children: [
+                                        _NetworkCard(controller: c),
+                                        SectionTitle(tr('線路')),
+                                        NodeList(controller: c),
+                                        ...activityList(context, c),
+                                      ],
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                      _Measure(
+                        onSize: (z) => setState(() => _actions = z.height),
+                        child: Padding(
+                          padding: const EdgeInsets.fromLTRB(_side, 8, _side, 4),
+                          child: _VpnActions(controller: c),
+                        ),
+                      ),
+                      SizedBox(height: under),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
     );
   }
 }
@@ -226,7 +473,7 @@ class _WideStageState extends State<_WideStage> {
         _Map(
           controller: c,
           state: _stateOf(c),
-          insets: EdgeInsets.only(left: gap + panel, top: pad.top + gap, bottom: pad.bottom + gap),
+          insets: EdgeInsets.only(left: gap + panel, top: pad.top + gap + 48, bottom: pad.bottom + gap),
           details: _details,
         ),
         Positioned(
@@ -243,7 +490,7 @@ class _WideStageState extends State<_WideStage> {
                 child: ListView(
                   padding: const EdgeInsets.fromLTRB(18, 10, 18, 22),
                   children: [
-                    _Header(controller: c, sidebar: sidebar, pill: c.active != null),
+                    _Header(sidebar: sidebar),
                     if (c.message != null) _Message(text: c.message!),
                     if (c.lanRouter != null) ...[const SizedBox(height: 8), _RouterCard(controller: c)],
                     const SizedBox(height: 10),
@@ -257,7 +504,7 @@ class _WideStageState extends State<_WideStage> {
             ),
           ),
         ),
-        _Status(controller: c, state: _stateOf(c), left: gap + panel + 20, top: pad.top + gap + 4, open: _details),
+        _Chips(controller: c, state: _stateOf(c), margins: EdgeInsets.fromLTRB(gap * 2 + panel, pad.top + gap, gap, 0), open: _details),
       ],
     );
   }
@@ -325,7 +572,7 @@ class _Map extends StatefulWidget {
   /// What the header and the box cover.
   final EdgeInsets insets;
 
-  /// Whether the card of [_Status] is open.
+  /// Whether the state card of [_Chips] is open.
   final ValueNotifier<bool> details;
 
   @override
@@ -394,8 +641,7 @@ class _MapState extends State<_Map> {
           exit: exitPin,
           phase: phase,
           semanticLabel: '${_title(widget.state)}${where == null ? '' : '，$where'}',
-          // The caption sits at the top of the free part.
-          insets: ins.copyWith(top: ins.top + 56),
+          insets: ins,
           onPinTap: (id) {
             final group = members[id] ?? const [];
             HapticFeedback.selectionClick();
@@ -428,64 +674,69 @@ String? _seenFrom(World? w, AppController c, bool on) {
   return w == null || at == null ? null : w.countryName(at);
 }
 
-/// The state at the top left of the map, which grows into a card. Above
-/// everything else on the page: on a small screen the open card needs the
-/// room of the connection box.
-class _Status extends StatelessWidget {
-  const _Status({required this.controller, required this.state, required this.left, required this.top, required this.open});
+/// The two buttons over the map, in one row: the state at the left, which
+/// grows into a card, and the line in use at the right. Above everything
+/// else on the page: on a small screen the open card needs the room of the
+/// connection box.
+class _Chips extends StatelessWidget {
+  const _Chips({required this.controller, required this.state, required this.margins, required this.open});
   final AppController controller;
   final _State state;
-  final double left, top;
+  final EdgeInsets margins;
   final ValueNotifier<bool> open;
 
   @override
   Widget build(BuildContext context) {
-    return Positioned(
-      left: left,
-      top: top,
+    final on = state == _State.on;
+    return Positioned.fill(
+      left: margins.left,
+      top: margins.top,
+      right: margins.right,
       bottom: MediaQuery.paddingOf(context).bottom + 8, // It scrolls if it must.
-      child: Align(
-        alignment: Alignment.topLeft,
-        child: ListenableBuilder(
-          listenable: open,
-          builder: (context, _) => FutureBuilder(
-            future: World.load(),
-            initialData: World.loaded,
-            builder: (context, world) {
-              final on = state == _State.on;
-              final where = _seenFrom(world.data, controller, on);
-              return StatusCard(
-                controller: controller,
-                icon: _icon(state),
-                tone: _tone(state),
-                text: where == null
-                    ? _title(state)
-                    : on
-                    ? tr('經{}連線', [where])
-                    : tr('你在{}', [where]),
-                open: open.value,
-                onToggle: () {
-                  HapticFeedback.selectionClick();
-                  open.value = !open.value;
+      child: ListenableBuilder(
+        listenable: open,
+        builder: (context, _) => Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Expanded(
+              child: FutureBuilder(
+                future: World.load(),
+                initialData: World.loaded,
+                builder: (context, world) {
+                  final where = _seenFrom(world.data, controller, on);
+                  return StatusCard(
+                    controller: controller,
+                    icon: _icon(state),
+                    tone: _tone(state),
+                    text: where == null
+                        ? _title(state)
+                        : on
+                        ? tr('經{}連線', [where])
+                        : tr('你在{}', [where]),
+                    short: where,
+                    open: open.value,
+                    onToggle: () {
+                      HapticFeedback.selectionClick();
+                      open.value = !open.value;
+                    },
+                  );
                 },
-              );
-            },
-          ),
+              ),
+            ),
+            if (!open.value) ...[const SizedBox(width: 8), _LinePill(controller: controller)],
+          ],
         ),
       ),
     );
   }
 }
 
-/// Logo and name at the top left; re-test button while connected.
+/// Logo and name.
 class _Header extends StatelessWidget {
-  const _Header({required this.controller, required this.sidebar, this.pill = false});
-  final AppController controller;
-  final bool sidebar;
+  const _Header({required this.sidebar});
 
-  /// The line button: the line in use and the network's state; opens
-  /// the lines.
-  final bool pill;
+  /// The window shows the sidebar, which has the logo already.
+  final bool sidebar;
 
   @override
   Widget build(BuildContext context) {
@@ -503,16 +754,6 @@ class _Header extends StatelessWidget {
               style: TextStyle(fontFamily: 'Barlow', fontSize: 19, fontWeight: FontWeight.w700, letterSpacing: .8, color: Hue.text),
             ),
           ],
-          const Spacer(),
-          if (pill) _LinePill(controller: controller),
-          if (controller.connected)
-            IconButton(
-              tooltip: tr('重新偵測線路'),
-              onPressed: controller.evaluating ? null : controller.evaluate,
-              icon: controller.evaluating
-                  ? SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: Hue.accent))
-                  : Icon(Icons.radar, color: Hue.muted),
-            ),
         ],
       ),
     );
@@ -715,15 +956,48 @@ Future<void> showNetworkSheet(BuildContext context, AppController c) => showModa
 
 // ---------- the VPN box ----------
 
-class _VpnBox extends StatefulWidget {
+/// The VPN box of a wide window: the state, the choices and the buttons.
+class _VpnBox extends StatelessWidget {
   const _VpnBox({required this.controller});
   final AppController controller;
 
   @override
-  State<_VpnBox> createState() => _VpnBoxState();
+  Widget build(BuildContext context) => Card(
+    margin: EdgeInsets.zero,
+    child: Padding(
+      padding: const EdgeInsets.fromLTRB(6, 14, 6, 14),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12),
+            child: _VpnState(controller: controller),
+          ),
+          const SizedBox(height: 8),
+          const Divider(indent: 12, endIndent: 12),
+          _VpnChoices(controller: controller),
+          const SizedBox(height: 10),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 10),
+            child: _VpnActions(controller: controller),
+          ),
+        ],
+      ),
+    ),
+  );
 }
 
-class _VpnBoxState extends State<_VpnBox> {
+/// What is happening, and for how long.
+class _VpnState extends StatefulWidget {
+  const _VpnState({required this.controller});
+  final AppController controller;
+
+  @override
+  State<_VpnState> createState() => _VpnStateState();
+}
+
+class _VpnStateState extends State<_VpnState> {
   late _State _last = _stateOf(widget.controller);
 
   /// A tap of the Taptic Engine when the tunnel comes up or fails.
@@ -747,15 +1021,7 @@ class _VpnBoxState extends State<_VpnBox> {
     final t = Theme.of(context).textTheme;
     final s = _stateOf(c);
     _feel(s);
-    final working = c.busy || s == _State.connecting || s == _State.stopping;
-    final p = c.active!;
     String hm(DateTime d) => '${d.hour.toString().padLeft(2, '0')}:${d.minute.toString().padLeft(2, '0')}';
-    String host() {
-      final current = c.selectedNode == 'auto' ? c.autoNode : c.selectedNode;
-      final n = (current == null ? null : p.nodeByTag(current)) ?? p.nodes.firstOrNull;
-      return n?.host ?? Uri.tryParse(p.subUrl)?.host ?? '';
-    }
-
     final Widget sub = switch (s) {
       _State.on => _Uptime(since: c.connectedSince),
       _State.routerPaused => Text(tr('「{}」已為整個網絡翻牆，離開後自動恢復', [c.lanRouter?.name ?? tr('路由器')])),
@@ -765,8 +1031,89 @@ class _VpnBoxState extends State<_VpnBox> {
       _State.error => Text(tr('請重試，或換一條線路')),
       _State.off => Text(tr('你的網絡流量沒有受到保護')),
     };
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        // Level with the middle of the title.
+        AnimatedContainer(
+          duration: const Duration(milliseconds: 300),
+          width: 10,
+          height: 10,
+          margin: const EdgeInsets.only(top: 12, right: 10),
+          decoration: BoxDecoration(
+            shape: BoxShape.circle,
+            color: _tone(s),
+            boxShadow: [BoxShadow(color: _tone(s).withValues(alpha: .45), blurRadius: 8)],
+          ),
+        ),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              AnimatedSwitcher(
+                duration: const Duration(milliseconds: 250),
+                layoutBuilder: (cur, prev) => Stack(alignment: Alignment.centerLeft, children: [...prev, ?cur]),
+                child: Text(
+                  _title(s),
+                  key: ValueKey(s),
+                  style: t.headlineSmall?.copyWith(fontWeight: FontWeight.w700),
+                ),
+              ),
+              DefaultTextStyle.merge(
+                style: t.bodyMedium?.copyWith(color: Hue.muted),
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                child: sub,
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// The host in use and, with Multi Hop, the exit country.
+class _VpnChoices extends StatelessWidget {
+  const _VpnChoices({required this.controller});
+  final AppController controller;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = controller, p = c.active!, hosts = c.profiles.length;
+    String host() {
+      final current = c.selectedNode == 'auto' ? c.autoNode : c.selectedNode;
+      final n = (current == null ? null : p.nodeByTag(current)) ?? p.nodes.firstOrNull;
+      return n?.host ?? Uri.tryParse(p.subUrl)?.host ?? '';
+    }
+
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _PickRow(
+          icon: Icons.dns_outlined,
+          label: tr('主機'),
+          title: p.name,
+          sub: hosts > 1 ? tr('{} · 共 {} 部主機', [host(), hosts]) : host(),
+          onTap: () => showHostPicker(context, c),
+        ),
+        if (p.hopEnabled) ...[const Divider(indent: 60, endIndent: 12), _CountryRow(controller: c)],
+      ],
+    );
+  }
+}
+
+/// Connect, disconnect, pause.
+class _VpnActions extends StatelessWidget {
+  const _VpnActions({required this.controller});
+  final AppController controller;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = controller, s = _stateOf(c);
+    final working = c.busy || s == _State.connecting || s == _State.stopping;
     final pauses = [(Duration(minutes: 15), tr('暫停 15 分鐘')), (Duration(minutes: 30), tr('暫停 30 分鐘')), (Duration(hours: 2), tr('暫停 2 小時'))];
-    final hosts = c.profiles.length;
     final Widget actions = switch (s) {
       _State.on => Row(
         children: [
@@ -810,76 +1157,7 @@ class _VpnBoxState extends State<_VpnBox> {
       ),
     };
 
-    return Card(
-      margin: EdgeInsets.zero,
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(6, 14, 6, 14),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            // State: what is happening, and for how long.
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 12),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  // Level with the middle of the title.
-                  AnimatedContainer(
-                    duration: const Duration(milliseconds: 300),
-                    width: 10,
-                    height: 10,
-                    margin: const EdgeInsets.only(top: 12, right: 10),
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      color: _tone(s),
-                      boxShadow: [BoxShadow(color: _tone(s).withValues(alpha: .45), blurRadius: 8)],
-                    ),
-                  ),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        AnimatedSwitcher(
-                          duration: const Duration(milliseconds: 250),
-                          layoutBuilder: (cur, prev) => Stack(alignment: Alignment.centerLeft, children: [...prev, ?cur]),
-                          child: Text(
-                            _title(s),
-                            key: ValueKey(s),
-                            style: t.headlineSmall?.copyWith(fontWeight: FontWeight.w700),
-                          ),
-                        ),
-                        DefaultTextStyle.merge(
-                          style: t.bodyMedium?.copyWith(color: Hue.muted),
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                          child: sub,
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(height: 8),
-            const Divider(indent: 12, endIndent: 12),
-            _PickRow(
-              icon: Icons.dns_outlined,
-              label: tr('主機'),
-              title: p.name,
-              sub: hosts > 1 ? tr('{} · 共 {} 部主機', [host(), hosts]) : host(),
-              onTap: () => showHostPicker(context, c),
-            ),
-            if (p.hopEnabled) ...[const Divider(indent: 60, endIndent: 12), _CountryRow(controller: c)],
-            const SizedBox(height: 10),
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 10),
-              child: AnimatedSize(duration: const Duration(milliseconds: 250), curve: Curves.easeOutCubic, child: actions),
-            ),
-          ],
-        ),
-      ),
-    );
+    return AnimatedSize(duration: const Duration(milliseconds: 250), curve: Curves.easeOutCubic, child: actions);
   }
 }
 
@@ -1213,8 +1491,9 @@ class NodeList extends StatelessWidget {
 // ---------- VPN-HUB router on this network ----------
 
 class _RouterCard extends StatelessWidget {
-  const _RouterCard({required this.controller});
+  const _RouterCard({required this.controller, this.margin = const EdgeInsets.only(top: 12)});
   final AppController controller;
+  final EdgeInsets margin;
 
   @override
   Widget build(BuildContext context) {
@@ -1230,7 +1509,7 @@ class _RouterCard extends StatelessWidget {
     }
 
     return Card(
-      margin: const EdgeInsets.only(top: 12),
+      margin: margin,
       clipBehavior: Clip.antiAlias,
       child: InkWell(
         onTap: open,
@@ -1321,15 +1600,24 @@ class _NetworkCard extends StatelessWidget {
                 Icon(net.$2, size: 20, color: Hue.muted),
                 const SizedBox(width: 8),
                 Text(net.$1, style: t.titleMedium),
-                const Spacer(),
-                AnimatedContainer(
-                  duration: const Duration(milliseconds: 300),
-                  width: 8,
-                  height: 8,
-                  decoration: BoxDecoration(shape: BoxShape.circle, color: condColor),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.end,
+                    children: [
+                      AnimatedContainer(
+                        duration: const Duration(milliseconds: 300),
+                        width: 8,
+                        height: 8,
+                        decoration: BoxDecoration(shape: BoxShape.circle, color: condColor),
+                      ),
+                      const SizedBox(width: 8),
+                      Flexible(
+                        child: Text(condText, style: t.bodyMedium?.copyWith(color: condColor)),
+                      ),
+                    ],
+                  ),
                 ),
-                const SizedBox(width: 8),
-                Text(condText, style: t.bodyMedium?.copyWith(color: condColor)),
               ],
             ),
             AnimatedSize(
@@ -1351,6 +1639,16 @@ class _NetworkCard extends StatelessWidget {
               SelectionMode.auto => tr('只按延遲挑選最快的線路。'),
               SelectionMode.manual => tr('使用你在線路列表點選的線路。'),
             }, style: t.bodySmall?.copyWith(height: 1.5)),
+            if (c.connected) ...[
+              const SizedBox(height: 12),
+              OutlinedButton.icon(
+                onPressed: c.evaluating ? null : c.evaluate,
+                icon: c.evaluating
+                    ? SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: Hue.accent))
+                    : const Icon(Icons.radar, size: 20),
+                label: Text(tr('重新偵測線路')),
+              ),
+            ],
           ],
         ),
       ),

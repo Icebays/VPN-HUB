@@ -312,7 +312,7 @@ class _VpnHubAppState extends State<VpnHubApp> with WidgetsBindingObserver {
             // Pages scroll under the floating bar.
             extendBody: true,
             body: body,
-            bottomNavigationBar: flutterBar ? GlassTabBar(dests: _dest, index: _tab, onSelect: go) : null,
+            bottomNavigationBar: flutterBar ? GlassTabBar(dests: _dest, index: _tab, onSelect: go, fade: _tab != 0 || widget.controller.active == null) : null,
           );
         },
       ),

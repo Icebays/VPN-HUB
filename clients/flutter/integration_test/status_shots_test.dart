@@ -53,6 +53,8 @@ void main() {
       ('off', false, false, Brightness.light, 'zh-Hant', const Size(400, 860)),
       ('hop', true, true, Brightness.light, 'yue', const Size(400, 860)),
       ('small', true, true, Brightness.light, 'zh-Hant', const Size(360, 640)),
+      ('small-en', true, true, Brightness.light, 'en', const Size(360, 640)),
+      ('wide', true, true, Brightness.light, 'en', const Size(1180, 820)),
       ('fold', true, true, Brightness.light, 'zh-Hans', const Size(840, 900)),
     ]) {
       SharedPreferences.setMockInitialValues({});
@@ -110,8 +112,14 @@ void main() {
           ),
         ),
       );
+      Future<void> settle() async {
+        for (var i = 0; i < 8; i++) {
+          await t.pump(const Duration(milliseconds: 120));
+        }
+      }
+
       Future<void> shot(String n) async {
-        for (var i = 0; i < 4; i++) {
+        for (var i = 0; i < 3; i++) {
           await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 300)));
           await t.pump(const Duration(milliseconds: 700));
         }
@@ -129,9 +137,18 @@ void main() {
       expect(find.text('192.168.1.20'), findsOneWidget);
       expect(find.descendant(of: find.byType(StatusCard), matching: find.text(tr('多跳'))), hop ? findsOneWidget : findsNothing);
       // A touch elsewhere on the map closes it.
-      await t.tapAt(t.getTopRight(find.byType(StatusCard)) + const Offset(8, 60));
-      await shot('$name-closed-again');
+      await t.tapAt(t.getTopRight(find.descendant(of: find.byType(StatusCard), matching: find.byType(AnimatedContainer)).first) + const Offset(8, 60));
+      await settle();
       expect(find.text('192.168.1.20'), findsNothing);
+      // The panel, pulled up and down.
+      if (size.width < 720) {
+        await t.fling(find.text(tr(on ? '已受保護' : '未受保護')).first, const Offset(0, -300), 1500);
+        await settle();
+        await shot('$name-large');
+        await t.fling(find.text(tr(on ? '已受保護' : '未受保護')).first, const Offset(0, 500), 3000);
+        await settle();
+        await shot('$name-small');
+      }
     }
     unawaited(core.close(force: true));
   });

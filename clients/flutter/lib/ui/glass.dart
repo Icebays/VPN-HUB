@@ -49,7 +49,11 @@ class GlassAction extends StatelessWidget {
         ),
       );
     }
-    final child = icon == null ? Text(label) : Row(mainAxisSize: MainAxisSize.min, children: [Icon(icon, size: 20), const SizedBox(width: 8), Text(label)]);
+    // Two of these share a row: on a narrow phone a long label shrinks.
+    final child = FittedBox(
+      fit: BoxFit.scaleDown,
+      child: icon == null ? Text(label) : Row(mainAxisSize: MainAxisSize.min, children: [Icon(icon, size: 20), const SizedBox(width: 8), Text(label)]),
+    );
     if (prominent) {
       return FilledButton(
         style: danger ? FilledButton.styleFrom(backgroundColor: Hue.coral, foregroundColor: Colors.white) : null,
@@ -119,7 +123,13 @@ class GlassSegments extends StatelessWidget {
       width: double.infinity,
       child: SegmentedButton<int>(
         showSelectedIcon: false,
-        segments: [for (final (i, l) in labels.indexed) ButtonSegment(value: i, label: Text(l))],
+        segments: [
+          for (final (i, l) in labels.indexed)
+            ButtonSegment(
+              value: i,
+              label: FittedBox(fit: BoxFit.scaleDown, child: Text(l)),
+            ),
+        ],
         selected: {index},
         onSelectionChanged: (v) => onChanged(v.first),
       ),

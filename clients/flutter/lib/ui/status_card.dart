@@ -23,6 +23,7 @@ class StatusCard extends StatelessWidget {
     required this.icon,
     required this.tone,
     required this.text,
+    this.short,
     required this.open,
     required this.onToggle,
   });
@@ -30,6 +31,9 @@ class StatusCard extends StatelessWidget {
   final IconData icon;
   final Color tone;
   final String text;
+
+  /// To show instead while closed, where [text] does not fit.
+  final String? short;
   final bool open;
   final VoidCallback onToggle;
 
@@ -37,12 +41,23 @@ class StatusCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final still = MediaQuery.disableAnimationsOf(context);
     final time = still ? Duration.zero : const Duration(milliseconds: 320);
-    final title = Text(
-      text,
-      maxLines: 1,
-      overflow: TextOverflow.ellipsis,
-      style: Theme.of(context).textTheme.labelLarge?.copyWith(color: Hue.text, fontWeight: FontWeight.w600),
+    final style = Theme.of(context).textTheme.labelLarge?.copyWith(color: Hue.text, fontWeight: FontWeight.w600);
+    return LayoutBuilder(
+      builder: (context, box) {
+        final measure = TextPainter(
+          text: TextSpan(text: text, style: style),
+          textDirection: TextDirection.ltr,
+          textScaler: MediaQuery.textScalerOf(context),
+        )..layout();
+        final fits = open || short == null || measure.width + 68 <= box.maxWidth;
+        measure.dispose();
+        final title = Text(fits ? text : short!, maxLines: 1, overflow: TextOverflow.ellipsis, style: style);
+        return Align(alignment: Alignment.topLeft, child: _shell(time, title));
+      },
     );
+  }
+
+  Widget _shell(Duration time, Widget title) {
     return AnimatedContainer(
       duration: time,
       curve: Curves.easeOutCubic,
@@ -80,7 +95,7 @@ class StatusCard extends StatelessWidget {
                         children: [
                           Icon(icon, size: 18, color: tone),
                           const SizedBox(width: 6),
-                          if (open) Expanded(child: title) else title,
+                          if (open) Expanded(child: title) else Flexible(child: title),
                           const SizedBox(width: 2),
                           Icon(open ? Icons.expand_less : Icons.expand_more, size: 18, color: Hue.muted),
                         ],
