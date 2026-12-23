@@ -6,6 +6,7 @@ import '../models.dart';
 import 'flag.dart';
 import 'glass.dart';
 import 'theme.dart';
+import '../i18n.dart';
 
 /// Multi Hop (advanced): the exit traffic goes on to from the hub, and
 /// what hops on this device.
@@ -56,7 +57,7 @@ class _HopPageState extends State<HopPage> {
     final parts = _domain.text.split(RegExp(r'[\s,，]+'));
     final ok = [for (final p in parts) ?cleanDomain(p)];
     if (ok.isEmpty) {
-      _say('請輸入網域，例如 netflix.com', bad: true);
+      _say(tr('請輸入網域，例如 netflix.com'), bad: true);
       return;
     }
     _domain.clear();
@@ -67,7 +68,7 @@ class _HopPageState extends State<HopPage> {
   Widget build(BuildContext context) {
     final t = Theme.of(context).textTheme;
     return Scaffold(
-      appBar: AppBar(title: const Text('多跳')),
+      appBar: AppBar(title: Text(tr('多跳'))),
       body: ListenableBuilder(
         listenable: c,
         builder: (context, _) {
@@ -75,10 +76,10 @@ class _HopPageState extends State<HopPage> {
           final s = c.settings;
           final e = p?.hopExit;
           if (p == null || !p.hopEnabled) {
-            return const Center(
+            return Center(
               child: Padding(
                 padding: EdgeInsets.all(28),
-                child: Text('管理員未為這個訂閱開啟多跳。', textAlign: TextAlign.center),
+                child: Text(tr('管理員未為這個訂閱開啟多跳。'), textAlign: TextAlign.center),
               ),
             );
           }
@@ -88,42 +89,42 @@ class _HopPageState extends State<HopPage> {
             children: [
               Padding(
                 padding: const EdgeInsets.fromLTRB(4, 4, 4, 14),
-                child: Text('先連到「${p.name}」，再經它去另一個國家的伺服器。網站看到的是出口的國家。', style: t.bodyMedium?.copyWith(height: 1.5)),
+                child: Text(tr('先連到「{}」，再經它去另一個國家的伺服器。網站看到的是出口的國家。', [p.name]), style: t.bodyMedium?.copyWith(height: 1.5)),
               ),
               Card(
                 child: ListTile(
                   leading: FlagIcon(e?.country, width: 32),
-                  title: Text(e == null ? '選擇出口' : _label(e)),
+                  title: Text(e == null ? tr('選擇出口') : _label(e)),
                   subtitle: Text(
                     e == null
-                        ? 'NordVPN、Surfshark 或管理員提供的伺服器'
+                        ? tr('NordVPN、Surfshark 或管理員提供的伺服器')
                         : e.error != null
-                        ? '未能連線：${e.error}'
+                        ? tr('未能連線：{}', [e.error])
                         : !e.ready
-                        ? '準備中'
-                        : '${e.providerLabel}${e.server == null ? '' : '，經 ${e.server}'}',
+                        ? tr('準備中')
+                        : '${e.providerLabel}${e.server == null ? '' : tr('，經 {}', [e.server])}',
                   ),
                   trailing: _busy ? const SizedBox.square(dimension: 20, child: CircularProgressIndicator(strokeWidth: 2)) : const Icon(Icons.chevron_right),
                   onTap: _busy ? null : _pick,
                 ),
               ),
-              const SectionTitle('這部裝置'),
+              SectionTitle(tr('這部裝置')),
               Card(
                 child: RadioGroup<HopMode>(
                   groupValue: s.hopMode,
                   onChanged: (m) => m == null ? null : _mode(m),
-                  child: const Column(
+                  child: Column(
                     children: [
-                      RadioListTile(value: HopMode.all, title: Text('全部經出口'), subtitle: Text('經 VPN 的流量都去出口國家')),
-                      RadioListTile(value: HopMode.only, title: Text('只限以下網域'), subtitle: Text('例如只讓串流網站去出口國家')),
-                      RadioListTile(value: HopMode.except, title: Text('以下網域以外'), subtitle: Text('例如銀行網站留在主機所在地')),
-                      RadioListTile(value: HopMode.off, title: Text('不使用多跳'), subtitle: Text('這部裝置只經主機，其他裝置照用自己的設定')),
+                      RadioListTile(value: HopMode.all, title: Text(tr('全部經出口')), subtitle: Text(tr('經 VPN 的流量都去出口國家'))),
+                      RadioListTile(value: HopMode.only, title: Text(tr('只限以下網域')), subtitle: Text(tr('例如只讓串流網站去出口國家'))),
+                      RadioListTile(value: HopMode.except, title: Text(tr('以下網域以外')), subtitle: Text(tr('例如銀行網站留在主機所在地'))),
+                      RadioListTile(value: HopMode.off, title: Text(tr('不使用多跳')), subtitle: Text(tr('這部裝置只經主機，其他裝置照用自己的設定'))),
                     ],
                   ),
                 ),
               ),
               if (listed) ...[
-                SectionTitle(s.hopMode == HopMode.only ? '經出口的網域' : '不經出口的網域'),
+                SectionTitle(s.hopMode == HopMode.only ? tr('經出口的網域') : tr('不經出口的網域')),
                 Card(
                   child: Column(
                     children: [
@@ -131,10 +132,10 @@ class _HopPageState extends State<HopPage> {
                         ListTile(
                           dense: true,
                           title: Text(d),
-                          subtitle: const Text('包括所有子網域'),
+                          subtitle: Text(tr('包括所有子網域')),
                           trailing: IconButton(
                             icon: Icon(Icons.close, color: Hue.muted),
-                            tooltip: '移除',
+                            tooltip: tr('移除'),
                             onPressed: () => _mode(s.hopMode, [...s.hopDomains]..remove(d)),
                           ),
                         ),
@@ -147,12 +148,12 @@ class _HopPageState extends State<HopPage> {
                                 controller: _domain,
                                 keyboardType: TextInputType.url,
                                 autocorrect: false,
-                                decoration: const InputDecoration(hintText: '例如 netflix.com', isDense: true),
+                                decoration: InputDecoration(hintText: tr('例如 netflix.com'), isDense: true),
                                 onSubmitted: (_) => _addDomain(),
                               ),
                             ),
                             const SizedBox(width: 8),
-                            GlassAction(label: '加入', symbol: 'plus', icon: Icons.add, onPressed: _addDomain),
+                            GlassAction(label: tr('加入'), symbol: 'plus', icon: Icons.add, onPressed: _addDomain),
                           ],
                         ),
                       ),
@@ -162,12 +163,12 @@ class _HopPageState extends State<HopPage> {
                 if (s.hopMode == HopMode.only && s.hopDomains.isEmpty)
                   Padding(
                     padding: const EdgeInsets.fromLTRB(4, 8, 4, 0),
-                    child: Text('未加入網域：暫時沒有流量經出口。', style: t.bodySmall?.copyWith(color: Hue.amber)),
+                    child: Text(tr('未加入網域：暫時沒有流量經出口。'), style: t.bodySmall?.copyWith(color: Hue.amber)),
                   ),
               ],
               Padding(
                 padding: const EdgeInsets.fromLTRB(4, 16, 4, 0),
-                child: Text('多跳會較慢，因為多經一部伺服器。路由器的裝置可以在「路由器 → 裝置」逐部設定。', style: t.bodySmall?.copyWith(color: Hue.muted, height: 1.5)),
+                child: Text(tr('多跳會較慢，因為多經一部伺服器。路由器的裝置可以在「路由器 → 裝置」逐部設定。'), style: t.bodySmall?.copyWith(color: Hue.muted, height: 1.5)),
               ),
             ],
           );
@@ -223,9 +224,9 @@ Future<bool> pickExit(
   try {
     final e = await save(id);
     if (e != null && e.error != null) {
-      say('出口未能連線：${e.error}', bad: true);
+      say(tr('出口未能連線：{}', [e.error]), bad: true);
     } else {
-      say(id.isEmpty ? '已取消多跳' : '已改用 ${label(e ?? list.where((x) => x.id == id).firstOrNull)}');
+      say(id.isEmpty ? tr('已取消多跳') : tr('已改用 {}', [label(e ?? list.where((x) => x.id == id).firstOrNull)]));
     }
     return true;
   } catch (e) {
@@ -262,7 +263,7 @@ class _ExitPickerState extends State<_ExitPicker> {
     return m;
   }();
 
-  String _country(String code) => code.isEmpty ? '自訂出口' : widget.countryName(code);
+  String _country(String code) => code.isEmpty ? tr('自訂出口') : widget.countryName(code);
 
   @override
   Widget build(BuildContext context) {
@@ -274,7 +275,7 @@ class _ExitPickerState extends State<_ExitPicker> {
           if (_byCountry.containsKey(c)) c,
       ];
       if (rec.isNotEmpty) {
-        rows.add('推薦');
+        rows.add(tr('推薦'));
         rows.addAll(rec.map((c) => ('rec', c)));
       }
       for (final region in hopRegions) {
@@ -283,7 +284,7 @@ class _ExitPickerState extends State<_ExitPicker> {
             if (hopRegion(c) == region) c,
         ]..sort((a, b) => a.compareTo(b));
         if (codes.isEmpty) continue;
-        rows.add('$region（${codes.length}）');
+        rows.add('${trAny(region)}（${codes.length}）');
         for (final c in codes) {
           rows.add(('all', c));
           if (_open.contains(c)) rows.addAll(_byCountry[c]!);
@@ -299,21 +300,21 @@ class _ExitPickerState extends State<_ExitPicker> {
     final t = Theme.of(context).textTheme;
     return Scaffold(
       appBar: AppBar(
-        title: Text('選擇出口國家（${_byCountry.length}）'),
-        actions: [if (widget.current != null) TextButton(onPressed: () => Navigator.pop(context, ''), child: const Text('取消多跳'))],
+        title: Text(tr('選擇出口國家（{}）', [_byCountry.length])),
+        actions: [if (widget.current != null) TextButton(onPressed: () => Navigator.pop(context, ''), child: Text(tr('取消多跳')))],
       ),
       body: Column(
         children: [
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
             child: TextField(
-              decoration: const InputDecoration(prefixIcon: Icon(Icons.search), hintText: '搜尋國家或城市', isDense: true),
+              decoration: InputDecoration(prefixIcon: Icon(Icons.search), hintText: tr('搜尋國家或城市'), isDense: true),
               onChanged: (v) => setState(() => _q = v),
             ),
           ),
           Expanded(
             child: rows.isEmpty
-                ? const Center(child: Text('沒有符合的出口'))
+                ? Center(child: Text(tr('沒有符合的出口')))
                 : ListView.builder(
                     itemCount: rows.length,
                     itemBuilder: (context, i) => switch (rows[i]) {
@@ -344,8 +345,11 @@ class _ExitPickerState extends State<_ExitPicker> {
       title: Text(_country(code)),
       subtitle: Text(
         many
-            ? '${list.length} 個地點${best.load == null ? '' : ' · 最低負載 ${best.load}%'}'
-            : '${best.providerLabel}${best.load == null ? '' : ' · 負載 ${best.load}%'}',
+            ? tr('{} 個地點{}', [
+                list.length,
+                best.load == null ? '' : tr(' · 最低負載 {}%', [best.load]),
+              ])
+            : '${best.providerLabel}${best.load == null ? '' : tr(' · 負載 {}%', [best.load])}',
       ),
       selected: here,
       trailing: Row(
@@ -354,7 +358,7 @@ class _ExitPickerState extends State<_ExitPicker> {
           if (here) Icon(Icons.check, color: Hue.accent),
           if (many && keyed == 'all')
             IconButton(
-              tooltip: open ? '收起城市' : '顯示城市',
+              tooltip: open ? tr('收起城市') : tr('顯示城市'),
               icon: Icon(open ? Icons.expand_less : Icons.expand_more),
               onPressed: () => setState(() => open ? _open.remove(code) : _open.add(code)),
             ),
@@ -371,7 +375,7 @@ class _ExitPickerState extends State<_ExitPicker> {
       contentPadding: EdgeInsets.only(left: nested ? 64 : 16, right: 16),
       leading: nested ? null : FlagIcon(e.country, width: 32),
       title: Text(nested ? city : widget.label(e)),
-      subtitle: Text('${e.providerLabel}${e.load == null ? '' : ' · 負載 ${e.load}%'}${e.ready ? '' : ' · 準備中'}'),
+      subtitle: Text('${e.providerLabel}${e.load == null ? '' : tr(' · 負載 {}%', [e.load])}${e.ready ? '' : tr(' · 準備中')}'),
       trailing: sel ? Icon(Icons.check, color: Hue.accent) : null,
       selected: sel,
       onTap: () => Navigator.pop(context, e.id),

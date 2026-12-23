@@ -377,7 +377,7 @@ func domainWarning(ctx context.Context, domain, publicHost string) string {
 	defer cancel()
 	ips, err := net.DefaultResolver.LookupNetIP(ctx, "ip", domain)
 	if err != nil || len(ips) == 0 {
-		return "查不到 " + domain + " 的 DNS 記錄。新的分享鏈接會用這個網域，請先把它指向這部伺服器。"
+		return fmt.Sprintf("查不到 %s 的 DNS 記錄。新的分享鏈接會用這個網域，請先把它指向這部伺服器。", domain)
 	}
 	want, err := netip.ParseAddr(publicHost)
 	if err != nil {
@@ -390,7 +390,7 @@ func domainWarning(ctx context.Context, domain, publicHost string) string {
 		}
 		got = append(got, ip.Unmap().String())
 	}
-	return domain + " 現在指向 " + strings.Join(got, "、") + "，不是 " + publicHost + "。如果沒有用 CDN，請更改 DNS 記錄。"
+	return fmt.Sprintf("%s 現在指向 %s，不是 %s。如果沒有用 CDN，請更改 DNS 記錄。", domain, strings.Join(got, "、"), publicHost)
 }
 
 // handleTLSPut checks a pasted or uploaded certificate and, unless

@@ -1,4 +1,5 @@
 import Flutter
+import Network
 import NetworkExtension
 import UIKit
 
@@ -56,6 +57,8 @@ final class VpnCorePlugin: NSObject, FlutterPlugin, FlutterStreamHandler {
       loadManager { m in
         result(Self.statusName(m?.connection.status ?? .disconnected))
       }
+    case "directTrace":
+      DirectTrace.ask { body in DispatchQueue.main.async { result(body) } }
     default:
       result(FlutterMethodNotImplemented)
     }
@@ -230,5 +233,60 @@ final class VpnCorePlugin: NSObject, FlutterPlugin, FlutterStreamHandler {
     case .disconnecting: return "stopping"
     default: return "stopped"
     }
+  }
+}
+
+/// Asks Cloudflare's trace what this network's own address is. While the
+/// VPN is up, the app's traffic goes through the tunnel like any other
+/// app's, so this connection keeps off it (a tunnel is of type "other").
+enum DirectTrace {
+  static func ask(_ done: @escaping (String?) -> Void) {
+    // The second needs no DNS, which may only answer inside the tunnel.
+    ask("www.cloudflare.com", name: "www.cloudflare.com") { body in
+      if let body { done(body) } else { ask("1.1.1.1", name: "one.one.one.one", done) }
+    }
+  }
+
+  private static func ask(_ host: String, name: String, _ done: @escaping (String?) -> Void) {
+    let queue = DispatchQueue(label: "vpnhub.trace")
+    let tls = NWProtocolTLS.Options()
+    sec_protocol_options_set_tls_server_name(tls.securityProtocolOptions, name)
+    let how = NWParameters(tls: tls)
+    how.prohibitedInterfaceTypes = [.other, .loopback]
+    let link = NWConnection(host: NWEndpoint.Host(host), port: 443, using: how)
+    var got = Data()
+    var over = false
+    func finish(_ body: String?) {
+      if over { return }
+      over = true
+      link.cancel()
+      done(body)
+    }
+    func read() {
+      link.receive(minimumIncompleteLength: 1, maximumLength: 16_384) { data, _, end, error in
+        if let data { got.append(data) }
+        if end || error != nil || got.count > 65_536 {
+          let text = String(decoding: got, as: UTF8.self)
+          finish(text.hasPrefix("HTTP/1.1 200") ? text : nil)
+        } else {
+          read()
+        }
+      }
+    }
+    link.stateUpdateHandler = { state in
+      switch state {
+      case .ready:
+        let ask = "GET /cdn-cgi/trace HTTP/1.1\r\nHost: \(name)\r\nUser-Agent: vpnhub-app/1.0\r\nConnection: close\r\n\r\n"
+        link.send(content: Data(ask.utf8), completion: .contentProcessed { error in
+          if error != nil { finish(nil) } else { read() }
+        })
+      case .failed, .cancelled:
+        finish(nil)
+      default:
+        break
+      }
+    }
+    link.start(queue: queue)
+    queue.asyncAfter(deadline: .now() + 5) { finish(nil) }
   }
 }

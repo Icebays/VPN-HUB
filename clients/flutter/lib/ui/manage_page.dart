@@ -13,6 +13,7 @@ import 'nfc_sheet.dart';
 import 'passkey_flow.dart';
 import 'router_page.dart';
 import 'theme.dart';
+import '../i18n.dart';
 
 /// The 管理 tab: VPN-HUB servers (signed in with the panel's admin
 /// account) and paired VPN-HUB routers.
@@ -31,8 +32,8 @@ class ManagePage extends StatelessWidget {
         return ListView(
           padding: EdgeInsets.fromLTRB(18, 10, 18, MediaQuery.paddingOf(context).bottom + 28),
           children: [
-            const PageTitle('管理'),
-            const SectionTitle('伺服器'),
+            PageTitle(tr('管理')),
+            SectionTitle(tr('伺服器')),
             Card(
               clipBehavior: Clip.antiAlias,
               child: Column(
@@ -41,7 +42,7 @@ class ManagePage extends StatelessWidget {
                     ListTile(
                       leading: Icon(Icons.dns, color: s.token.isEmpty || s.expired ? Hue.amber : Hue.accent),
                       title: Text(s.name),
-                      subtitle: Text(s.token.isEmpty || s.expired ? '登入已過期，按這裏重新登入' : '${s.username} · ${Uri.parse(s.url).host}'),
+                      subtitle: Text(s.token.isEmpty || s.expired ? tr('登入已過期，按這裏重新登入') : '${s.username} · ${Uri.parse(s.url).host}'),
                       trailing: const Icon(Icons.chevron_right),
                       onTap: () => Navigator.of(context).push(
                         MaterialPageRoute<void>(
@@ -51,7 +52,7 @@ class ManagePage extends StatelessWidget {
                     ),
                   ListTile(
                     leading: Icon(Icons.add_circle, color: Hue.accent),
-                    title: const Text('新增伺服器'),
+                    title: Text(tr('新增伺服器')),
                     onTap: () => showSignIn(context, controller),
                   ),
                 ],
@@ -59,9 +60,9 @@ class ManagePage extends StatelessWidget {
             ),
             Padding(
               padding: const EdgeInsets.fromLTRB(6, 8, 6, 0),
-              child: Text('用管理面板的用戶名和密碼登入任何 VPN-HUB 伺服器（Linux、Docker、OpenWrt），在 App 查看狀態、管理用戶、換端口、更新和更改密碼。', style: t.bodySmall?.copyWith(height: 1.5)),
+              child: Text(tr('用管理面板的用戶名和密碼登入任何 VPN-HUB 伺服器（Linux、Docker、OpenWrt），在 App 查看狀態、管理用戶、換端口、更新和更改密碼。'), style: t.bodySmall?.copyWith(height: 1.5)),
             ),
-            const SectionTitle('路由器'),
+            SectionTitle(tr('路由器')),
             Card(
               clipBehavior: Clip.antiAlias,
               child: Column(
@@ -70,32 +71,33 @@ class ManagePage extends StatelessWidget {
                     ListTile(
                       leading: Icon(Icons.router, color: Hue.ok),
                       title: Text(r.name),
-                      subtitle: Text('${r.host} · 已配對'),
+                      subtitle: Text(tr('{} · 已配對', [r.host])),
                       trailing: const Icon(Icons.chevron_right),
-                      onTap: () => Navigator.of(context).push(
-                        MaterialPageRoute<void>(
-                          builder: (_) => RouterPage(controller: controller, router: r),
-                        ),
-                      ),
+                      onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => routerPage(controller, r))),
                     ),
                   if (controller.routers.isEmpty)
                     ListTile(
                       leading: Icon(Icons.router_outlined, color: Hue.muted),
-                      title: const Text('未有配對路由器'),
-                      subtitle: const Text('VPN-HUB 路由器要先和這部裝置配對，才可以在 App 查看線路、切換節點和設定每部裝置的上網方式。只需配對一次。'),
+                      title: Text(tr('未有配對路由器')),
+                      subtitle: Text(tr('VPN-HUB 路由器要先和這部裝置配對，才可以在 App 查看線路、切換節點和設定每部裝置的上網方式。只需配對一次。')),
                       isThreeLine: true,
                     ),
                   if (unpaired)
                     ListTile(
                       leading: Icon(Icons.link, color: Hue.accent),
-                      title: Text('配對「${lan.name}」'),
-                      subtitle: Text('已在這個網絡找到（${lan.host}），用路由器管理密碼配對'),
-                      onTap: () => showPairDialog(context, controller, lan),
+                      title: Text(lan.setup ? tr('設定新路由器') : tr('配對「{}」', [lan.name])),
+                      subtitle: Text(lan.setup ? (lan.model.isEmpty ? lan.host : lan.model) : tr('已在這個網絡找到（{}），用路由器管理密碼配對', [lan.host])),
+                      onTap: () async {
+                        final r = await showPairDialog(context, controller, lan);
+                        if (r != null && lan.setup && context.mounted) {
+                          await Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => routerPage(controller, r)));
+                        }
+                      },
                     )
                   else if (controller.routers.isEmpty)
                     ListTile(
                       leading: Icon(Icons.wifi, color: Hue.muted),
-                      subtitle: const Text('連上 VPN-HUB 路由器的 Wi-Fi 後，這裡和連接頁會出現配對按鈕。'),
+                      subtitle: Text(tr('連上 VPN-HUB 路由器的 Wi-Fi 後，這裡和連接頁會出現配對按鈕。')),
                     ),
                 ],
               ),
@@ -159,11 +161,11 @@ class _SignInDialogState extends State<_SignInDialog> {
         final ok = await showDialog<bool>(
           context: context,
           builder: (ctx) => AlertDialog(
-            title: const Text('信任這部伺服器的憑證？'),
-            content: SelectableText('這部伺服器用自簽憑證。請確認以下指紋和安裝時顯示的「Panel cert … SHA-256」相同：\n\n${e.fingerprint}'),
+            title: Text(tr('信任這部伺服器的憑證？')),
+            content: SelectableText(tr('這部伺服器用自簽憑證。請確認以下指紋和安裝時顯示的「Panel cert … SHA-256」相同：\n\n{}', [e.fingerprint])),
             actions: [
-              TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('取消')),
-              FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('信任並登入')),
+              TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text(tr('取消'))),
+              FilledButton(onPressed: () => Navigator.pop(ctx, true), child: Text(tr('信任並登入'))),
             ],
           ),
         );
@@ -180,7 +182,7 @@ class _SignInDialogState extends State<_SignInDialog> {
   @override
   Widget build(BuildContext context) {
     return AlertDialog(
-      title: Text(widget.server == null ? '新增伺服器' : '重新登入'),
+      title: Text(widget.server == null ? tr('新增伺服器') : tr('重新登入')),
       content: SizedBox(
         width: 380,
         child: SingleChildScrollView(
@@ -193,33 +195,33 @@ class _SignInDialogState extends State<_SignInDialog> {
                 enabled: widget.server == null,
                 keyboardType: TextInputType.url,
                 autocorrect: false,
-                decoration: const InputDecoration(labelText: '面板網址', hintText: 'https://203.0.113.10:8443/xxxx/'),
+                decoration: InputDecoration(labelText: tr('面板網址'), hintText: 'https://203.0.113.10:8443/xxxx/'),
               ),
               const SizedBox(height: 10),
               TextField(
                 controller: _user,
                 autocorrect: false,
-                decoration: const InputDecoration(labelText: '用戶名'),
+                decoration: InputDecoration(labelText: tr('用戶名')),
               ),
               const SizedBox(height: 10),
               TextField(
                 controller: _pw,
                 obscureText: true,
-                decoration: const InputDecoration(labelText: '密碼'),
+                decoration: InputDecoration(labelText: tr('密碼')),
                 onSubmitted: (_) => _busy ? null : _submit(),
               ),
               const SizedBox(height: 12),
-              Text('安裝伺服器時畫面顯示的「Admin panel」網址、用戶名和密碼。App 不會保存密碼，只保存 90 日有效的登入憑證。', style: Theme.of(context).textTheme.bodySmall?.copyWith(height: 1.5)),
+              Text(tr('安裝伺服器時畫面顯示的「Admin panel」網址、用戶名和密碼。App 不會保存密碼，只保存 90 日有效的登入憑證。'), style: Theme.of(context).textTheme.bodySmall?.copyWith(height: 1.5)),
               if (_error != null) ...[const SizedBox(height: 10), Text(_error!, style: TextStyle(color: Hue.coral))],
             ],
           ),
         ),
       ),
       actions: [
-        TextButton(onPressed: _busy ? null : () => Navigator.pop(context), child: const Text('取消')),
+        TextButton(onPressed: _busy ? null : () => Navigator.pop(context), child: Text(tr('取消'))),
         FilledButton(
           onPressed: _busy ? null : _submit,
-          child: _busy ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2)) : const Text('登入'),
+          child: _busy ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2)) : Text(tr('登入')),
         ),
       ],
     );
@@ -244,10 +246,10 @@ DateTime? _time(Object? s) {
 
 String _ago(DateTime t) {
   final d = DateTime.now().difference(t);
-  if (d.inMinutes < 1) return '剛剛';
-  if (d.inHours < 1) return '${d.inMinutes} 分鐘前';
-  if (d.inDays < 1) return '${d.inHours} 小時前';
-  return '${d.inDays} 日前';
+  if (d.inMinutes < 1) return tr('剛剛');
+  if (d.inHours < 1) return tr('{} 分鐘前', [d.inMinutes]);
+  if (d.inDays < 1) return tr('{} 小時前', [d.inHours]);
+  return tr('{} 日前', [d.inDays]);
 }
 
 String _protoName(Object? p) => switch (p) {
@@ -299,7 +301,7 @@ mixin _Calls<T extends StatefulWidget> on State<T> {
           title: Text(title),
           content: Text(body),
           actions: [
-            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('取消')),
+            TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text(tr('取消'))),
             FilledButton(onPressed: () => Navigator.pop(ctx, true), child: Text(ok)),
           ],
         ),
@@ -395,7 +397,7 @@ class _ServerPageState extends State<ServerPage> with _Calls<ServerPage> {
     await act(() async {
       await api('PUT', '/api/settings', next);
       await _load();
-    }, '已套用');
+    }, tr('已套用'));
     if (mounted) setState(() => _working = false);
   }
 
@@ -404,28 +406,28 @@ class _ServerPageState extends State<ServerPage> with _Calls<ServerPage> {
     await act(() async {
       await api('POST', '/api/rotate', {'proto': proto});
       await _load();
-    }, proto.isEmpty ? '已為所有協議換上新端口' : '已為 ${_protoName(proto)} 換上新端口');
+    }, proto.isEmpty ? tr('已為所有協議換上新端口') : tr('已為 {} 換上新端口', [_protoName(proto)]));
     if (mounted) setState(() => _working = false);
   }
 
   Future<void> _updateAction(String when) async {
-    if (when == 'now' && !await confirm('現在更新伺服器？', '服務會中斷幾秒，已連接的用戶會自動重連。', '立即更新')) return;
+    if (when == 'now' && !await confirm(tr('現在更新伺服器？'), tr('服務會中斷幾秒，已連接的用戶會自動重連。'), tr('立即更新'))) return;
     await act(
       () async {
         final u = await api('POST', when == 'check' ? '/api/update/check' : '/api/update/apply', when == 'check' ? const {} : {'when': when});
         if (mounted) setState(() => _update = u as Map<String, dynamic>?);
       },
       switch (when) {
-        'now' => '正在更新，伺服器會自動重新啟動',
-        'tonight' => '已排程，將在維護時段安裝',
-        'cancel' => '已取消排程',
+        'now' => tr('正在更新，伺服器會自動重新啟動'),
+        'tonight' => tr('已排程，將在維護時段安裝'),
+        'cancel' => tr('已取消排程'),
         _ => null,
       },
     );
   }
 
   Future<void> _forget() async {
-    if (!await confirm('從這部裝置移除「${server.name}」？', '只會刪除這部裝置的登入資料，不會改動伺服器。', '移除')) return;
+    if (!await confirm(tr('從這部裝置移除「{}」？', [server.name]), tr('只會刪除這部裝置的登入資料，不會改動伺服器。'), tr('移除'))) return;
     await c.forgetServer(server);
     if (mounted) Navigator.of(context).pop();
   }
@@ -446,8 +448,8 @@ class _ServerPageState extends State<ServerPage> with _Calls<ServerPage> {
               Card(
                 child: ListTile(
                   leading: Icon(Icons.lock, color: Hue.amber),
-                  title: const Text('登入已過期或管理員密碼已更改'),
-                  trailing: FilledButton(onPressed: _signIn, child: const Text('重新登入')),
+                  title: Text(tr('登入已過期或管理員密碼已更改')),
+                  trailing: FilledButton(onPressed: _signIn, child: Text(tr('重新登入'))),
                 ),
               )
             else if (_error != null)
@@ -455,7 +457,7 @@ class _ServerPageState extends State<ServerPage> with _Calls<ServerPage> {
                 child: ListTile(
                   leading: Icon(Icons.wifi_off, color: Hue.coral),
                   title: Text(_error!),
-                  trailing: TextButton(onPressed: _load, child: const Text('再試')),
+                  trailing: TextButton(onPressed: _load, child: Text(tr('再試'))),
                 ),
               ),
             if (s == null && _error == null && !expired)
@@ -469,7 +471,7 @@ class _ServerPageState extends State<ServerPage> with _Calls<ServerPage> {
               child: TextButton.icon(
                 onPressed: _forget,
                 icon: Icon(Icons.delete_outline, color: Hue.coral),
-                label: Text('從這部裝置移除', style: TextStyle(color: Hue.coral)),
+                label: Text(tr('從這部裝置移除'), style: TextStyle(color: Hue.coral)),
               ),
             ),
           ],
@@ -488,13 +490,13 @@ class _ServerPageState extends State<ServerPage> with _Calls<ServerPage> {
     final direct = s['direct_mode'] == true;
     final rot = (_settings?['rotation'] as Map<String, dynamic>?) ?? const {};
     final alerts = <(String, String, bool)>[
-      if (!running) ('sing-box 沒有運行', ((s['sing_box'] as Map?)?['last_error'] as String?) ?? '代理服務已停止，用戶暫時無法連接。', true),
-      if ((s['firewall_error'] as String?)?.isNotEmpty == true) ('防火牆規則套用失敗', s['firewall_error'] as String, true),
+      if (!running) (tr('sing-box 沒有運行'), ((s['sing_box'] as Map?)?['last_error'] as String?) ?? tr('代理服務已停止，用戶暫時無法連接。'), true),
+      if ((s['firewall_error'] as String?)?.isNotEmpty == true) (tr('防火牆規則套用失敗'), s['firewall_error'] as String, true),
       for (final a in (((s['health'] as Map?)?['alerts'] as List?) ?? const []).cast<Map<String, dynamic>>())
         switch (a['kind']) {
-          'server' => ('伺服器 IP 可能被封鎖', '${a['users']} 位用戶回報完全無法連接。如持續發生，請更換伺服器 IP。', true),
-          'protocol' => ('${_protoName(a['proto'])} 可能被識別', '${a['users']} 位用戶回報這個協議的所有端口都無法連接，已自動換端口。', false),
-          _ => ('${_protoName(a['proto'])} 有端口被封', '${a['users']} 位用戶回報，已換上新端口。', false),
+          'server' => (tr('伺服器 IP 可能被封鎖'), tr('{} 位用戶回報完全無法連接。如持續發生，請更換伺服器 IP。', [a['users']]), true),
+          'protocol' => (tr('{} 可能被識別', [_protoName(a['proto'])]), tr('{} 位用戶回報這個協議的所有端口都無法連接，已自動換端口。', [a['users']]), false),
+          _ => (tr('{} 有端口被封', [_protoName(a['proto'])]), tr('{} 位用戶回報，已換上新端口。', [a['users']]), false),
         },
     ];
     final u = _update;
@@ -509,7 +511,7 @@ class _ServerPageState extends State<ServerPage> with _Calls<ServerPage> {
                 children: [
                   Icon(running ? Icons.verified_user : Icons.gpp_bad, color: running ? Hue.ok : Hue.coral),
                   const SizedBox(width: 10),
-                  Expanded(child: Text(running ? '運行中' : '代理服務已停止', style: t.titleMedium)),
+                  Expanded(child: Text(running ? tr('運行中') : tr('代理服務已停止'), style: t.titleMedium)),
                   Text('${s['version'] ?? ''}', style: t.bodySmall),
                 ],
               ),
@@ -519,9 +521,9 @@ class _ServerPageState extends State<ServerPage> with _Calls<ServerPage> {
                 runSpacing: 6,
                 children: [
                   Tag('${s['public_host'] ?? ''}'),
-                  Tag('${_users.length} 位用戶，${online.length} 位在線', color: Hue.text),
+                  Tag(tr('{} 位用戶，{} 位在線', [_users.length, online.length]), color: Hue.text),
                   if (online.isNotEmpty) Tag('↑ ${_bytes(up)}/s ↓ ${_bytes(down)}/s', color: Hue.ok),
-                  if (!direct && next != null) Tag('${next.difference(DateTime.now()).inMinutes.clamp(0, 99999)} 分鐘後換端口'),
+                  if (!direct && next != null) Tag(tr('{} 分鐘後換端口', [next.difference(DateTime.now()).inMinutes.clamp(0, 99999)])),
                 ],
               ),
             ],
@@ -529,7 +531,7 @@ class _ServerPageState extends State<ServerPage> with _Calls<ServerPage> {
         ),
       ),
       if (alerts.isNotEmpty) ...[
-        const SectionTitle('提示'),
+        SectionTitle(tr('提示')),
         Card(
           child: Column(
             children: [
@@ -544,8 +546,8 @@ class _ServerPageState extends State<ServerPage> with _Calls<ServerPage> {
         ),
       ],
       SectionTitle(
-        '用戶',
-        trailing: TextButton.icon(onPressed: _addUser, icon: const Icon(Icons.person_add_alt, size: 18), label: const Text('新增')),
+        tr('用戶'),
+        trailing: TextButton.icon(onPressed: _addUser, icon: const Icon(Icons.person_add_alt, size: 18), label: Text(tr('新增'))),
       ),
       Card(
         clipBehavior: Clip.antiAlias,
@@ -574,15 +576,15 @@ class _ServerPageState extends State<ServerPage> with _Calls<ServerPage> {
                     )
                     .then((_) => _load(quiet: true)),
               ),
-            if (_users.isEmpty) const ListTile(title: Text('還沒有用戶')),
+            if (_users.isEmpty) ListTile(title: Text(tr('還沒有用戶'))),
           ],
         ),
       ),
       SectionTitle(
-        '端口和協議',
+        tr('端口和協議'),
         trailing: direct
             ? null
-            : TextButton.icon(onPressed: _working ? null : () => _rotate(''), icon: const Icon(Icons.sync, size: 18), label: const Text('全部換端口')),
+            : TextButton.icon(onPressed: _working ? null : () => _rotate(''), icon: const Icon(Icons.sync, size: 18), label: Text(tr('全部換端口'))),
       ),
       Card(
         clipBehavior: Clip.antiAlias,
@@ -593,14 +595,19 @@ class _ServerPageState extends State<ServerPage> with _Calls<ServerPage> {
                 title: Text('${p['name'] ?? _protoName(p['proto'])}'),
                 subtitle: Text(
                   p['enabled'] == false
-                      ? '已停用'
-                      : '端口 ${((p['current'] as List?) ?? const []).cast<Map<String, dynamic>>().map((r) => r['start'] == r['end'] ? '${r['start']}' : '${r['start']}–${r['end']}').join('、')}',
+                      ? tr('已停用')
+                      : tr('端口 {}', [
+                          ((p['current'] as List?) ?? const [])
+                              .cast<Map<String, dynamic>>()
+                              .map((r) => r['start'] == r['end'] ? '${r['start']}' : '${r['start']}–${r['end']}')
+                              .join('、'),
+                        ]),
                 ),
                 trailing: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     if (p['enabled'] != false && !direct)
-                      IconButton(tooltip: '立即換端口', onPressed: _working ? null : () => _rotate('${p['proto']}'), icon: const Icon(Icons.sync)),
+                      IconButton(tooltip: tr('立即換端口'), onPressed: _working ? null : () => _rotate('${p['proto']}'), icon: const Icon(Icons.sync)),
                     GlassSwitch(
                       value: p['enabled'] != false,
                       onChanged: _working || _settings == null
@@ -631,21 +638,21 @@ class _ServerPageState extends State<ServerPage> with _Calls<ServerPage> {
               GlassSwitchTile(
                 value: rot['enabled'] != false,
                 onChanged: (v) => _put('rotation', 'enabled', v),
-                title: const Text('定時自動換端口'),
-                subtitle: Text('間隔 ${rot['interval'] ?? ''}'),
+                title: Text(tr('定時自動換端口')),
+                subtitle: Text(tr('間隔 {}', [rot['interval'] ?? ''])),
               ),
               ListTile(
-                title: const Text('換端口間隔'),
+                title: Text(tr('換端口間隔')),
                 trailing: DropdownButton<String>(
                   value: const ['1h0m0s', '3h0m0s', '6h0m0s', '12h0m0s', '24h0m0s', '48h0m0s'].contains(rot['interval']) ? rot['interval'] as String : null,
                   hint: Text('${rot['interval'] ?? ''}'),
-                  items: const [
-                    DropdownMenuItem(value: '1h0m0s', child: Text('1 小時')),
-                    DropdownMenuItem(value: '3h0m0s', child: Text('3 小時')),
-                    DropdownMenuItem(value: '6h0m0s', child: Text('6 小時')),
-                    DropdownMenuItem(value: '12h0m0s', child: Text('12 小時')),
-                    DropdownMenuItem(value: '24h0m0s', child: Text('1 日')),
-                    DropdownMenuItem(value: '48h0m0s', child: Text('2 日')),
+                  items: [
+                    DropdownMenuItem(value: '1h0m0s', child: Text(tr('1 小時'))),
+                    DropdownMenuItem(value: '3h0m0s', child: Text(tr('3 小時'))),
+                    DropdownMenuItem(value: '6h0m0s', child: Text(tr('6 小時'))),
+                    DropdownMenuItem(value: '12h0m0s', child: Text(tr('12 小時'))),
+                    DropdownMenuItem(value: '24h0m0s', child: Text(tr('1 日'))),
+                    DropdownMenuItem(value: '48h0m0s', child: Text(tr('2 日'))),
                   ],
                   onChanged: _working ? null : (v) => v == null ? null : _put('rotation', 'interval', v),
                 ),
@@ -653,11 +660,11 @@ class _ServerPageState extends State<ServerPage> with _Calls<ServerPage> {
               GlassSwitchTile(
                 value: rot['auto_rotate_on_report'] != false,
                 onChanged: (v) => _put('rotation', 'auto_rotate_on_report', v),
-                title: const Text('收到封鎖回報時立即換'),
+                title: Text(tr('收到封鎖回報時立即換')),
               ),
               ListTile(
-                title: const Text('端口範圍'),
-                subtitle: Text('${rot['port_min']}–${rot['port_max']}，每個協議同時開 ${rot['ports_per_protocol']} 個'),
+                title: Text(tr('端口範圍')),
+                subtitle: Text(tr('{}–{}，每個協議同時開 {} 個', [rot['port_min'], rot['port_max'], rot['ports_per_protocol']])),
                 trailing: const Icon(Icons.edit_outlined),
                 onTap: _editRange,
               ),
@@ -669,8 +676,8 @@ class _ServerPageState extends State<ServerPage> with _Calls<ServerPage> {
       Card(
         child: ListTile(
           leading: Icon(Icons.report_outlined, color: Hue.amber),
-          title: const Text('封鎖回報'),
-          subtitle: Text('24 小時內 ${(s['health'] as Map?)?['reports_24h'] ?? 0} 次'),
+          title: Text(tr('封鎖回報')),
+          subtitle: Text(tr('24 小時內 {} 次', [(s['health'] as Map?)?['reports_24h'] ?? 0])),
           trailing: const Icon(Icons.chevron_right),
           onTap: () => Navigator.of(context).push(
             MaterialPageRoute<void>(
@@ -679,7 +686,7 @@ class _ServerPageState extends State<ServerPage> with _Calls<ServerPage> {
           ),
         ),
       ),
-      const SectionTitle('軟件更新'),
+      SectionTitle(tr('軟件更新')),
       Card(
         child: Padding(
           padding: const EdgeInsets.all(16),
@@ -687,11 +694,11 @@ class _ServerPageState extends State<ServerPage> with _Calls<ServerPage> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               if (u == null)
-                Text(_updateNote ?? '讀取中…', style: t.bodySmall)
+                Text(_updateNote ?? tr('讀取中…'), style: t.bodySmall)
               else ...[
                 Text(_updateHead(u), style: t.titleSmall),
                 const SizedBox(height: 4),
-                Text('目前版本 ${u['current'] ?? ''}', style: t.bodySmall),
+                Text(tr('目前版本 {}', [u['current'] ?? '']), style: t.bodySmall),
                 if (u['can_apply'] == false && u['kind'] != 'none' && u['reason'] != null) Text('${u['reason']}', style: t.bodySmall),
                 if ((u['error'] as String?)?.isNotEmpty == true) Text('${u['error']}', style: TextStyle(color: Hue.coral)),
                 const SizedBox(height: 10),
@@ -700,13 +707,13 @@ class _ServerPageState extends State<ServerPage> with _Calls<ServerPage> {
                   runSpacing: 8,
                   children: [
                     if (u['kind'] != null && u['kind'] != 'none' && u['can_apply'] == true && u['state'] != 'installing' && u['state'] != 'restarting') ...[
-                      FilledButton(onPressed: () => _updateAction('now'), child: const Text('立即更新')),
+                      FilledButton(onPressed: () => _updateAction('now'), child: Text(tr('立即更新'))),
                       if (u['scheduled_at'] != null && _time(u['scheduled_at']) != null)
-                        OutlinedButton(onPressed: () => _updateAction('cancel'), child: const Text('取消排程'))
+                        OutlinedButton(onPressed: () => _updateAction('cancel'), child: Text(tr('取消排程')))
                       else if (u['kind'] == 'major')
-                        OutlinedButton(onPressed: () => _updateAction('tonight'), child: const Text('在維護時段更新')),
+                        OutlinedButton(onPressed: () => _updateAction('tonight'), child: Text(tr('在維護時段更新'))),
                     ],
-                    OutlinedButton(onPressed: () => _updateAction('check'), child: const Text('檢查更新')),
+                    OutlinedButton(onPressed: () => _updateAction('check'), child: Text(tr('檢查更新'))),
                   ],
                 ),
               ],
@@ -714,21 +721,21 @@ class _ServerPageState extends State<ServerPage> with _Calls<ServerPage> {
           ),
         ),
       ),
-      const SectionTitle('管理員'),
+      SectionTitle(tr('管理員')),
       Card(
         child: Column(
           children: [
             ListTile(
               leading: const Icon(Icons.key),
-              title: const Text('更改管理員密碼'),
-              subtitle: Text('登入帳號：${server.username}'),
+              title: Text(tr('更改管理員密碼')),
+              subtitle: Text(tr('登入帳號：{}', [server.username])),
               trailing: const Icon(Icons.chevron_right),
               onTap: _changePassword,
             ),
             ListTile(
               leading: const Icon(Icons.fingerprint),
-              title: const Text('通行密鑰（二步驗證）'),
-              subtitle: const Text('登入時在密碼之後用通行密鑰確認'),
+              title: Text(tr('通行密鑰（二步驗證）')),
+              subtitle: Text(tr('登入時在密碼之後用通行密鑰確認')),
               trailing: const Icon(Icons.chevron_right),
               onTap: () => Navigator.of(context).push(
                 MaterialPageRoute<void>(
@@ -743,23 +750,26 @@ class _ServerPageState extends State<ServerPage> with _Calls<ServerPage> {
   }
 
   String _userLine(Map<String, dynamic> u) {
-    if (u['enabled'] == false) return '已停用';
-    if (u['active'] == false) return '已過期';
+    if (u['enabled'] == false) return tr('已停用');
+    if (u['active'] == false) return tr('已過期');
     final live = (u['live'] as Map?) ?? const {};
     if (live['online'] == true) {
-      return '在線 · ${((live['protocols'] as List?) ?? const []).join('、')} · ↓ ${_bytes(live['down_bps'] as num?)}/s';
+      return tr('在線 · {} · ↓ {}/s', [((live['protocols'] as List?) ?? const []).join('、'), _bytes(live['down_bps'] as num?)]);
     }
     final seen = _time(u['last_seen']);
     final total = ((live['upload'] ?? u['upload'] ?? 0) as num) + ((live['download'] ?? u['download'] ?? 0) as num);
-    return '共 ${_bytes(total)}${seen == null ? '' : ' · 最後連線 ${_ago(seen)}'}';
+    return tr('共 {}{}', [
+      _bytes(total),
+      seen == null ? '' : tr(' · 最後連線 {}', [_ago(seen)]),
+    ]);
   }
 
   String _updateHead(Map<String, dynamic> u) {
-    if (u['state'] == 'installing') return '正在下載並安裝 ${u['latest']}…';
-    if (u['state'] == 'restarting') return '已安裝 ${u['latest']}，正在重新啟動…';
+    if (u['state'] == 'installing') return tr('正在下載並安裝 {}…', [u['latest']]);
+    if (u['state'] == 'restarting') return tr('已安裝 {}，正在重新啟動…', [u['latest']]);
     final kind = u['kind'];
-    if (kind == null || kind == 'none') return u['latest'] == null ? '按「檢查更新」查看新版本' : '已是最新版本';
-    return '${u['latest']} ${kind == 'hotfix' ? '修正版' : '功能更新'}可用';
+    if (kind == null || kind == 'none') return u['latest'] == null ? tr('按「檢查更新」查看新版本') : tr('已是最新版本');
+    return tr('{} {}可用', [u['latest'], kind == 'hotfix' ? tr('修正版') : tr('功能更新')]);
   }
 
   Future<void> _addUser() async {
@@ -769,36 +779,36 @@ class _ServerPageState extends State<ServerPage> with _Calls<ServerPage> {
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, set) => AlertDialog(
-          title: const Text('新增用戶'),
+          title: Text(tr('新增用戶')),
           content: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
               TextField(
                 controller: name,
                 autofocus: true,
-                decoration: const InputDecoration(labelText: '名稱', hintText: '例如 alice'),
+                decoration: InputDecoration(labelText: tr('名稱'), hintText: tr('例如 alice')),
               ),
               TextField(
                 controller: note,
-                decoration: const InputDecoration(labelText: '備註（可選）'),
+                decoration: InputDecoration(labelText: tr('備註（可選）')),
               ),
               const SizedBox(height: 10),
               DropdownButtonFormField<int>(
                 initialValue: days,
-                decoration: const InputDecoration(labelText: '有效期'),
-                items: const [
-                  DropdownMenuItem(value: 0, child: Text('不限')),
-                  DropdownMenuItem(value: 30, child: Text('30 日')),
-                  DropdownMenuItem(value: 90, child: Text('90 日')),
-                  DropdownMenuItem(value: 365, child: Text('1 年')),
+                decoration: InputDecoration(labelText: tr('有效期')),
+                items: [
+                  DropdownMenuItem(value: 0, child: Text(tr('不限'))),
+                  DropdownMenuItem(value: 30, child: Text(tr('30 日'))),
+                  DropdownMenuItem(value: 90, child: Text(tr('90 日'))),
+                  DropdownMenuItem(value: 365, child: Text(tr('1 年'))),
                 ],
                 onChanged: (v) => set(() => days = v ?? 0),
               ),
             ],
           ),
           actions: [
-            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('取消')),
-            FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('新增')),
+            TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text(tr('取消'))),
+            FilledButton(onPressed: () => Navigator.pop(ctx, true), child: Text(tr('新增'))),
           ],
         ),
       ),
@@ -811,7 +821,7 @@ class _ServerPageState extends State<ServerPage> with _Calls<ServerPage> {
     await act(() async {
       await api('POST', '/api/users', {'name': n, 'note': noteText, 'days': days});
       await _load(quiet: true);
-    }, '已新增用戶「$n」');
+    }, tr('已新增用戶「{}」', [n]));
   }
 
   Future<void> _editRange() async {
@@ -822,32 +832,32 @@ class _ServerPageState extends State<ServerPage> with _Calls<ServerPage> {
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('端口範圍'),
+        title: Text(tr('端口範圍')),
         content: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
             TextField(
               controller: lo,
               keyboardType: TextInputType.number,
-              decoration: const InputDecoration(labelText: '起點'),
+              decoration: InputDecoration(labelText: tr('起點')),
             ),
             TextField(
               controller: hi,
               keyboardType: TextInputType.number,
-              decoration: const InputDecoration(labelText: '終點'),
+              decoration: InputDecoration(labelText: tr('終點')),
             ),
             TextField(
               controller: per,
               keyboardType: TextInputType.number,
-              decoration: const InputDecoration(labelText: '每個協議同時開放的端口數'),
+              decoration: InputDecoration(labelText: tr('每個協議同時開放的端口數')),
             ),
             const SizedBox(height: 8),
-            Text('端口範圍要在伺服器防火牆和雲端安全組放行。', style: Theme.of(ctx).textTheme.bodySmall),
+            Text(tr('端口範圍要在伺服器防火牆和雲端安全組放行。'), style: Theme.of(ctx).textTheme.bodySmall),
           ],
         ),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('取消')),
-          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('套用')),
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text(tr('取消'))),
+          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: Text(tr('套用'))),
         ],
       ),
     );
@@ -857,7 +867,7 @@ class _ServerPageState extends State<ServerPage> with _Calls<ServerPage> {
     per.dispose();
     if (ok != true || _settings == null) return;
     if (a == null || b == null || n == null || a < 1024 || b > 65535 || b <= a || n < 1) {
-      _say('端口範圍要在 1024–65535 之間，終點大過起點', error: true);
+      _say(tr('端口範圍要在 1024–65535 之間，終點大過起點'), error: true);
       return;
     }
     await _putAll({
@@ -871,32 +881,32 @@ class _ServerPageState extends State<ServerPage> with _Calls<ServerPage> {
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('更改管理員密碼'),
+        title: Text(tr('更改管理員密碼')),
         content: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
             TextField(
               controller: old,
               obscureText: true,
-              decoration: const InputDecoration(labelText: '目前的密碼'),
+              decoration: InputDecoration(labelText: tr('目前的密碼')),
             ),
             TextField(
               controller: pw,
               obscureText: true,
-              decoration: const InputDecoration(labelText: '新密碼（最少 8 個字元）'),
+              decoration: InputDecoration(labelText: tr('新密碼（最少 8 個字元）')),
             ),
             TextField(
               controller: again,
               obscureText: true,
-              decoration: const InputDecoration(labelText: '再輸入新密碼'),
+              decoration: InputDecoration(labelText: tr('再輸入新密碼')),
             ),
             const SizedBox(height: 8),
-            Text('網頁面板和其他已登入的裝置要用新密碼重新登入。', style: Theme.of(ctx).textTheme.bodySmall),
+            Text(tr('網頁面板和其他已登入的裝置要用新密碼重新登入。'), style: Theme.of(ctx).textTheme.bodySmall),
           ],
         ),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('取消')),
-          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('更改')),
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text(tr('取消'))),
+          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: Text(tr('更改'))),
         ],
       ),
     );
@@ -906,7 +916,7 @@ class _ServerPageState extends State<ServerPage> with _Calls<ServerPage> {
     again.dispose();
     if (ok != true) return;
     if (n.length < 8 || n != n2) {
-      _say(n.length < 8 ? '新密碼最少 8 個字元' : '兩次輸入的新密碼不同', error: true);
+      _say(n.length < 8 ? tr('新密碼最少 8 個字元') : tr('兩次輸入的新密碼不同'), error: true);
       return;
     }
     final done = await act(() => api('POST', '/api/password', {'old': o, 'new': n}));
@@ -914,7 +924,7 @@ class _ServerPageState extends State<ServerPage> with _Calls<ServerPage> {
     // The old sign-in ended with the old password.
     try {
       final s = await c.signIn(server.url, server.username, n);
-      _say('已更改管理員密碼');
+      _say(tr('已更改管理員密碼'));
       if (mounted) {
         Navigator.of(context).pushReplacement(
           MaterialPageRoute<void>(
@@ -923,7 +933,7 @@ class _ServerPageState extends State<ServerPage> with _Calls<ServerPage> {
         );
       }
     } catch (_) {
-      _say('已更改管理員密碼，請重新登入');
+      _say(tr('已更改管理員密碼，請重新登入'));
     }
   }
 }
@@ -984,23 +994,23 @@ class _UserPageState extends State<UserPage> with _Calls<UserPage> {
     return Card(
       margin: const EdgeInsets.only(top: 10),
       child: _hopReady != true
-          ? const ListTile(
+          ? ListTile(
               leading: Icon(Icons.public_off),
-              title: Text('多跳'),
-              subtitle: Text('先在管理面板的「設定 → 多跳」連接 NordVPN、Surfshark 或上載 WireGuard 檔案，才可以為用戶開啟。'),
+              title: Text(tr('多跳')),
+              subtitle: Text(tr('先在管理面板的「設定 → 多跳」連接 NordVPN、Surfshark 或上載 WireGuard 檔案，才可以為用戶開啟。')),
             )
           : Column(
               children: [
                 GlassSwitchTile(
                   value: on,
                   onChanged: (v) => _patch({'multi_hop': v}),
-                  title: const Text('多跳'),
-                  subtitle: Text('允許 ${u['name']} 經另一個國家的出口上網（包括配對了這個訂閱的路由器）'),
+                  title: Text(tr('多跳')),
+                  subtitle: Text(tr('允許 {} 經另一個國家的出口上網（包括配對了這個訂閱的路由器）', [u['name']])),
                 ),
                 if (on)
                   ListTile(
-                    title: const Text('出口'),
-                    subtitle: Text(id.isEmpty ? '未選擇（用戶可以在 App 自己揀）' : hopExitLabel(exit) + (exit == null ? '' : ' · ${exit.providerLabel}')),
+                    title: Text(tr('出口')),
+                    subtitle: Text(id.isEmpty ? tr('未選擇（用戶可以在 App 自己揀）') : hopExitLabel(exit) + (exit == null ? '' : ' · ${exit.providerLabel}')),
                     trailing: const Icon(Icons.chevron_right),
                     onTap: () => pickExit(
                       context,
@@ -1037,7 +1047,7 @@ class _UserPageState extends State<UserPage> with _Calls<UserPage> {
   Future<void> _patch(Map<String, Object> body) => act(() async {
     await api('PATCH', _path, body);
     await _load();
-  }, '已更新');
+  }, tr('已更新'));
 
   @override
   Widget build(BuildContext context) {
@@ -1047,7 +1057,7 @@ class _UserPageState extends State<UserPage> with _Calls<UserPage> {
     final exp = _time(u?['expires_at']);
     final seen = _time(u?['last_seen']);
     return Scaffold(
-      appBar: AppBar(title: Text('${u?['name'] ?? '用戶'}')),
+      appBar: AppBar(title: Text('${u?['name'] ?? tr('用戶')}')),
       body: u == null
           ? const Center(child: CircularProgressIndicator())
           : ListView(
@@ -1066,7 +1076,7 @@ class _UserPageState extends State<UserPage> with _Calls<UserPage> {
                           child: _qr == null ? const Center(child: CircularProgressIndicator()) : Image.memory(_qr!, filterQuality: FilterQuality.none),
                         ),
                         const SizedBox(height: 8),
-                        Text('用 VPN-HUB App 掃描即可導入', style: t.bodySmall),
+                        Text(tr('用 VPN-HUB App 掃描即可導入'), style: t.bodySmall),
                         const SizedBox(height: 10),
                         Wrap(
                           spacing: 8,
@@ -1077,26 +1087,26 @@ class _UserPageState extends State<UserPage> with _Calls<UserPage> {
                               FilledButton.icon(
                                 onPressed: () async {
                                   await Clipboard.setData(ClipboardData(text: '${u['open_url']}'));
-                                  _say('已複製分享連結：用戶一按就會打開 App（未安裝會先去下載）');
+                                  _say(tr('已複製分享連結：用戶一按就會打開 App（未安裝會先去下載）'));
                                 },
                                 icon: const Icon(Icons.share, size: 18),
-                                label: const Text('複製分享連結'),
+                                label: Text(tr('複製分享連結')),
                               ),
                             OutlinedButton.icon(
                               onPressed: () async {
                                 await Clipboard.setData(ClipboardData(text: '${u['app_link']}'));
-                                _say('已複製導入鏈接');
+                                _say(tr('已複製導入鏈接'));
                               },
                               icon: const Icon(Icons.link, size: 18),
-                              label: const Text('複製導入鏈接'),
+                              label: Text(tr('複製導入鏈接')),
                             ),
                             OutlinedButton.icon(
                               onPressed: () async {
                                 await Clipboard.setData(ClipboardData(text: '${u['sub_url']}'));
-                                _say('已複製訂閱鏈接');
+                                _say(tr('已複製訂閱鏈接'));
                               },
                               icon: const Icon(Icons.copy, size: 18),
-                              label: const Text('複製訂閱鏈接'),
+                              label: Text(tr('複製訂閱鏈接')),
                             ),
                           ],
                         ),
@@ -1109,7 +1119,7 @@ class _UserPageState extends State<UserPage> with _Calls<UserPage> {
                   builder: (context, snap) {
                     final st = snap.data;
                     if (st == null || !st.available) return const SizedBox.shrink();
-                    void off() => _say('請先在系統設定開啟 NFC', error: true);
+                    void off() => _say(tr('請先在系統設定開啟 NFC'), error: true);
                     return Card(
                       margin: const EdgeInsets.only(top: 10),
                       child: Column(
@@ -1117,18 +1127,18 @@ class _UserPageState extends State<UserPage> with _Calls<UserPage> {
                           if (st.canSend)
                             ListTile(
                               leading: const Icon(Icons.nfc),
-                              title: const Text('NFC 傳送'),
-                              subtitle: const Text('用戶在 App 按「NFC 獲取」，兩部手機背對背就收到'),
+                              title: Text(tr('NFC 傳送')),
+                              subtitle: Text(tr('用戶在 App 按「NFC 獲取」，兩部手機背對背就收到')),
                               onTap: () => st.enabled ? nfcSend(context, '${u['app_link']}', '${u['name']}') : off(),
                             ),
                           ListTile(
                             leading: const Icon(Icons.edit_note),
-                            title: const Text('寫入 NFC 貼紙'),
-                            subtitle: const Text('用戶的手機碰一碰貼紙就會導入'),
+                            title: Text(tr('寫入 NFC 貼紙')),
+                            subtitle: Text(tr('用戶的手機碰一碰貼紙就會導入')),
                             onTap: () async {
                               if (!st.enabled) return off();
                               final link = stickerLink(appLink: '${u['app_link']}', openUrl: u['open_url'] as String?);
-                              if (await nfcWriteSticker(context, link)) _say('已寫入 NFC 貼紙');
+                              if (await nfcWriteSticker(context, link)) _say(tr('已寫入 NFC 貼紙'));
                             },
                           ),
                         ],
@@ -1136,29 +1146,29 @@ class _UserPageState extends State<UserPage> with _Calls<UserPage> {
                     );
                   },
                 ),
-                const SectionTitle('狀態'),
+                SectionTitle(tr('狀態')),
                 Card(
                   child: Column(
                     children: [
                       ListTile(
-                        title: const Text('連線'),
+                        title: Text(tr('連線')),
                         trailing: Text(
                           live['online'] == true
-                              ? '在線，${live['devices'] ?? 1} 部裝置'
+                              ? tr('在線，{} 部裝置', [live['devices'] ?? 1])
                               : seen == null
-                              ? '未曾連線'
-                              : '最後 ${_ago(seen)}',
+                              ? tr('未曾連線')
+                              : tr('最後 {}', [_ago(seen)]),
                         ),
                       ),
                       if (live['online'] == true)
-                        ListTile(title: const Text('速度'), trailing: Text('↑ ${_bytes(live['up_bps'] as num?)}/s  ↓ ${_bytes(live['down_bps'] as num?)}/s')),
+                        ListTile(title: Text(tr('速度')), trailing: Text('↑ ${_bytes(live['up_bps'] as num?)}/s  ↓ ${_bytes(live['down_bps'] as num?)}/s')),
                       ListTile(
-                        title: const Text('用量'),
+                        title: Text(tr('用量')),
                         trailing: Text('↑ ${_bytes((live['upload'] ?? u['upload']) as num?)}  ↓ ${_bytes((live['download'] ?? u['download']) as num?)}'),
                       ),
                       ListTile(
-                        title: const Text('有效期'),
-                        trailing: Text(exp == null ? '不限' : '${exp.year}-${exp.month}-${exp.day}${u['active'] == false ? '（已過期）' : ''}'),
+                        title: Text(tr('有效期')),
+                        trailing: Text(exp == null ? tr('不限') : '${exp.year}-${exp.month}-${exp.day}${u['active'] == false ? tr('（已過期）') : ''}'),
                       ),
                     ],
                   ),
@@ -1168,37 +1178,37 @@ class _UserPageState extends State<UserPage> with _Calls<UserPage> {
                 Card(
                   child: Column(
                     children: [
-                      GlassSwitchTile(value: u['enabled'] != false, onChanged: (v) => _patch({'enabled': v}), title: const Text('啟用')),
+                      GlassSwitchTile(value: u['enabled'] != false, onChanged: (v) => _patch({'enabled': v}), title: Text(tr('啟用'))),
                       ListTile(
-                        title: const Text('更改有效期'),
+                        title: Text(tr('更改有效期')),
                         trailing: PopupMenuButton<int>(
                           icon: const Icon(Icons.calendar_month),
                           onSelected: (d) => _patch({'days': d}),
-                          itemBuilder: (_) => const [
-                            PopupMenuItem(value: 0, child: Text('不限')),
-                            PopupMenuItem(value: 30, child: Text('由今日起 30 日')),
-                            PopupMenuItem(value: 90, child: Text('由今日起 90 日')),
-                            PopupMenuItem(value: 365, child: Text('由今日起 1 年')),
+                          itemBuilder: (_) => [
+                            PopupMenuItem(value: 0, child: Text(tr('不限'))),
+                            PopupMenuItem(value: 30, child: Text(tr('由今日起 30 日'))),
+                            PopupMenuItem(value: 90, child: Text(tr('由今日起 90 日'))),
+                            PopupMenuItem(value: 365, child: Text(tr('由今日起 1 年'))),
                           ],
                         ),
                       ),
                       ListTile(
-                        title: const Text('重設連結'),
-                        subtitle: const Text('舊的二維碼和訂閱鏈接立即失效'),
+                        title: Text(tr('重設連結')),
+                        subtitle: Text(tr('舊的二維碼和訂閱鏈接立即失效')),
                         onTap: () async {
-                          if (!await confirm('重設「${u['name']}」的連結？', '要把新的二維碼發給這位用戶。', '重設')) return;
+                          if (!await confirm(tr('重設「{}」的連結？', [u['name']]), tr('要把新的二維碼發給這位用戶。'), tr('重設'))) return;
                           await act(() async {
                             await api('POST', '$_path/reset', const {});
                             _qr = null;
                             await _load();
-                          }, '已重設，請把新的二維碼發給用戶');
+                          }, tr('已重設，請把新的二維碼發給用戶'));
                         },
                       ),
                       ListTile(
-                        title: Text('刪除用戶', style: TextStyle(color: Hue.coral)),
+                        title: Text(tr('刪除用戶'), style: TextStyle(color: Hue.coral)),
                         onTap: () async {
-                          if (!await confirm('刪除「${u['name']}」？', '這位用戶會立即斷線，不能復原。', '刪除')) return;
-                          final ok = await act(() => api('DELETE', _path), '已刪除用戶');
+                          if (!await confirm(tr('刪除「{}」？', [u['name']]), tr('這位用戶會立即斷線，不能復原。'), tr('刪除'))) return;
+                          final ok = await act(() => api('DELETE', _path), tr('已刪除用戶'));
                           if (ok && mounted) Navigator.of(this.context).pop();
                         },
                       ),
@@ -1238,15 +1248,15 @@ class _ReportsPageState extends State<_ReportsPage> with _Calls<_ReportsPage> {
 
   @override
   Widget build(BuildContext context) {
-    const net = {'wifi': 'Wi-Fi', 'cellular': '流動數據', 'ethernet': '有線網絡', 'router': 'OpenWrt 路由器'};
+    final net = {'wifi': 'Wi-Fi', 'cellular': tr('流動數據'), 'ethernet': tr('有線網絡'), 'router': tr('OpenWrt 路由器')};
     final r = _reports;
     return Scaffold(
-      appBar: AppBar(title: const Text('封鎖回報')),
+      appBar: AppBar(title: Text(tr('封鎖回報'))),
       body: r == null
           ? const Center(child: CircularProgressIndicator())
           : r.isEmpty
-          ? const Center(
-              child: Padding(padding: EdgeInsets.all(32), child: Text('暫時沒有封鎖紀錄。客戶端偵測到端口被封時，紀錄會顯示在這裏。')),
+          ? Center(
+              child: Padding(padding: EdgeInsets.all(32), child: Text(tr('暫時沒有封鎖紀錄。客戶端偵測到端口被封時，紀錄會顯示在這裏。'))),
             )
           : ListView(
               padding: const EdgeInsets.fromLTRB(18, 8, 18, 32),
@@ -1257,9 +1267,9 @@ class _ReportsPageState extends State<_ReportsPage> with _Calls<_ReportsPage> {
                       for (final x in r)
                         ListTile(
                           title: Text(switch (x['kind']) {
-                            'server' => '完全無法連接伺服器',
-                            'protocol' => '${_protoName(x['proto'])} 所有端口無法連接',
-                            _ => '${_protoName(x['proto'])} 端口 ${x['port']} 被封',
+                            'server' => tr('完全無法連接伺服器'),
+                            'protocol' => tr('{} 所有端口無法連接', [_protoName(x['proto'])]),
+                            _ => tr('{} 端口 {} 被封', [_protoName(x['proto']), x['port']]),
                           }),
                           subtitle: Text(
                             [x['user'], net[x['network']] ?? x['network'], x['ip'], x['detail']].where((e) => e != null && '$e'.isNotEmpty).join('，'),
@@ -1324,7 +1334,7 @@ class _PasskeysPageState extends State<_PasskeysPage> with _Calls<_PasskeysPage>
         });
       }
     } on AdminException catch (e) {
-      if (mounted) setState(() => _error = e.message.contains('404') ? '這部伺服器的版本未支援通行密鑰，請先更新伺服器' : e.message);
+      if (mounted) setState(() => _error = e.message.contains('404') ? tr('這部伺服器的版本未支援通行密鑰，請先更新伺服器') : e.message);
     } catch (e) {
       if (mounted) setState(() => _error = '$e');
     }
@@ -1332,19 +1342,21 @@ class _PasskeysPageState extends State<_PasskeysPage> with _Calls<_PasskeysPage>
 
   Future<void> _add() => act(() async {
     final j = await api('POST', '/api/passkeys/browser', const {}) as Map<String, dynamic>;
-    if (!await openPanelPage(j['url'] as String)) throw const AdminException('無法打開瀏覽器');
+    if (!await openPanelPage(j['url'] as String)) throw AdminException(tr('無法打開瀏覽器'));
   });
 
   Future<void> _setRequired(bool on) async {
-    final ok = on ? await confirm('登入時需要通行密鑰？', '其他已登入的瀏覽器和 App 會被登出，要用密碼加通行密鑰再登入。這部手機會保持登入。', '開啟') : await confirm('關閉通行密鑰？', '之後只用密碼就可以登入。', '關閉');
+    final ok = on
+        ? await confirm(tr('登入時需要通行密鑰？'), tr('其他已登入的瀏覽器和 App 會被登出，要用密碼加通行密鑰再登入。這部手機會保持登入。'), tr('開啟通行密鑰'))
+        : await confirm(tr('關閉通行密鑰？'), tr('之後只用密碼就可以登入。'), tr('關閉'));
     if (!ok) return;
-    await act(() => api('PUT', '/api/passkeys/required', {'required': on}), on ? '已開啟通行密鑰' : '已關閉通行密鑰');
+    await act(() => api('PUT', '/api/passkeys/required', {'required': on}), on ? tr('已開啟通行密鑰') : tr('已關閉通行密鑰'));
     await _load();
   }
 
   Future<void> _delete(Map<String, dynamic> p) async {
-    if (!await confirm('刪除「${p['name']}」？', '之後不能再用它登入。', '刪除')) return;
-    await act(() => api('DELETE', '/api/passkeys/${Uri.encodeComponent('${p['id']}')}'), '已刪除');
+    if (!await confirm(tr('刪除「{}」？', [p['name']]), tr('之後不能再用它登入。'), tr('刪除'))) return;
+    await act(() => api('DELETE', '/api/passkeys/${Uri.encodeComponent('${p['id']}')}'), tr('已刪除'));
     await _load();
   }
 
@@ -1356,7 +1368,7 @@ class _PasskeysPageState extends State<_PasskeysPage> with _Calls<_PasskeysPage>
     final eligible = k?['eligible'] == true;
     final usable = list.any((p) => p['usable'] == true);
     return Scaffold(
-      appBar: AppBar(title: const Text('通行密鑰')),
+      appBar: AppBar(title: Text(tr('通行密鑰'))),
       body: k == null
           ? Center(
               child: _error == null ? const CircularProgressIndicator() : Padding(padding: const EdgeInsets.all(24), child: Text(_error!)),
@@ -1369,7 +1381,7 @@ class _PasskeysPageState extends State<_PasskeysPage> with _Calls<_PasskeysPage>
                   Padding(
                     padding: const EdgeInsets.fromLTRB(4, 4, 4, 14),
                     child: Text(
-                      eligible ? '開啟後，在面板或 App 登入時，輸入密碼後要用通行密鑰確認（指紋、面容或螢幕鎖）。這部手機確認一次之後不用再登入。' : '${k['reason'] ?? '需要網域和有效憑證'}',
+                      eligible ? tr('開啟後，在面板或 App 登入時，輸入密碼後要用通行密鑰確認（指紋、面容或螢幕鎖）。這部手機確認一次之後不用再登入。') : '${k['reason'] ?? tr('需要網域和有效憑證')}',
                       style: t.bodyMedium?.copyWith(color: eligible ? null : Hue.amber),
                     ),
                   ),
@@ -1377,11 +1389,11 @@ class _PasskeysPageState extends State<_PasskeysPage> with _Calls<_PasskeysPage>
                     child: GlassSwitchTile(
                       value: k['required'] == true,
                       onChanged: eligible && (usable || k['required'] == true) ? _setRequired : null,
-                      title: const Text('登入時需要通行密鑰'),
-                      subtitle: k['required'] == true && k['active'] != true ? const Text('這個網域沒有可用的通行密鑰，暫時只需要密碼') : null,
+                      title: Text(tr('登入時需要通行密鑰')),
+                      subtitle: k['required'] == true && k['active'] != true ? Text(tr('這個網域沒有可用的通行密鑰，暫時只需要密碼')) : null,
                     ),
                   ),
-                  const SectionTitle('已登記'),
+                  SectionTitle(tr('已登記')),
                   Card(
                     child: Column(
                       children: [
@@ -1389,18 +1401,18 @@ class _PasskeysPageState extends State<_PasskeysPage> with _Calls<_PasskeysPage>
                           ListTile(
                             leading: Icon(Icons.fingerprint, color: p['usable'] == true ? Hue.accent : null),
                             title: Text('${p['name']}'),
-                            subtitle: Text(p['usable'] == true ? '${p['rp_id']}' : '為 ${p['rp_id']} 建立，現在的網域用不到'),
+                            subtitle: Text(p['usable'] == true ? '${p['rp_id']}' : tr('為 {} 建立，現在的網域用不到', [p['rp_id']])),
                             trailing: IconButton(
                               icon: Icon(Icons.delete_outline, color: Hue.coral),
-                              tooltip: '刪除',
+                              tooltip: tr('刪除'),
                               onPressed: () => _delete(p),
                             ),
                           ),
                         ListTile(
                           enabled: eligible,
                           leading: const Icon(Icons.add),
-                          title: const Text('新增通行密鑰'),
-                          subtitle: const Text('在瀏覽器建立，存在這部手機（或 Google 密碼管理工具）'),
+                          title: Text(tr('新增通行密鑰')),
+                          subtitle: Text(tr('在瀏覽器建立，存在這部手機（或 Google 密碼管理工具）')),
                           onTap: eligible ? _add : null,
                         ),
                       ],

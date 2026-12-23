@@ -1,0 +1,57 @@
+#!/bin/sh /etc/rc.common
+# VPN-HUB router: device pause / usage counters, and during the first-time
+# setup the page that opens by itself on phones joining the setup Wi-Fi.
+START=98
+STOP=11
+USE_PROCD=1
+
+ROUTER=/usr/share/vpnhub-client/router.uc
+SETUP=/etc/vpnhub-client/setup
+
+portal_info() { ucode "$ROUTER" setup-info | jsonfilter -e "@.$1"; }
+
+start_service() {
+	ucode "$ROUTER" boot >/dev/null 2>&1
+	nft delete table inet vpnhub_portal 2>/dev/null
+	[ -f "$SETUP" ] || return 0
+	ip=$(portal_info lan_ip); http=$(portal_info http); dns=$(portal_info dns); dev=$(portal_info dev)
+	mkdir -p /tmp/vpnhub-client/portal/cgi-bin
+	cp /usr/share/vpnhub-client/portal/index.html /tmp/vpnhub-client/portal/
+	cp /usr/share/vpnhub-client/portal/portal.cgi /tmp/vpnhub-client/portal/cgi-bin/portal
+	cp /www/cgi-bin/vpnhub /tmp/vpnhub-client/portal/cgi-bin/vpnhub
+	chmod 755 /tmp/vpnhub-client/portal/cgi-bin/*
+	: > /tmp/vpnhub-client/portal_ok
+
+	# Every name leads here and every page is ours, until a phone has been
+	# told it is online (its address goes into "released").
+	nft -f - <<-EOF
+	table inet vpnhub_portal {
+		set released { type ipv4_addr; }
+		chain pre {
+			type nat hook prerouting priority dstnat - 5; policy accept;
+			iifname != "$dev" return
+			# The setup page itself stays open to everyone.
+			ip daddr $ip tcp dport 80 redirect to :$http
+			ip saddr @released return
+			udp dport 53 redirect to :$dns
+			tcp dport 53 redirect to :$dns
+			tcp dport 80 redirect to :$http
+		}
+	}
+	EOF
+
+	procd_open_instance portal
+	procd_set_param command /usr/sbin/uhttpd -f -h /tmp/vpnhub-client/portal -x /cgi-bin -I index.html -E /cgi-bin/portal -t 60 -T 30 -n 5 -p "0.0.0.0:$http"
+	procd_set_param respawn
+	procd_close_instance
+	procd_open_instance dns
+	procd_set_param command /usr/sbin/dnsmasq -k -C /dev/null -p "$dns" --no-resolv --no-hosts --address="/#/$ip" --local-ttl=1 --pid-file=/var/run/vpnhub-portal-dns.pid
+	procd_set_param respawn
+	procd_close_instance
+}
+
+stop_service() {
+	nft delete table inet vpnhub_portal 2>/dev/null
+	nft delete table inet vpnhub_lan 2>/dev/null
+	return 0
+}

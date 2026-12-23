@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:path_provider/path_provider.dart';
 
 import '../models.dart';
+import '../i18n.dart';
 
 /// Runs the sing-box core on the current platform.
 abstract class VpnCore {
@@ -62,6 +63,22 @@ class ChannelCore implements VpnCore {
   final _ctrl = StreamController<CoreStatus>.broadcast();
   CoreStatus _status = CoreStatus.stopped;
   String? _lastError;
+
+  /// The VPN's notification follows the app's language (Android).
+  static void useLanguage(String code) {
+    if (Platform.isAndroid) _method.invokeMethod('language', {'code': code}).ignore();
+  }
+
+  /// iPhone: Cloudflare's trace, asked around the tunnel; null elsewhere
+  /// or without an answer.
+  static Future<String?> directTrace() async {
+    if (!Platform.isIOS) return null;
+    try {
+      return await _method.invokeMethod<String>('directTrace').timeout(const Duration(seconds: 12));
+    } catch (_) {
+      return null;
+    }
+  }
 
   void _set(CoreStatus s) {
     _status = s;
@@ -179,7 +196,7 @@ class DesktopCore implements VpnCore {
     _stopping = false;
     final bin = findBinary();
     if (bin == null) {
-      _lastError = '找不到 sing-box 核心（應與程式放在同一目錄）';
+      _lastError = tr('找不到 sing-box 核心（應與程式放在同一目錄）');
       _set(CoreStatus.error);
       throw StateError(_lastError!);
     }
@@ -191,7 +208,7 @@ class DesktopCore implements VpnCore {
 
     final check = await Process.run(bin, ['check', '-c', cfg.path, '-D', dir.path]);
     if (check.exitCode != 0) {
-      _lastError = '設定檔無效：${check.stderr}';
+      _lastError = tr('設定檔無效：{}', [check.stderr]);
       _set(CoreStatus.error);
       throw StateError(_lastError!);
     }
@@ -219,9 +236,11 @@ class DesktopCore implements VpnCore {
         _set(CoreStatus.stopped);
       } else {
         final tail = log.toString().trim().split('\n').where((l) => l.contains('FATAL') || l.contains('ERROR')).take(3).join('\n');
-        _lastError =
-            'sing-box 已退出 ($code)${tail.isNotEmpty ? '\n$tail' : ''}'
-            '${needsRoot && Platform.isWindows ? '\nTUN 模式需要以系統管理員身分執行本程式' : ''}';
+        _lastError = tr('sing-box 已退出 ({}){}{}', [
+          code,
+          tail.isNotEmpty ? '\n$tail' : '',
+          needsRoot && Platform.isWindows ? tr('\nTUN 模式需要以系統管理員身分執行本程式') : '',
+        ]);
         _set(CoreStatus.error);
       }
     });
@@ -243,7 +262,7 @@ class DesktopCore implements VpnCore {
       r = await Process.run('pkexec', ['sh', '-c', shell]);
     }
     if (r.exitCode != 0) {
-      _lastError = '未取得管理員權限：${r.stderr}';
+      _lastError = tr('未取得管理員權限：{}', [r.stderr]);
       _set(CoreStatus.error);
       throw StateError(_lastError!);
     }
@@ -263,7 +282,7 @@ class DesktopCore implements VpnCore {
         return;
       } catch (_) {}
     }
-    _lastError = '核心啟動逾時';
+    _lastError = tr('核心啟動逾時');
     _set(CoreStatus.error);
   }
 

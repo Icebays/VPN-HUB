@@ -67,20 +67,26 @@ sed -i "/vpnhub-client/d" /etc/crontabs/root
 echo "*/30 * * * * /usr/bin/vpnhub-client update >/dev/null 2>&1" >> /etc/crontabs/root
 echo "*/3 * * * * /usr/bin/vpnhub-client check >/dev/null 2>&1" >> /etc/crontabs/root
 echo "*/5 * * * * /usr/bin/vpnhub-client ddns update >/dev/null 2>&1" >> /etc/crontabs/root
+echo "* * * * * ucode /usr/share/vpnhub-client/router.uc tick >/dev/null 2>&1" >> /etc/crontabs/root
 /etc/init.d/cron enable 2>/dev/null || true
 /etc/init.d/cron restart 2>/dev/null || true
 /etc/init.d/vpnhub-client enable
+/etc/init.d/vpnhub-router enable
+/etc/init.d/vpnhub-router restart 2>/dev/null
 if [ -f /etc/vpnhub-client/sing-box.json ]; then
   /etc/init.d/vpnhub-client restart 2>/dev/null
 else
   echo "VPN-HUB client installed. Import your link: vpnhub-client import '"'"'vpnhub://import?...'"'"'"
   echo "(or LuCI -> Services -> VPN-HUB 客戶端)"
+  echo "New router? First-time setup from a phone: vpnhub-client setup"
 fi
 exit 0'
 
 CLIENT_PRERM='[ -n "$IPKG_INSTROOT" ] && exit 0
 /etc/init.d/vpnhub-client stop 2>/dev/null || true
 /etc/init.d/vpnhub-client disable 2>/dev/null || true
+/etc/init.d/vpnhub-router stop 2>/dev/null || true
+/etc/init.d/vpnhub-router disable 2>/dev/null || true
 sed -i "/vpnhub-client/d" /etc/crontabs/root 2>/dev/null || true
 /etc/init.d/cron restart 2>/dev/null || true
 for a in $(uci -q get dhcp.@dnsmasq[0].address); do
@@ -174,10 +180,13 @@ r="$WORK/root-client"
 install -Dm755 "$ROOT/clients/openwrt/vpnhub-client" "$r/usr/bin/vpnhub-client"
 install -Dm755 "$ROOT/clients/openwrt/files/vpnhub-client.init" "$r/etc/init.d/vpnhub-client"
 install -Dm755 "$ROOT/clients/openwrt/vpnhub-router-api" "$r/www/cgi-bin/vpnhub"
-install -Dm644 "$ROOT/clients/openwrt/files/compose.uc" "$r/usr/share/vpnhub-client/compose.uc"
+install -Dm755 "$ROOT/clients/openwrt/files/vpnhub-router.init" "$r/etc/init.d/vpnhub-router"
+for f in compose.uc router.uc services.json lang.json guest.nft defaults/dhcp defaults/firewall portal/index.html portal/portal.cgi; do
+  install -Dm644 "$ROOT/clients/openwrt/files/$f" "$r/usr/share/vpnhub-client/$f"
+done
 echo "v$VER" > "$r/usr/share/vpnhub-client/version"
 install -Dm644 "$ROOT/clients/openwrt/files/vpnhub-ddns.hotplug" "$r/etc/hotplug.d/iface/95-vpnhub-ddns"
-pkg vpnhub-client "$VER" all "sing-box-vpnhub, curl, ca-bundle, kmod-tun, ucode, ucode-mod-fs, ucode-mod-uci" \
+pkg vpnhub-client "$VER" all "sing-box-vpnhub, curl, ca-bundle, kmod-tun, ucode, ucode-mod-fs, ucode-mod-uci, ucode-mod-ubus" \
   "VPN-HUB router client: whole-LAN proxy with automatic node selection and blocked-port reports" \
   "$r" "" "$CLIENT_POSTINST" "$CLIENT_PRERM"
 

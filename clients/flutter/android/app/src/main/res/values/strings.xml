@@ -1,4 +1,4 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="nfc_send">VPN-HUB：用 NFC 傳送訂閱</string>
+    <string name="nfc_send">VPN-HUB: send a subscription by NFC</string>
 </resources>

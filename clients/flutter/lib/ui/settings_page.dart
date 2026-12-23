@@ -5,7 +5,9 @@ import '../models.dart';
 import 'plat.dart';
 import 'glass.dart';
 import 'hop_page.dart';
+import 'settings_kit.dart';
 import 'theme.dart';
+import '../i18n.dart';
 
 class SettingsPage extends StatelessWidget {
   const SettingsPage({super.key, required this.controller});
@@ -22,18 +24,28 @@ class SettingsPage extends StatelessWidget {
         return ListView(
           padding: EdgeInsets.fromLTRB(18, 10, 18, MediaQuery.paddingOf(context).bottom + 28),
           children: [
-            const PageTitle('設定'),
-            const SectionTitle('線路選擇'),
+            PageTitle(tr('設定')),
+            Group(
+              children: [
+                PickRow<String>(
+                  tr('語言'),
+                  options: {'': tr('跟隨系統'), for (final l in Lang.values) l.code: l.label},
+                  value: s.language,
+                  onChanged: controller.setLanguage,
+                ),
+              ],
+            ),
+            SectionTitle(tr('線路選擇')),
             Card(
               child: Padding(
                 padding: const EdgeInsets.all(16),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text('智能選擇偏好', style: t.bodyLarge),
+                    Text(tr('智能選擇偏好'), style: t.bodyLarge),
                     const SizedBox(height: 10),
                     GlassSegments(
-                      labels: const ['平衡', '速度優先', '隱蔽優先'],
+                      labels: [tr('平衡'), tr('速度優先'), tr('隱蔽優先')],
                       index: Preference.values.indexOf(s.preference),
                       onChanged: (i) {
                         s.preference = Preference.values[i];
@@ -42,9 +54,9 @@ class SettingsPage extends StatelessWidget {
                     ),
                     const SizedBox(height: 10),
                     Text(switch (s.preference) {
-                      Preference.balanced => '優先使用難以識別的 VLESS-Reality 和 Hysteria2，只有明顯更快時才改用其他協議。',
-                      Preference.speed => '主要按延遲和穩定度挑選；適合網絡環境寬鬆的地方。',
-                      Preference.stealth => '盡量避開特徵明顯的 WireGuard 和 OpenVPN；適合敏感時期。',
+                      Preference.balanced => tr('優先使用難以識別的 VLESS-Reality 和 Hysteria2，只有明顯更快時才改用其他協議。'),
+                      Preference.speed => tr('主要按延遲和穩定度挑選；適合網絡環境寬鬆的地方。'),
+                      Preference.stealth => tr('盡量避開特徵明顯的 WireGuard 和 OpenVPN；適合敏感時期。'),
                     }, style: t.bodySmall?.copyWith(height: 1.5)),
                   ],
                 ),
@@ -57,51 +69,51 @@ class SettingsPage extends StatelessWidget {
                   GlassSwitchTile(
                     value: s.autoReport,
                     onChanged: (v) => _set(() => s.autoReport = v),
-                    title: const Text('自動偵測並回報封鎖'),
-                    subtitle: const Text('端口或協議連續兩次偵測失敗時，通知伺服器立即更換端口'),
+                    title: Text(tr('自動偵測並回報封鎖')),
+                    subtitle: Text(tr('端口或協議連續兩次偵測失敗時，通知伺服器立即更換端口')),
                   ),
                   GlassSwitchTile(
                     value: s.bypassCN,
                     onChanged: (v) => _set(() => s.bypassCN = v),
-                    title: const Text('國內網站直連'),
-                    subtitle: const Text('中國大陸網站和 IP 不經過代理'),
+                    title: Text(tr('國內網站直連')),
+                    subtitle: Text(tr('中國大陸網站和 IP 不經過代理')),
                   ),
                 ],
               ),
             ),
             if (controller.active?.hopEnabled ?? false) ...[
-              const SectionTitle('高級'),
+              SectionTitle(tr('高級')),
               Card(
                 child: ListTile(
                   leading: const Icon(Icons.alt_route),
-                  title: const Text('多跳'),
+                  title: Text(tr('多跳')),
                   subtitle: Text(switch (s.hopMode) {
-                    _ when controller.active?.hopExit == null => '經主機再去其他國家；未選擇出口',
-                    HopMode.off => '這部裝置不使用',
-                    HopMode.all => '全部經 ${hopExitLabel(controller.active?.hopExit)}',
-                    HopMode.only => '只限 ${s.hopDomains.length} 個網域',
-                    HopMode.except => '${s.hopDomains.length} 個網域以外',
+                    _ when controller.active?.hopExit == null => tr('經主機再去其他國家；未選擇出口'),
+                    HopMode.off => tr('這部裝置不使用'),
+                    HopMode.all => tr('全部經 {}', [hopExitLabel(controller.active?.hopExit)]),
+                    HopMode.only => tr('只限 {} 個網域', [s.hopDomains.length]),
+                    HopMode.except => tr('{} 個網域以外', [s.hopDomains.length]),
                   }),
                   trailing: const Icon(Icons.chevron_right),
                   onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => HopPage(controller: controller))),
                 ),
               ),
             ],
-            const SectionTitle('VPN-HUB 路由器'),
+            SectionTitle(tr('VPN-HUB 路由器')),
             Card(
               child: Column(
                 children: [
                   GlassSwitchTile(
                     value: s.autoPauseOnRouter,
                     onChanged: (v) => _set(() => s.autoPauseOnRouter = v),
-                    title: const Text('在 VPN-HUB 路由器的網絡自動暫停'),
-                    subtitle: const Text('連上已翻牆的路由器（包括其下的子路由或旁路由）時暫停本機 VPN，離開後自動恢復。自己按連接則不會暫停'),
+                    title: Text(tr('在 VPN-HUB 路由器的網絡自動暫停')),
+                    subtitle: Text(tr('連上已翻牆的路由器（包括其下的子路由或旁路由）時暫停本機 VPN，離開後自動恢復。自己按連接則不會暫停')),
                   ),
                 ],
               ),
             ),
             if (desktop) ...[
-              const SectionTitle('連接方式'),
+              SectionTitle(tr('連接方式')),
               Card(
                 child: RadioGroup<DesktopMode>(
                   groupValue: s.desktopMode,
@@ -110,30 +122,20 @@ class SettingsPage extends StatelessWidget {
                     children: [
                       RadioListTile<DesktopMode>(
                         value: DesktopMode.proxy,
-                        title: const Text('系統代理模式'),
-                        subtitle: Text(Plat.isLinux ? '在 127.0.0.1:${s.mixedPort} 提供 SOCKS5/HTTP 代理，請在系統或瀏覽器設定中填寫' : '不需要管理員權限；瀏覽器和大部分應用可用'),
+                        title: Text(tr('系統代理模式')),
+                        subtitle: Text(Plat.isLinux ? tr('在 127.0.0.1:{} 提供 SOCKS5/HTTP 代理，請在系統或瀏覽器設定中填寫', [s.mixedPort]) : tr('不需要管理員權限；瀏覽器和大部分應用可用')),
                       ),
                       RadioListTile<DesktopMode>(
                         value: DesktopMode.tun,
-                        title: const Text('TUN 全局模式'),
-                        subtitle: Text(Plat.isWindows ? '接管所有流量；需以系統管理員身分執行' : '接管所有流量；連接時會要求輸入管理員密碼'),
+                        title: Text(tr('TUN 全局模式')),
+                        subtitle: Text(Plat.isWindows ? tr('接管所有流量；需以系統管理員身分執行') : tr('接管所有流量；連接時會要求輸入管理員密碼')),
                       ),
                     ],
                   ),
                 ),
               ),
             ],
-            const SectionTitle('關於防封'),
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 4),
-              child: Text(
-                '伺服器會定時更換公開端口，舊端口保留一段寬限期。連接期間 App 每兩分鐘測試一次所有線路，'
-                '網絡變更（例如 Wi-Fi 轉流動數據）時立即重新評估：本機網絡不通時不會誤報；'
-                '只有 UDP 協議失敗時判斷為網絡限制 UDP；所有線路都失敗時判斷為伺服器 IP 被封，並在恢復後通知管理員。'
-                '${desktop ? '\n\n本地代理：SOCKS5 / HTTP 127.0.0.1:${s.mixedPort}' : ''}',
-                style: t.bodySmall?.copyWith(height: 1.6),
-              ),
-            ),
+            if (desktop) Group(children: [SetRow(tr('本地代理（SOCKS5 / HTTP）'), value: '127.0.0.1:${s.mixedPort}')]),
           ],
         );
       },

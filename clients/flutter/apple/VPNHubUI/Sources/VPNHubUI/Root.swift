@@ -13,6 +13,8 @@ public struct VPNHubRoot: View {
 
     public var body: some View {
         content
+            // Texts are read while building: a new language builds all of it again.
+            .id(model.state.lang)
             #if os(iOS)
             .tint(Color.brand)
             #endif
@@ -121,7 +123,7 @@ struct MacMenu: View {
                 .accessibilityAddTraits(on ? .isSelected : [])
             }
             Menu {
-                Button("結束 VPN-HUB") { NSApp.terminate(nil) }
+                Button(L("結束 VPN-HUB")) { NSApp.terminate(nil) }
             } label: {
                 Image(systemName: "ellipsis").font(.system(size: 14, weight: .semibold))
                     .frame(width: 30, height: 30)
@@ -131,7 +133,7 @@ struct MacMenu: View {
             .menuIndicator(.hidden)
             .fixedSize()
             .padding(.trailing, 4)
-            .help("更多")
+            .help(L("更多"))
         }
         .padding(4)
         .glassBackground(Capsule())
@@ -162,10 +164,10 @@ enum AppTab: String, CaseIterable, Identifiable {
 
     var title: String {
         switch self {
-        case .home: "連接"
-        case .profiles: "訂閱"
-        case .manage: "管理"
-        case .settings: "設定"
+        case .home: L("連接")
+        case .profiles: L("訂閱")
+        case .manage: L("管理")
+        case .settings: L("設定")
         }
     }
 

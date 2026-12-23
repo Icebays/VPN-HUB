@@ -18,6 +18,8 @@
 #   vpnhub-client ddns [status [--json]|update [force]]   keep a domain on the WAN IP
 #   vpnhub-client hop [--json|status|set <exit id>]   Multi Hop exit (the admin allows it per user)
 #   vpnhub-client upgrade [--json|state|now]   update these files from the latest release
+#   vpnhub-client import-safe '<link>'   import, but go back if the new hub does not work
+#   vpnhub-client setup [ask|start|status|cancel]   first-time setup (resets the network settings)
 #
 # Settings live in UCI (/etc/config/vpnhub_client, section "main"):
 #   sub_url pin bypass_cn selection(smart|auto|manual)
@@ -170,8 +172,54 @@ cmd_import() {
 	cmd_update force
 }
 
+# import-safe: for changes made from afar. The old subscription comes back
+# when the new one cannot be fetched or none of its lines answer.
+IMPORT_STATE=$RUN/import.json
+import_state() { mkdir -p "$RUN"; printf '{"state":%s,"error":%s}\n' "$(jstr "$1")" "$(jstr "$2")" > "$IMPORT_STATE"; }
+
+cmd_import_safe() {
+	import_state running ""
+	old_url=$SUB_URL old_pin=$PIN keep=$RUN/import.old
+	rm -f "$keep"; [ -f "$PROFILE" ] && cp "$PROFILE" "$keep"
+	err=""
+	if ! out=$( (cmd_import "$1") 2>&1); then
+		err="下載不到這個訂閱"
+		case "$out" in unsupported*|"the link"*|usage*) err="連結無效" ;; esac
+	else
+		load_config
+		n=0; while [ $n -lt 10 ] && ! running; do sleep 1; n=$((n + 1)); done
+		sleep 3
+		cmd_check >/dev/null 2>&1
+		case "$(jsonfilter -i "$STATE" -e '@.condition' 2>/dev/null)" in
+			normal|udpRestricted) ;;
+			offline) err="路由器未連上寬頻" ;;
+			*) err="新訂閱的線路全部連不到" ;;
+		esac
+	fi
+	if [ -z "$err" ]; then rm -f "$keep"; import_state done ""; return 0; fi
+	if [ -n "$old_url" ]; then
+		cfg_set sub_url "$old_url"; cfg_set pin "$old_pin"; uci -q commit vpnhub_client
+		load_config
+		[ -f "$keep" ] && mv "$keep" "$PROFILE"
+		event warn "導入失敗（$err），已還原舊訂閱"
+		/etc/init.d/vpnhub-client restart
+		import_state failed "$err，已還原舊訂閱"
+		cmd_check >/dev/null 2>&1
+	else
+		import_state failed "$err"
+	fi
+	return 1
+}
+
+# hub-test: the HTTP status of the subscription, or curl's error number.
+cmd_hub_test() {
+	code=$(hub_curl -sS --max-time 12 -A vpnhub-openwrt -o /dev/null -w '%{http_code}' "$SUB_URL/info" 2>/dev/null); rc=$?
+	if [ $rc = 0 ]; then echo "$code"; else echo "$rc"; fi
+}
+
 cmd_update() {
 	cmd_announce
+	[ -f "$CONF_DIR/setup" ] && return 0
 	[ -n "$SUB_URL" ] || { echo "not configured: vpnhub-client import '<link>'"; exit 1; }
 	if [ "$ENABLED" = 0 ]; then running && /etc/init.d/vpnhub-client stop; return 0; fi
 	mkdir -p "$CONF_DIR"
@@ -274,6 +322,7 @@ manual_node() {
 }
 
 cmd_check() {
+	[ -f "$CONF_DIR/setup" ] && exit 0
 	[ -n "$SUB_URL" ] || exit 0
 	[ "$ENABLED" = 0 ] && exit 0
 	running || { cmd_update; return; }
@@ -501,6 +550,18 @@ cmd_announce() {
 	/etc/init.d/dnsmasq reload >/dev/null 2>&1
 }
 
+# web_pin: SHA-256 of the web server's certificate (PEM or DER).
+web_pin() {
+	crt=$(uci -q get uhttpd.main.cert || echo /etc/uhttpd.crt)
+	[ -s "$crt" ] || return 0
+	if grep -q -- '-----BEGIN' "$crt"; then
+		printf 'import { readfile } from "fs"; print(b64dec(replace(match(readfile("%s"), /-----BEGIN CERTIFICATE-----([^-]*)-----END/)[1], /[ \r\n]+/g, "")));' "$crt" > "$RUN/pin.uc"
+		ucode "$RUN/pin.uc" 2>/dev/null | sha256sum | cut -d' ' -f1
+	else
+		sha256sum < "$crt" | cut -d' ' -f1
+	fi
+}
+
 cmd_pair_code() {
 	mkdir -p "$RUN"
 	code=$(head -c 9 /dev/urandom | hexdump -v -e '/1 "%02x"')
@@ -510,6 +571,8 @@ cmd_pair_code() {
 	name=$(uci -q get system.@system[0].hostname || echo OpenWrt)
 	ip=$(lan_ip)
 	url="vpnhub://router?h=$(urlenc "$ip")&id=$(router_id)&c=$code&n=$(urlenc "$name")"
+	# The router's own certificate, so the app talks to this router only.
+	p=$(web_pin); [ -n "$p" ] && url="$url&p=$p"
 	printf '{"url":%s,"code":%s,"host":%s,"expires":%s}\n' "$(jstr "$url")" "$(jstr "$code")" "$(jstr "$ip")" "$expires"
 }
 
@@ -549,7 +612,7 @@ cmd_compose() {
 		mv "$RUN_PROFILE.new" "$RUN_PROFILE"
 	else
 		rm -f "$RUN_PROFILE.new"
-		if [ -n "$(uci -q show vpnhub_client | grep -E '=device$|_domain=')" ]; then
+		if [ -n "$(uci -q show vpnhub_client | grep -E '=device$|_domain=|\.service=|default_mode=|=guest$')" ]; then
 			event warn "裝置／網域規則無法套用，暫時使用伺服器預設規則"
 		fi
 		cp "$PROFILE" "$RUN_PROFILE"
@@ -560,6 +623,7 @@ cmd_compose() {
 # apply: restart sing-box when the composed config changed.
 cmd_apply() {
 	[ "$ENABLED" = 0 ] && return 0
+	[ -f "$CONF_DIR/setup" ] && return 0
 	[ -f "$PROFILE" ] || return 0
 	old=$RUN/run.prev
 	[ -f "$RUN_PROFILE" ] && cp "$RUN_PROFILE" "$old"
@@ -587,7 +651,7 @@ cmd_device() { # <mac> <global|split|direct|hop> [name]
 			uci -q set "vpnhub_client.$s.mode=$2"
 			;;
 		split)
-			if [ -n "$name" ] || [ -n "$(uci -q get "vpnhub_client.$s.name")" ]; then
+			if [ -n "$name$(uci -q get "vpnhub_client.$s.name")$(uci -q get "vpnhub_client.$s.paused")$(uci -q get "vpnhub_client.$s.sched_from")" ]; then
 				uci -q set "vpnhub_client.$s=device"
 				uci -q set "vpnhub_client.$s.mac=$mac"
 				uci -q delete "vpnhub_client.$s.mode"
@@ -597,6 +661,12 @@ cmd_device() { # <mac> <global|split|direct|hop> [name]
 			;;
 		*) echo "mode must be global, split, direct or hop"; exit 1 ;;
 	esac
+	# Said out loud when it differs from what new devices get.
+	if [ "$2" = split ] && [ "$(cfg default_mode split)" != split ]; then
+		uci -q set "vpnhub_client.$s=device"
+		uci -q set "vpnhub_client.$s.mac=$mac"
+		uci -q set "vpnhub_client.$s.mode=split"
+	fi
 	[ -n "$name" ] && uci -q set "vpnhub_client.$s.name=$name"
 	uci -q commit vpnhub_client
 	who=${name:-$(uci -q get "vpnhub_client.$s.name")}; who=${who:-$mac}
@@ -1080,13 +1150,77 @@ cmd_upgrade_run() { # <tag> <arch>
 	[ -f "$work/$name/install.sh" ] || up_fail "安裝包不完整"
 	[ -f "$work/$name/VERSION" ] || echo "$tag" > "$work/$name/VERSION"
 	# Keep the LuCI theme choice: no vhOS files, no vhOS.
-	opts=""; [ -d /www/luci-static/vhos ] || opts=--no-theme
+	opts=--no-setup; [ -d /www/luci-static/vhos ] || opts="$opts --no-theme"
 	# shellcheck disable=SC2086
 	sh "$work/$name/install.sh" $opts || up_fail "安裝程式出錯"
 	mkdir -p "${VERSION_FILE%/*}" && echo "$tag" > "$VERSION_FILE"
 	rm -rf "$work"; rm -f "$RUN/upgrade.pid"
 	event info "已更新到 $tag"
 	/etc/init.d/vpnhub-client restart >/dev/null 2>&1
+}
+
+# ---- first-time setup ----
+
+ROUTER_UC=/usr/share/vpnhub-client/router.uc
+
+yes_no() { # <question>: 0 = yes
+	while :; do
+		printf '%s [yes/no] ' "$1"
+		read -r ans || return 1
+		case "$ans" in
+			[Yy]|[Yy][Ee][Ss]|要|係|是) return 0 ;;
+			[Nn]|[Nn][Oo]|""|唔要|不要|否) return 1 ;;
+		esac
+		echo "請輸入 yes 或者 no。"
+	done
+}
+
+setup_start() { # <network|all>: resets, prints how to connect, restarts the router
+	out=$(ucode "$ROUTER_UC" setup-enter "$1") && [ -f "$CONF_DIR/setup" ] || { echo "進入不到首次設定模式"; return 1; }
+	/etc/init.d/vpnhub-router enable 2>/dev/null
+	ip=$(lan_ip)
+	echo
+	echo "首次設定模式已準備好。路由器現在重新啟動，約一分鐘後："
+	if [ "$(echo "$out" | jsonfilter -e '@.wifi')" = true ]; then
+		echo
+		echo "  1. 用手機或電腦連接 Wi-Fi"
+		echo "       名稱：$(echo "$out" | jsonfilter -e '@.ssid')"
+		echo "       密碼：$(echo "$out" | jsonfilter -e '@.key')"
+		echo "  2. 設定頁面會自動彈出。沒有彈出的話，用瀏覽器打開 http://$ip"
+	else
+		echo
+		echo "  這部路由器沒有 Wi-Fi：用網線連接 LAN 插口，再用瀏覽器打開 http://$ip"
+	fi
+	echo
+	echo "想取消並還原舊網絡設定：vpnhub-client setup cancel"
+	( trap '' HUP; sleep 3; sync; reboot ) </dev/null >/dev/null 2>&1 &
+}
+
+cmd_setup() {
+	[ -f "$ROUTER_UC" ] || { echo "請先更新 VPN-HUB"; return 1; }
+	case "${1:-ask}" in
+		ask)
+			echo
+			echo "首次設定會將網絡設定還原做預設（Wi-Fi、LAN、寬頻登入、防火牆），"
+			echo "再用手機一步步設定。VPN 訂閱會保留。"
+			yes_no "要重設網絡設定嗎？" || { echo "沒有更改網絡設定。之後想設定可以執行：vpnhub-client setup"; return 0; }
+			echo
+			echo "注意：現有的 Wi-Fi 名稱和密碼、寬頻登入資料和防火牆規則都會清除，這個 SSH 連線會中斷。"
+			yes_no "是否要繼續？" || { echo "已取消，沒有更改網絡設定。"; return 0; }
+			setup_start network ;;
+		start) setup_start network ;;
+		status)
+			if [ -f "$CONF_DIR/setup" ]; then
+				echo "首次設定模式：Wi-Fi「$(jsonfilter -i "$CONF_DIR/setup" -e '@.ssid')」，密碼 $(jsonfilter -i "$CONF_DIR/setup" -e '@.key')，網頁 http://$(lan_ip)"
+			else
+				echo "不在首次設定模式"
+			fi ;;
+		cancel)
+			ucode "$ROUTER_UC" setup-cancel || { echo "不在首次設定模式"; return 1; }
+			echo "已取消，路由器會以舊網絡設定重新啟動。"
+			( trap '' HUP; sleep 2; sync; reboot ) </dev/null >/dev/null 2>&1 & ;;
+		*) echo "usage: vpnhub-client setup [ask|start|status|cancel]"; return 1 ;;
+	esac
 }
 
 cmd_log() {
@@ -1099,6 +1233,11 @@ cmd_log() {
 load_config
 case "$1" in
 	import) cmd_import "$2" ;;
+	import-safe) cmd_import_safe "$2" ;;
+	online) local_ok ;;
+	hub-test) cmd_hub_test ;;
+	beat) hub_post router "@$2" >/dev/null ;;
+	setup) cmd_setup "$2" ;;
 	update) cmd_update "$2" ;;
 	check) cmd_check ;;
 	select) cmd_select "$2" ;;

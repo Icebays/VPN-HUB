@@ -5,6 +5,8 @@ import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
 
+import 'i18n.dart';
+
 /// A VPN-HUB server (Linux, Docker or OpenWrt) the app manages with the
 /// admin's user name and password, through the same API as its panel.
 ///
@@ -90,11 +92,11 @@ class AdminClient {
   /// drops a trailing slash, the page's `#…` part and a pasted `/api/…`.
   static String normalize(String input) {
     var t = input.trim();
-    if (t.isEmpty) throw const AdminException('請輸入面板網址');
+    if (t.isEmpty) throw AdminException(tr('請輸入面板網址'));
     if (!t.contains('://')) t = 'https://$t';
     final u = Uri.tryParse(t);
     if (u == null || u.host.isEmpty || (u.scheme != 'http' && u.scheme != 'https')) {
-      throw const AdminException('面板網址不正確，例如 https://203.0.113.10:8443/xxxx/');
+      throw AdminException(tr('面板網址不正確，例如 https://203.0.113.10:8443/xxxx/'));
     }
     var path = u.path;
     final api = path.indexOf('/api/');
@@ -130,7 +132,7 @@ class AdminClient {
     while (true) {
       final j = await c._send('POST', '/api/login/poll', body: {'ticket': ticket}, auth: false) as Map<String, dynamic>;
       if (j['pending'] != true) return c._signedIn(j);
-      if (DateTime.now().isAfter(end)) throw const AdminException('等候通行密鑰逾時，請再登入一次');
+      if (DateTime.now().isAfter(end)) throw AdminException(tr('等候通行密鑰逾時，請再登入一次'));
       await Future<void>.delayed(const Duration(seconds: 2));
     }
   }
@@ -144,14 +146,14 @@ class AdminClient {
   Future<AdminServer> _signedIn(Map<String, dynamic> j) async {
     final draft = server;
     if (j['passkey_required'] == true) {
-      throw AdminException('請用通行密鑰確認身份', code: 'passkey', passkeyUrl: j['passkey_url'] as String?);
+      throw AdminException(tr('請用通行密鑰確認身份'), code: 'passkey', passkeyUrl: j['passkey_url'] as String?);
     }
     draft
       ..token = j['token'] as String? ?? ''
       ..expires = DateTime.tryParse(j['expires'] as String? ?? '');
     final user = j['user'] as String?;
     if (user != null && user.isNotEmpty) draft.username = user;
-    if (draft.token.isEmpty) throw const AdminException('伺服器沒有回應登入資料，請確認這是 VPN-HUB 面板網址');
+    if (draft.token.isEmpty) throw AdminException(tr('伺服器沒有回應登入資料，請確認這是 VPN-HUB 面板網址'));
     try {
       final st = await call('GET', '/api/status') as Map<String, dynamic>;
       final name = (st['name'] as String?)?.trim();
@@ -184,7 +186,7 @@ class AdminClient {
   }
 
   Future<Object?> _send(String method, String path, {Object? body, bool auth = true, bool raw = false}) async {
-    if (auth && server.token.isEmpty) throw const AdminException('請先登入', code: 'expired');
+    if (auth && server.token.isEmpty) throw AdminException(tr('請先登入'), code: 'expired');
     final uri = Uri.parse('${server.url}$path');
     Object? lastError;
     String? untrusted;
@@ -213,28 +215,28 @@ class AdminClient {
             msg = (jsonDecode(utf8.decode(bytes)) as Map<String, dynamic>)['error'] as String?;
           } catch (_) {}
           if (resp.statusCode == 401 && auth) {
-            throw const AdminException('登入已過期或管理員密碼已更改，請再輸入密碼', code: 'expired');
+            throw AdminException(tr('登入已過期或管理員密碼已更改，請再輸入密碼'), code: 'expired');
           }
           if (resp.statusCode == 401 && path.startsWith('/api/login/')) {
-            throw AdminException(_chinese(msg) ?? '連結已失效，請在面板再產生一個');
+            throw AdminException(_chinese(msg) ?? tr('連結已失效，請在面板再產生一個'));
           }
           if (resp.statusCode == 404 && path.startsWith('/api/login')) {
-            throw const AdminException('找不到面板：請貼上完整的面板網址（包括最後那段隨機路徑）');
+            throw AdminException(tr('找不到面板：請貼上完整的面板網址（包括最後那段隨機路徑）'));
           }
-          throw AdminException(_chinese(msg) ?? '伺服器錯誤 ${resp.statusCode}');
+          throw AdminException(_chinese(msg) ?? tr('伺服器錯誤 {}', [resp.statusCode]));
         }
         if (raw) return bytes;
         if (bytes.isEmpty) return null;
         try {
           return jsonDecode(utf8.decode(bytes));
         } on FormatException {
-          throw const AdminException('這不是 VPN-HUB 面板的回應，請確認網址');
+          throw AdminException(tr('這不是 VPN-HUB 面板的回應，請確認網址'));
         }
       } on AdminException {
         rethrow;
       } on HandshakeException catch (e) {
         if (untrusted != null && server.certSha256 != untrusted) {
-          throw AdminException('這部伺服器使用自簽憑證。確認指紋與安裝時顯示的相同才信任。', code: 'untrusted', fingerprint: untrusted);
+          throw AdminException(tr('這部伺服器使用自簽憑證。確認指紋與安裝時顯示的相同才信任。'), code: 'untrusted', fingerprint: untrusted);
         }
         lastError = e;
       } catch (e) {
@@ -243,37 +245,37 @@ class AdminClient {
         client.close(force: true);
       }
     }
-    throw AdminException('無法連接伺服器：${_short(lastError)}');
+    throw AdminException(tr('無法連接伺服器：{}', [_short(lastError)]));
   }
 
   static String _short(Object? e) {
     final s = '$e';
-    if (s.contains('timed out') || e is TimeoutException) return '連線逾時';
-    if (s.contains('Connection refused')) return '連線被拒絕（端口或防火牆）';
-    if (s.contains('Failed host lookup')) return '找不到這個網址';
+    if (s.contains('timed out') || e is TimeoutException) return tr('連線逾時');
+    if (s.contains('Connection refused')) return tr('連線被拒絕（端口或防火牆）');
+    if (s.contains('Failed host lookup')) return tr('找不到這個網址');
     return s.length > 120 ? '${s.substring(0, 120)}…' : s;
   }
 
   /// The server's English errors the user can act on.
   static String? _chinese(String? m) {
     if (m == null) return null;
-    const map = {
-      'wrong username or password': '用戶名或密碼錯誤',
-      'too many attempts, try later': '嘗試次數太多，請稍後再試',
-      'new password must be at least 8 characters': '新密碼最少 8 個字元',
-      'current password is wrong': '目前的密碼錯誤',
-      'name is required': '請輸入名稱',
-      'updates are not available': '這個安裝方式不能在面板更新',
-      'link expired': '連結已失效或已用過，請在面板再產生一個',
-      'sign-in expired': '登入已逾時，請再輸入一次密碼',
-      'add a passkey first': '請先新增通行密鑰',
-      'passkey not found': '找不到這個通行密鑰',
-      '需要網域': '需要網域和有效憑證',
+    final map = {
+      'wrong username or password': tr('用戶名或密碼錯誤'),
+      'too many attempts, try later': tr('嘗試次數太多，請稍後再試'),
+      'new password must be at least 8 characters': tr('新密碼最少 8 個字元'),
+      'current password is wrong': tr('目前的密碼錯誤'),
+      'name is required': tr('請輸入名稱'),
+      'updates are not available': tr('這個安裝方式不能在面板更新'),
+      'link expired': tr('連結已失效或已用過，請在面板再產生一個'),
+      'sign-in expired': tr('登入已逾時，請再輸入一次密碼'),
+      'add a passkey first': tr('請先新增通行密鑰'),
+      'passkey not found': tr('找不到這個通行密鑰'),
+      '需要網域': tr('需要網域和有效憑證'),
     };
     for (final MapEntry(:key, :value) in map.entries) {
       if (m.startsWith(key)) return value;
     }
-    if (m.contains('already exists')) return '已有同名用戶';
-    return m;
+    if (m.contains('already exists')) return tr('已有同名用戶');
+    return trAny(m);
   }
 }

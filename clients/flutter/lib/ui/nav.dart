@@ -9,10 +9,13 @@ typedef Dest = ({IconData icon, IconData selectedIcon, String label, String symb
 /// Floating frosted pill with the tabs (Android, older iOS, narrow
 /// desktop windows).
 class GlassTabBar extends StatelessWidget {
-  const GlassTabBar({super.key, required this.dests, required this.index, required this.onSelect});
+  const GlassTabBar({super.key, required this.dests, required this.index, required this.onSelect, this.fade = true});
   final List<Dest> dests;
   final int index;
   final ValueChanged<int> onSelect;
+
+  /// Fade the page out behind it; not over the home page's panel.
+  final bool fade;
 
   @override
   Widget build(BuildContext context) {
@@ -20,12 +23,14 @@ class GlassTabBar extends StatelessWidget {
     // Content scrolls under the bar; fade it out behind the pill.
     return DecoratedBox(
       decoration: BoxDecoration(
-        gradient: LinearGradient(
-          begin: Alignment.topCenter,
-          end: Alignment.bottomCenter,
-          colors: [Hue.bg.withValues(alpha: 0), Hue.bg.withValues(alpha: .92)],
-          stops: const [0, .55],
-        ),
+        gradient: fade
+            ? LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                colors: [Hue.bg.withValues(alpha: 0), Hue.bg.withValues(alpha: .92)],
+                stops: const [0, .55],
+              )
+            : null,
       ),
       child: Padding(
         padding: EdgeInsets.fromLTRB(20, 18, 20, bottom > 0 ? bottom : 14),

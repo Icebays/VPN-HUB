@@ -15,19 +15,19 @@ final class NFCSession: NSObject, NFCNDEFReaderSessionDelegate {
 
     /// The link on the next tag held to the top of the iPhone.
     func read() async throws -> String {
-        try await start(nil, prompt: "把 iPhone 頂部貼近管理員的手機或 NFC 貼紙")
+        try await start(nil, prompt: L("把 iPhone 頂部貼近管理員的手機或 NFC 貼紙"))
     }
 
     /// Writes [link] to the next sticker.
     func write(_ link: String) async throws {
-        _ = try await start(link, prompt: "把 NFC 貼紙貼近 iPhone 頂部")
+        _ = try await start(link, prompt: L("把 NFC 貼紙貼近 iPhone 頂部"))
     }
 
     private func start(_ link: String?, prompt: String) async throws -> String {
-        guard Self.available else { throw BackendError("這部裝置不支援 NFC") }
+        guard Self.available else { throw BackendError(L("這部裝置不支援 NFC")) }
         return try await withCheckedThrowingContinuation { c in
             DispatchQueue.main.async {
-                self.cont?.resume(throwing: BackendError("已取消", code: "cancelled"))
+                self.cont?.resume(throwing: BackendError(L("已取消"), code: "cancelled"))
                 self.cont = c
                 self.writing = link
                 let s = NFCNDEFReaderSession(delegate: self, queue: .main, invalidateAfterFirstRead: false)
@@ -48,7 +48,7 @@ final class NFCSession: NSObject, NFCNDEFReaderSessionDelegate {
         // The first read/write ends the session on purpose (the system
         // reports that as an error too); closing the sheet is a cancel.
         if code == .readerSessionInvalidationErrorUserCanceled || code == .readerSessionInvalidationErrorFirstNDEFTagRead {
-            finish(.failure(BackendError("已取消", code: "cancelled")))
+            finish(.failure(BackendError(L("已取消"), code: "cancelled")))
         } else {
             finish(.failure(BackendError(error.localizedDescription)))
         }
@@ -62,18 +62,18 @@ final class NFCSession: NSObject, NFCNDEFReaderSessionDelegate {
     func readerSession(_ session: NFCNDEFReaderSession, didDetect tags: [NFCNDEFTag]) {
         guard let tag = tags.first else { return }
         if tags.count > 1 {
-            session.alertMessage = "同時找到多個 NFC，請只貼近一個"
+            session.alertMessage = L("同時找到多個 NFC，請只貼近一個")
             session.restartPolling()
             return
         }
         session.connect(to: tag) { error in
             if let error {
-                self.retry(session, "讀取失敗，請再貼近一次（\(error.localizedDescription)）")
+                self.retry(session, L("讀取失敗，請再貼近一次（\(error.localizedDescription)）"))
                 return
             }
             tag.queryNDEFStatus { status, capacity, error in
                 if let error {
-                    self.retry(session, "讀取失敗，請再貼近一次（\(error.localizedDescription)）")
+                    self.retry(session, L("讀取失敗，請再貼近一次（\(error.localizedDescription)）"))
                     return
                 }
                 if let link = self.writing {
@@ -91,10 +91,10 @@ final class NFCSession: NSObject, NFCNDEFReaderSessionDelegate {
                 .compactMap { $0.wellKnownTypeURIPayload()?.absoluteString }
                 .first { $0.hasPrefix("vpnhub://") || $0.contains("/s/") }
             guard let link else {
-                self.retry(session, error == nil ? "這不是 VPN-HUB 的 NFC" : "讀取失敗，請再貼近一次")
+                self.retry(session, error == nil ? L("這不是 VPN-HUB 的 NFC") : L("讀取失敗，請再貼近一次"))
                 return
             }
-            session.alertMessage = "已讀取"
+            session.alertMessage = L("已讀取")
             session.invalidate()
             self.finish(.success(link))
         }
@@ -102,24 +102,24 @@ final class NFCSession: NSObject, NFCNDEFReaderSessionDelegate {
 
     private func write(_ link: String, to tag: NFCNDEFTag, status: NFCNDEFStatus, capacity: Int, session: NFCNDEFReaderSession) {
         guard status == .readWrite else {
-            retry(session, status == .readOnly ? "這張 NFC 貼紙已鎖定，不能寫入" : "這張 NFC 不支援寫入")
+            retry(session, status == .readOnly ? L("這張 NFC 貼紙已鎖定，不能寫入") : L("這張 NFC 不支援寫入"))
             return
         }
         guard let url = URL(string: link), let record = NFCNDEFPayload.wellKnownTypeURIPayload(url: url) else {
-            session.invalidate(errorMessage: "連結不正確")
+            session.invalidate(errorMessage: L("連結不正確"))
             return
         }
         let message = NFCNDEFMessage(records: [record])
         guard message.length <= capacity else {
-            retry(session, "這張 NFC 貼紙容量太小（\(capacity) bytes），請用 NTAG215 或更大的貼紙")
+            retry(session, L("這張 NFC 貼紙容量太小（\(capacity) bytes），請用 NTAG215 或更大的貼紙"))
             return
         }
         tag.writeNDEF(message) { error in
             if let error {
-                self.retry(session, "寫入失敗，請再貼近一次（\(error.localizedDescription)）")
+                self.retry(session, L("寫入失敗，請再貼近一次（\(error.localizedDescription)）"))
                 return
             }
-            session.alertMessage = "已寫入"
+            session.alertMessage = L("已寫入")
             session.invalidate()
             self.finish(.success(link))
         }

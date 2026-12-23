@@ -87,9 +87,6 @@ extension View {
 }
 
 /// Date from the milliseconds the Dart side sends.
-/// The app is in Traditional Chinese whatever the system language.
-let appLocale = Locale(identifier: "zh-Hant-HK")
-
 func date(ms: Double) -> Date { Date(timeIntervalSince1970: ms / 1000) }
 
 func hhmm(_ d: Date) -> String {
@@ -122,12 +119,12 @@ func tapFeedback() {
 /// title. [busy] disables it (the button stays put; the page shows the
 /// progress), so it does not jump between the side and a top bar.
 struct BarButton: View {
-    let title: LocalizedStringKey
+    let title: String
     let symbol: String
     var busy = false
     let action: () -> Void
 
-    init(_ title: LocalizedStringKey, symbol: String, busy: Bool = false, action: @escaping () -> Void) {
+    init(_ title: String, symbol: String, busy: Bool = false, action: @escaping () -> Void) {
         self.title = title
         self.symbol = symbol
         self.busy = busy

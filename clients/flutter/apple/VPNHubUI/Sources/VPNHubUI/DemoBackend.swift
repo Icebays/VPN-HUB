@@ -18,6 +18,8 @@ public final class DemoBackend: Backend {
     private var connectedSince: Double?
     private var events: [[String: Any]] = []
     private var lanRouter = true
+    /// `-setup YES`: the router is new.
+    private let setup = UserDefaults.standard.bool(forKey: "setup")
     private var paired = false
     private var serverSignedIn = true
     private var demoSettings: [String: Any] = [
@@ -137,6 +139,88 @@ public final class DemoBackend: Backend {
          "city": "Proton 瑞士", "region": "歐洲", "ready": true, "at": ["lon": 8.54, "lat": 47.37]],
     ]
 
+    /// `-store YES` in English (App Store screenshots): the sample names too.
+    private static let english = UserDefaults.standard.bool(forKey: "store") && Lang.system == .en
+
+    private static func inEnglish(_ v: Any?) -> Any? {
+        guard english else { return v }
+        if let s = v as? String { return sampleNames.reduce(s) { $0.replacingOccurrences(of: $1.0, with: $1.1) } }
+        if let a = v as? [Any] { return a.map { inEnglish($0) ?? $0 } }
+        if let d = v as? [String: Any] {
+            // The app translates the regions itself.
+            return d.reduce(into: [String: Any]()) { $0[$1.key] = $1.key == "region" ? $1.value : inEnglish($1.value) ?? $1.value }
+        }
+        return v
+    }
+
+    /// Longer ones first, as some contain others.
+    private static let sampleNames: [(String, String)] = [
+        ("Hysteria2 的 UDP 端口逾時，已改用 VLESS-Reality", "Hysteria2’s UDP ports timed out, now on VLESS-Reality"),
+        ("路由器上到網，但查不到網站地址，所以打不開網頁。可以改用公共 DNS。", "The router is online but cannot look up websites, so pages do not open. A public DNS can fix this."),
+        ("客廳 OpenWrt", "Living room"),
+        ("媽媽 iPhone", "Mum’s iPhone"),
+        ("細佬 Switch", "Leo’s Switch"),
+        ("域名解析（DNS）", "Domain names (DNS)"),
+        ("阿拉伯聯合酋長國", "United Arab Emirates"),
+        ("斷線約 3 分鐘", "It was off for about 3 minutes"),
+        ("媽媽 iPad", "Mum’s iPad"),
+        ("DNS 出問題", "DNS problem"),
+        ("NAS 網頁", "NAS web page"),
+        ("已連接 香港", "Connected to Hong Kong"),
+        ("有新裝置連入", "New device joined"),
+        ("阿姆斯特丹", "Amsterdam"),
+        ("約翰內斯堡", "Johannesburg"),
+        ("線路正常：", "Line is fine: "),
+        ("寬頻已恢復", "Broadband is back"),
+        ("香港銀行", "Hong Kong banks"),
+        ("克雷塔羅", "Querétaro"),
+        ("法蘭克福", "Frankfurt"),
+        ("客廳電視", "Living room TV"),
+        ("已導入：", "Imported: "),
+        ("寬頻接駁", "Broadband link"),
+        ("洛杉磯", "Los Angeles"),
+        ("新加坡", "Singapore"),
+        ("加拿大", "Canada"),
+        ("多倫多", "Toronto"),
+        ("墨西哥", "Mexico"),
+        ("西班牙", "Spain"),
+        ("馬德里", "Madrid"),
+        ("新西蘭", "New Zealand"),
+        ("奧克蘭", "Auckland"),
+        ("聖保羅", "São Paulo"),
+        ("蘇黎世", "Zurich"),
+        ("互聯網", "Internet"),
+        ("連得到", "Reachable"),
+        ("香港", "Hong Kong"),
+        ("東京", "Tokyo"),
+        ("日本", "Japan"),
+        ("大阪", "Osaka"),
+        ("美國", "United States"),
+        ("倫敦", "London"),
+        ("英國", "United Kingdom"),
+        ("南韓", "South Korea"),
+        ("首爾", "Seoul"),
+        ("台灣", "Taiwan"),
+        ("台北", "Taipei"),
+        ("泰國", "Thailand"),
+        ("曼谷", "Bangkok"),
+        ("杜拜", "Dubai"),
+        ("印度", "India"),
+        ("孟買", "Mumbai"),
+        ("紐約", "New York"),
+        ("丹佛", "Denver"),
+        ("德國", "Germany"),
+        ("法國", "France"),
+        ("巴黎", "Paris"),
+        ("荷蘭", "Netherlands"),
+        ("澳洲", "Australia"),
+        ("悉尼", "Sydney"),
+        ("巴西", "Brazil"),
+        ("南非", "South Africa"),
+        ("瑞士", "Switzerland"),
+        ("中國", "China"),
+    ]
+
     /// The exits; for App Store screenshots (`-store YES`) without other
     /// companies' names: every exit as a plain WireGuard one.
     private static var exitList: [[String: Any]] {
@@ -148,6 +232,9 @@ public final class DemoBackend: Backend {
             if e["id"] as? String == "wireguard:a1" {
                 e["label"] = "瑞士 蘇黎世"
                 e["city"] = "蘇黎世"
+            }
+            if english, let city = e["city"] as? String, let country = e["countryName"] as? String {
+                e["label"] = city == country ? city : "\(city), \(country)"
             }
             return e
         }
@@ -179,18 +266,18 @@ public final class DemoBackend: Backend {
             "servers": [["id": "s1", "name": "香港 HKT", "url": "https://203.0.113.10:8443/k3v9x2", "username": "admin", "signedIn": serverSignedIn]],
         ]
         if meKnown {
-            // Shenzhen; far away (San Francisco) for the late case, so the
+            // Bangkok; far away (San Francisco) for the late case, so the
             // map has to move.
-            s["me"] = late ? ["lon": -122.4, "lat": 37.6] : ["lon": 114.06, "lat": 22.54]
-            s["mePlace"] = late ? "美國" : "中國"
+            s["me"] = late ? ["lon": -122.4, "lat": 37.6] : ["lon": 100.5, "lat": 13.75]
+            s["mePlace"] = late ? "美國" : "泰國"
         }
         if let connectedSince { s["connectedSince"] = connectedSince }
-        if lanRouter { s["lanRouter"] = ["id": "r1", "name": "客廳 OpenWrt", "host": "192.168.1.1", "paired": paired] }
+        if lanRouter { s["lanRouter"] = ["id": "r1", "name": "客廳 OpenWrt", "host": "192.168.1.1", "paired": paired, "setup": setup, "model": "GL.iNet GL-MT6000"] }
         return s
     }
 
     private func push() {
-        let s = state
+        let s = Self.inEnglish(state) as? [String: Any] ?? [:]
         DispatchQueue.main.async { self.onState?(s) }
     }
 
@@ -202,6 +289,10 @@ public final class DemoBackend: Backend {
     }
 
     public func call(_ method: String, _ args: [String: Any]?) async throws -> Any? {
+        Self.inEnglish(try await answer(method, args))
+    }
+
+    private func answer(_ method: String, _ args: [String: Any]?) async throws -> Any? {
         let a = args ?? [:]
         switch method {
         case "state": return state
@@ -217,16 +308,52 @@ public final class DemoBackend: Backend {
             await set("stopping")
             await set("stopped", after: 0.6)
         case "toggle":
-            return try await call(status == "connected" ? "disconnect" : "connect", nil)
+            return try await answer(status == "connected" ? "disconnect" : "connect", nil)
         case "selectProfile":
             activeId = a["id"] as? String ?? activeId
             push()
         case "selectNode":
             selectedNode = a["tag"] as? String ?? selectedNode
             push()
+        case "setLanguage":
+            settings["language"] = a["code"]
+            push()
         case "setSettings":
             for (k, v) in a["values"] as? [String: Any] ?? [:] { settings[k] = v }
             push()
+        case "connectionInfo":
+            let on = status == "connected", away = hop && !hopExit.isEmpty
+            func stop(_ kind: String, _ title: String, _ ip: String? = nil, _ country: String? = nil, _ place: String? = nil, leg: String? = nil, note: String? = nil) -> [String: Any] {
+                var r: [String: Any] = ["kind": kind, "title": title]
+                r["ip"] = ip
+                r["country"] = country
+                r["place"] = place
+                r["leg"] = leg
+                r["note"] = note
+                return r
+            }
+            let first = on ? "sealed" : "plain"
+            var path = [
+                stop("device", L("這部裝置"), "192.168.1.20", leg: first),
+                stop("network", L("本機網絡 IP"), "198.51.100.24", "TH", "泰國", leg: first, note: on ? "VLESS-Reality" : L("直連")),
+            ]
+            let web = stop("web", L("互聯網"))
+            if !on {
+                path += [web, stop("host", L("主機 IP"), "203.0.113.10", "HK", "香港")]
+            } else if away {
+                path += [
+                    stop("host", L("主機 IP"), "203.0.113.10", "HK", "香港", leg: "hop", note: L("多跳")),
+                    stop("exit", L("出口 IP"), "192.0.2.77", "KR", "南韓", leg: "plain"), web,
+                ]
+            } else {
+                path += [stop("host", L("主機和出口 IP"), "203.0.113.10", "HK", "香港", leg: "plain"), web]
+            }
+            var r: [String: Any] = ["path": path, "loading": false]
+            if on {
+                r["down"] = 2_411_724 + Int.random(in: 0...200_000)
+                r["up"] = 222_208 + Int.random(in: 0...20_000)
+            }
+            return r
         case "hopExits":
             try await Task.sleep(nanoseconds: 300_000_000)
             return Self.exitList
@@ -248,7 +375,7 @@ public final class DemoBackend: Backend {
             paired = false
             push()
         case "router":
-            return try routerCall(a["op"] as? String ?? "")
+            return try routerCall(a["op"] as? String ?? "", a["args"] as? [String: Any] ?? [:])
         case "serverHop":
             return ["ready": true, "exits": Self.exitList] as [String: Any]
         case "signIn":
@@ -338,39 +465,132 @@ public final class DemoBackend: Backend {
         return String(decoding: d, as: UTF8.self)
     }
 
-    private func routerCall(_ op: String) throws -> Any? {
+    private func routerCall(_ op: String, _ args: [String: Any]) throws -> Any? {
         switch op {
         case "status":
             return [
-                "running": true, "enabled": true, "current": "vless", "selection": "smart", "preference": "balanced",
+                "running": true, "enabled": true, "current": "hy2", "selection": "smart", "preference": "balanced",
                 "bypass_cn": true, "auto_report": true, "hub": "hk.example.net",
                 "state": [
-                    "condition": "normal", "best": "vless",
+                    "condition": "normal", "best": "hy2",
                     "nodes": [
-                        ["tag": "vless", "proto": "vless-reality", "network": "tcp", "port": 10443, "delay": 38],
                         ["tag": "hy2", "proto": "hysteria2", "network": "udp", "port": 20443, "delay": 31],
+                        ["tag": "vless", "proto": "vless-reality", "network": "tcp", "port": 10443, "delay": 38],
                         ["tag": "ss", "proto": "shadowsocks", "network": "tcp", "port": 18388, "delay": -1, "suspect": true],
                     ],
                 ],
             ] as [String: Any]
         case "lan":
-            return [
-                "devices": [
-                    ["mac": "a4:83:e7:00:00:01", "ip": "192.168.1.20", "name": "", "hostname": "iPhone", "mode": "split", "online": true],
-                    ["mac": "a4:83:e7:00:00:02", "ip": "192.168.1.31", "name": "客廳電視", "hostname": "", "mode": "global", "online": true],
-                    ["mac": "a4:83:e7:00:00:03", "ip": "192.168.1.40", "name": "", "hostname": "MacBook-Air", "mode": "direct", "online": false],
-                ],
-                "rules": ["proxy": ["netflix.com", "openai.com"], "direct": ["bilibili.com"]],
-            ] as [String: Any]
+            return demoLan
         case "hop", "setHop":
             let exits = Self.exitList
             return ["enabled": true, "exit": exits.first { $0["country"] as? String == "JP" } ?? exits[0], "exits": exits] as [String: Any]
         case "upgradeStatus":
-            return ["current": "v3.3.1", "latest": "v3.4.0", "available": true, "state": "idle"] as [String: Any]
+            return ["current": "v3.6.0", "latest": "v3.6.0", "available": false, "state": "idle"] as [String: Any]
         case "upgrade":
-            return ["current": "v3.3.1", "latest": "v3.4.0", "available": true, "state": "installing"] as [String: Any]
+            return ["current": "v3.6.0", "latest": "v3.6.0", "available": false, "state": "installing"] as [String: Any]
+        case "backups", "backupNow", "deleteBackup":
+            return [["id": "a", "name": "客廳 OpenWrt", "time": 1_798_000_000_000]] as [[String: Any]]
+        case "get", "post":
+            return demoRouter(args["name"] as? String ?? "")
         default:
             return nil
+        }
+    }
+
+    private var demoLan: [String: Any] {
+        func device(_ n: Int, _ name: String, _ mode: String, _ today: Int, online: Bool = true) -> [String: Any] {
+            [
+                "mac": "02:00:00:00:00:0\(n)", "ip": online ? "192.168.1.\(20 + n)" : "", "name": name, "hostname": "", "mode": mode, "online": online,
+                "paused": false, "blocked": false, "usage": ["today": [today / 12, today], "month": [today, today * 14]],
+            ]
+        }
+        var games = device(3, "細佬 Switch", "split", 419_430_400)
+        games["blocked"] = true
+        games["schedule"] = ["enabled": true, "days": [0, 1, 2, 3, 4], "from": "22:00", "to": "07:00"] as [String: Any]
+        return [
+            "devices": [
+                device(1, "媽媽 iPhone", "split", 1_288_490_188), device(2, "客廳電視", "global", 6_979_321_856), games,
+                device(4, "NAS", "direct", 869_259_008), device(5, "MacBook Air", "split", 0, online: false),
+            ],
+            "rules": ["multi_hop": true, "proxy": ["chatgpt.com"], "direct": ["hsbc.com.hk"]] as [String: Any],
+            "default_mode": "split",
+        ]
+    }
+
+    private func demoRouter(_ op: String) -> [String: Any] {
+        switch op {
+        case "system":
+            return [
+                "name": "客廳 OpenWrt", "model": "GL.iNet GL-MT6000", "firmware": "OpenWrt 24.10.4 r28959", "uptime": 1_112_400,
+                "wan": ["present": true, "up": true, "link": true, "proto": "pppoe", "ip": "203.0.113.24", "public": true, "uptime": 372_000] as [String: Any],
+                "online": 4, "today": [734_003_200, 9_556_302_233], "ssids": ["Lok Home"], "wifi": true,
+                "notice": ["title": "有新裝置連入"], "password_set": true,
+            ]
+        case "wifi":
+            func radio(_ id: String, _ band: String, _ ch: String, _ width: String, _ chs: [Int], _ widths: [String]) -> [String: Any] {
+                [
+                    "id": id, "band": band, "enabled": true, "ssid": "Lok Home", "key": "sunny-day-8", "encryption": "sae-mixed", "hidden": false,
+                    "channel": ch, "htmode": width, "channels": chs, "htmodes": widths, "encryptions": ["psk2", "sae-mixed", "sae", "none"],
+                ]
+            }
+            return [
+                "supported": true, "wpa3": true,
+                "radios": [
+                    radio("radio0", "2g", "6", "HE20", [1, 6, 11], ["HE20", "HE40"]),
+                    radio("radio1", "5g", "36", "HE160", [36, 40, 44, 48, 149, 153], ["HE20", "HE40", "HE80", "HE160"]),
+                ],
+                "guest": ["enabled": true, "ssid": "Lok Guest", "key": "welcome-88", "encryption": "psk2", "mode": "direct"] as [String: Any],
+            ]
+        case "wan":
+            return ["proto": "pppoe", "username": "home1234@isp", "has_password": true, "vlan": 0, "mtu": 0, "dns": [String](), "ipv6": true, "has_ipv6": true]
+        case "services":
+            return ["services": [
+                ["id": "netflix", "name": "Netflix", "target": "hop"], ["id": "youtube", "name": "YouTube", "target": "proxy"],
+                ["id": "chatgpt", "name": "ChatGPT", "target": "proxy"], ["id": "hkbank", "name": "香港銀行", "target": "direct"],
+            ]]
+        case "ports":
+            return [
+                "ports": [
+                    ["id": "a", "kind": "forward", "name": "NAS 網頁", "proto": "tcp", "port": "5001", "ip": "192.168.1.24", "to_port": "5001", "enabled": true],
+                    ["id": "b", "kind": "forward", "name": "Minecraft", "proto": "tcp udp", "port": "25565", "ip": "192.168.1.24", "to_port": "25565", "enabled": false],
+                ] as [[String: Any]],
+                "wan_ip": "203.0.113.24", "public": true,
+            ]
+        case "ddns":
+            return ["provider": "cloudflare", "domain": "home.example.com", "has_token": true, "enabled": true, "ipv4": "203.0.113.24", "updated_at": 1_798_000_000, "error": ""]
+        case "notices":
+            return [
+                "notices": [
+                    ["id": 2, "time": 1_798_000_000, "title": "有新裝置連入", "text": "iPad（192.168.1.61）"],
+                    ["id": 1, "time": 1_797_950_000, "title": "寬頻已恢復", "text": "斷線約 3 分鐘"],
+                ] as [[String: Any]],
+                "push": ["service": "ntfy", "set": true, "chat": "", "kinds": ["router", "wan"]] as [String: Any],
+            ]
+        case "diagnose":
+            return [
+                "state": "done",
+                "steps": [
+                    ["name": "寬頻接駁", "ok": true, "detail": "PPPoE 203.0.113.24"], ["name": "互聯網", "ok": true, "detail": "連得到"],
+                    ["name": "域名解析（DNS）", "ok": false, "detail": "192.0.2.1"],
+                ] as [[String: Any]],
+                "verdict": [
+                    "ok": false, "title": "DNS 出問題", "text": "路由器上到網，但查不到網站地址，所以打不開網頁。可以改用公共 DNS。", "fixes": ["dns", "service"],
+                ] as [String: Any],
+            ]
+        case "setup":
+            return [
+                "setup": true, "model": "GL.iNet GL-MT6000", "wifi": true, "wpa3": true, "configured": false, "password_set": false,
+                "wan": ["present": true, "up": false, "link": true, "proto": "dhcp"] as [String: Any],
+                "radios": [
+                    ["id": "radio0", "band": "2g", "enabled": true, "channel": "auto", "htmode": "HE20", "channels": [1, 6, 11],
+                     "htmodes": ["HE20", "HE40"], "encryptions": ["psk2", "sae-mixed", "sae"]] as [String: Any],
+                    ["id": "radio1", "band": "5g", "enabled": true, "channel": "auto", "htmode": "HE80", "channels": [36, 40, 44, 48, 149, 153],
+                     "htmodes": ["HE20", "HE40", "HE80", "HE160"], "encryptions": ["psk2", "sae-mixed", "sae"]] as [String: Any],
+                ],
+            ]
+        default:
+            return ["ok": true]
         }
     }
 }

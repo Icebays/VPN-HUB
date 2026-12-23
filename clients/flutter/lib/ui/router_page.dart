@@ -1,22 +1,35 @@
 import 'dart:async';
 import 'dart:io';
-import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../controller.dart';
 import '../models.dart';
 import '../router_client.dart';
+import 'router_more.dart';
 import 'router_rules.dart';
+import 'router_setup.dart';
+import 'router_wifi.dart';
 import 'scan_page.dart';
 import 'plat.dart';
-import 'glass.dart';
 import 'hop_page.dart';
+import 'settings_kit.dart';
 import 'theme.dart';
+import '../i18n.dart';
 
 /// Pairs this device with a router once: by the router's admin password
 /// or by scanning the QR code from LuCI (Services > VPN-HUB client).
-Future<PairedRouter?> showPairDialog(BuildContext context, AppController c, RouterInfo r) {
+/// A router in its first-time setup needs neither.
+Future<PairedRouter?> showPairDialog(BuildContext context, AppController c, RouterInfo r) async {
+  if (r.setup) {
+    try {
+      return await c.pairRouter(r.host, claim: true);
+    } catch (e) {
+      if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$e')));
+      return null;
+    }
+  }
   return showDialog<PairedRouter>(
     context: context,
     builder: (_) => _PairDialog(controller: c, router: r),
@@ -59,7 +72,7 @@ class _PairDialogState extends State<_PairDialog> {
   }
 
   Future<void> _scan() async {
-    final text = await Navigator.of(context).push<String>(MaterialPageRoute(builder: (_) => const ScanPage(title: '掃描路由器配對二維碼')));
+    final text = await Navigator.of(context).push<String>(MaterialPageRoute(builder: (_) => ScanPage(title: tr('掃描路由器配對二維碼'))));
     if (text == null) return;
     await _run(() => widget.controller.pairRouterLink(text));
   }
@@ -69,77 +82,81 @@ class _PairDialogState extends State<_PairDialog> {
     final mobile = Plat.mobile;
     final t = Theme.of(context).textTheme;
     return AlertDialog(
-      title: Text('配對「${widget.router.name}」'),
+      title: Text(tr('配對「{}」', [widget.router.name])),
       content: SizedBox(
         width: 360,
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text('只需配對一次。之後可以在 App 查看線路、切換節點和修改路由器設定。', style: t.bodyMedium?.copyWith(color: Hue.muted, height: 1.5)),
+            Text(tr('只需配對一次。之後可以在 App 查看線路、切換節點和修改路由器設定。'), style: t.bodyMedium?.copyWith(color: Hue.muted, height: 1.5)),
             const SizedBox(height: 16),
             TextField(
               controller: _pw,
               obscureText: true,
               enabled: !_busy,
               autofocus: !mobile,
-              decoration: const InputDecoration(labelText: '路由器管理密碼', helperText: '登入 LuCI 用的 root 密碼'),
+              decoration: InputDecoration(labelText: tr('路由器管理密碼'), helperText: tr('登入 LuCI 用的 root 密碼')),
               onSubmitted: (_) => _run(() => widget.controller.pairRouter(widget.router.host, password: _pw.text)),
             ),
             if (mobile) ...[
               const SizedBox(height: 14),
-              OutlinedButton.icon(onPressed: _busy ? null : _scan, icon: const Icon(Icons.qr_code_scanner), label: const Text('改為掃描二維碼')),
+              OutlinedButton.icon(onPressed: _busy ? null : _scan, icon: const Icon(Icons.qr_code_scanner), label: Text(tr('改為掃描二維碼'))),
               const SizedBox(height: 6),
-              Text('二維碼在路由器 LuCI「服務 → VPN-HUB 客戶端 → 顯示配對二維碼」。', style: t.bodySmall),
+              Text(tr('二維碼在路由器 LuCI「服務 → VPN-HUB 客戶端 → 顯示配對二維碼」。'), style: t.bodySmall),
             ],
             if (_error != null) ...[const SizedBox(height: 12), Text(_error!, style: t.bodyMedium?.copyWith(color: Hue.coral))],
           ],
         ),
       ),
       actions: [
-        TextButton(onPressed: _busy ? null : () => Navigator.of(context).pop(), child: const Text('取消')),
+        TextButton(onPressed: _busy ? null : () => Navigator.of(context).pop(), child: Text(tr('取消'))),
         FilledButton(
           onPressed: _busy ? null : () => _run(() => widget.controller.pairRouter(widget.router.host, password: _pw.text)),
-          child: _busy ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2)) : const Text('配對'),
+          child: _busy ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2)) : Text(tr('配對')),
         ),
       ],
     );
   }
 }
 
-/// Controls a paired router: status, nodes, settings.
+/// Where a paired router's row leads: its page, or its first-time setup.
+Widget routerPage(AppController c, PairedRouter r) =>
+    c.lanRouter?.id == r.id && c.lanRouter!.setup ? RouterSetupPage(controller: c, router: r) : RouterPage(controller: c, router: r);
+
+/// A paired router: 總覽 (how it is), 一般 (what people change) and 進階.
 class RouterPage extends StatefulWidget {
-  const RouterPage({super.key, required this.controller, required this.router});
+  const RouterPage({super.key, required this.controller, required this.router, this.tab = 0});
   final AppController controller;
   final PairedRouter router;
+  final int tab;
 
   @override
   State<RouterPage> createState() => _RouterPageState();
 }
 
 class _RouterPageState extends State<RouterPage> {
-  late final RouterClient _api = RouterClient(widget.router);
-  Map<String, dynamic>? _s;
+  late final RouterClient _api = widget.controller.routerClient(widget.router);
+  late int _tab = widget.tab;
+  Json? _s, _sys;
   String? _error;
 
-  /// LAN devices and custom domain rules; null until loaded (or when the
-  /// router's VPN-HUB is too old to have them).
-  List<LanDevice>? _devices;
+  /// The router's VPN-HUB is from before this page (no `system`).
+  bool _old = false;
+  List<LanDevice> _devices = const [];
   DomainRules _rules = const DomainRules();
+  DeviceMode? _defaultMode;
 
-  /// This phone's own LAN addresses, to mark it in the device list.
+  /// This device's own LAN addresses, to mark it in the list.
   Set<String> _myIps = const {};
   bool _working = false;
   Timer? _poll;
 
-  /// Multi Hop of the router's hub user ({enabled, exit, exits}); the
-  /// router asks the hub, so this loads once, not every poll.
-  Map<String, dynamic>? _hop;
-  String? _hopError;
-
-  /// The router's VPN-HUB version and the latest release.
-  Map<String, dynamic>? _up;
-  String? _upError;
+  /// The hub (Multi Hop) and GitHub (versions) can be slow: once, not in
+  /// every poll.
+  Json? _hop, _up;
+  String? _hopError, _upError;
+  bool _inSetup = false;
 
   @override
   void initState() {
@@ -157,6 +174,50 @@ class _RouterPageState extends State<RouterPage> {
     _loadUpgrade();
   }
 
+  @override
+  void dispose() {
+    _poll?.cancel();
+    super.dispose();
+  }
+
+  Future<void> _load() async {
+    try {
+      final s = await _api.status();
+      final lan = await _api.lan().then<(List<LanDevice>, DomainRules, DeviceMode?)?>((v) => v, onError: (_) => null);
+      Json? sys;
+      try {
+        if (!_old) sys = await _api.get('system');
+      } on RouterException catch (e) {
+        if (e.status == 404) _old = true;
+      }
+      if (!mounted) return;
+      setState(() {
+        _s = s;
+        _sys = sys ?? _sys;
+        _error = null;
+        if (lan != null) {
+          _devices = lan.$1;
+          _rules = lan.$2;
+          _defaultMode = lan.$3;
+        }
+      });
+      unawaited(_setup());
+    } catch (e) {
+      if (mounted) setState(() => _error = e is RouterException ? e.message : tr('連不上路由器（{}）。請確認已連上它的 Wi-Fi。', [widget.router.host]));
+    }
+  }
+
+  /// The router is in its first-time setup: go through it.
+  Future<void> _setup() async {
+    if (_inSetup || widget.controller.lanRouter?.id != widget.router.id || widget.controller.lanRouter?.setup != true) return;
+    _inSetup = true;
+    await Navigator.of(context).pushReplacement(
+      MaterialPageRoute<void>(
+        builder: (_) => RouterSetupPage(controller: widget.controller, router: widget.router),
+      ),
+    );
+  }
+
   Future<void> _loadHop() async {
     try {
       final j = await _api.hop();
@@ -167,7 +228,7 @@ class _RouterPageState extends State<RouterPage> {
         });
       }
     } catch (e) {
-      if (mounted) setState(() => _hopError = e is RouterException && e.status == 404 ? '路由器的 VPN-HUB 版本太舊，請先更新' : '$e');
+      if (mounted) setState(() => _hopError = '$e');
     }
   }
 
@@ -181,6 +242,7 @@ class _RouterPageState extends State<RouterPage> {
           final latest = _up!['latest'] as String?;
           j['latest'] = latest;
           j['available'] = latest != null && latest.isNotEmpty && j['current'] != latest;
+          if (j['state'] != 'installing') _old = false;
         }
         _up = j;
         _upError = null;
@@ -190,11 +252,7 @@ class _RouterPageState extends State<RouterPage> {
     }
   }
 
-  static List<HopExit> _exits(Map<String, dynamic>? j) => [
-    for (final e in (j?['exits'] as List?) ?? const []) HopExit.fromJson((e as Map).cast<String, dynamic>()),
-  ];
-
-  static HopExit? _exitOf(Map<String, dynamic>? j) => j?['exit'] is Map ? HopExit.fromJson((j!['exit'] as Map).cast<String, dynamic>()) : null;
+  static HopExit? _exitOf(Json? j) => j?['exit'] is Map ? HopExit.fromJson((j!['exit'] as Map).cast<String, dynamic>()) : null;
 
   Future<void> _pickExit() async {
     final changed = await pickExit(
@@ -202,7 +260,7 @@ class _RouterPageState extends State<RouterPage> {
       load: () async {
         final j = await _api.hop();
         if (mounted) setState(() => _hop = j);
-        return _exits(j);
+        return [for (final e in jsonList(j['exits'])) HopExit.fromJson(e)];
       },
       current: _exitOf(_hop)?.id,
       save: (id) async {
@@ -217,59 +275,17 @@ class _RouterPageState extends State<RouterPage> {
     }
   }
 
-  Future<void> _upgrade() async {
-    final latest = _up?['latest'];
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text('更新路由器到 $latest？'),
-        content: const Text('路由器會下載新版本並重新安裝 VPN-HUB，設定和配對都會保留。期間網絡會中斷約一分鐘。'),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('稍後')),
-          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('更新')),
-        ],
-      ),
-    );
-    if (ok != true) return;
-    await _do(() async {
-      final j = await _api.upgrade();
-      if (mounted) setState(() => _up = {...?_up, ...j});
-    }, '路由器正在更新');
-  }
-
-  @override
-  void dispose() {
-    _poll?.cancel();
-    super.dispose();
-  }
-
-  Future<void> _load() async {
-    try {
-      final (s, lan) = await (_api.status(), _api.lan().then<(List<LanDevice>, DomainRules)?>((v) => v, onError: (_) => null)).wait;
-      if (mounted) {
-        setState(() {
-          _s = s;
-          _error = null;
-          if (lan != null) {
-            _devices = lan.$1;
-            _rules = lan.$2;
-          }
-        });
-      }
-    } catch (e) {
-      if (mounted) setState(() => _error = e is RouterException ? e.message : '連不上路由器（${widget.router.host}）。請確認已連上它的 Wi-Fi。');
-    }
-  }
+  void _say(String text) => ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
 
   Future<void> _do(Future<void> Function() f, String done) async {
     setState(() => _working = true);
     try {
       await f();
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(done)));
+      if (mounted) _say(done);
       await Future<void>.delayed(const Duration(milliseconds: 600));
       await _load();
     } catch (e) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.toString())));
+      if (mounted) _say('$e');
     } finally {
       if (mounted) setState(() => _working = false);
     }
@@ -277,14 +293,38 @@ class _RouterPageState extends State<RouterPage> {
 
   Future<void> _set(String key, Object value, String done) => _do(() => _api.settings({key: value}), done);
 
+  Future<void> _open(Widget page) async {
+    await Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => page));
+    if (mounted) await _load();
+  }
+
+  Future<void> _upgrade() async {
+    final latest = _up?['latest'];
+    if (!await confirm(context, tr('更新路由器到 {}？', [latest]), tr('設定和配對會保留，網絡會中斷約一分鐘。'), tr('更新'))) return;
+    await _do(() async {
+      final j = await _api.upgrade();
+      if (mounted) setState(() => _up = {...?_up, ...j});
+    }, tr('路由器正在更新'));
+  }
+
   Future<void> _editDevice(LanDevice d) async {
-    final r = await showDeviceSheet(context, d, bypassCn: _s?['bypass_cn'] != false, mine: _myIps.contains(d.ip), multiHop: _rules.multiHop);
+    final r = await showDeviceSheet(
+      context,
+      d,
+      bypassCn: _s?['bypass_cn'] != false,
+      mine: _myIps.contains(d.ip),
+      multiHop: _rules.multiHop,
+      net: !_old && _sys != null,
+    );
     if (r == null) return;
-    final (mode, name) = r;
-    final renamed = name != (d.name.isNotEmpty ? d.name : d.hostname);
-    if (mode == d.mode && !renamed) return;
-    final who = name.isNotEmpty ? name : d.label;
-    await _do(() => _api.setDevice(d.mac, mode, name: renamed ? name : null), mode == d.mode ? '已改名為「$who」' : '「$who」改為${mode.label}，路由器正在套用');
+    final renamed = r.name != (d.name.isNotEmpty ? d.name : d.hostname);
+    final moved = r.mode != d.mode;
+    if (!moved && !renamed && r.net == null) return;
+    final who = r.name.isNotEmpty ? r.name : d.label;
+    await _do(() async {
+      if (moved || renamed) await _api.setDevice(d.mac, r.mode, name: renamed ? r.name : null);
+      if (r.net != null) await _api.post('device_net', {'mac': d.mac, 'tz_offset': DateTime.now().timeZoneOffset.inMinutes, ...r.net!});
+    }, moved ? tr('「{}」改為{}', [who, r.mode.label]) : tr('已更改「{}」', [who]));
   }
 
   Future<void> _saveRules(DomainRules r, String done) => _do(() async {
@@ -304,370 +344,391 @@ class _RouterPageState extends State<RouterPage> {
         hop: [...rest.hop, if (to == DomainTarget.hop) d],
         multiHop: rest.multiHop,
       ),
-      '$d ${switch (to) {
-        DomainTarget.proxy => '一定經 VPN',
-        DomainTarget.hop => '經多跳出口',
-        DomainTarget.direct => '一定不經 VPN',
-      }}',
+      tr('已加入 {}', [d]),
     );
   }
 
-  Future<void> _removeDomain(String d) => _saveRules(_rules.without(d), '已刪除 $d');
+  Future<void> _reboot() async {
+    if (!await confirm(context, tr('重新啟動路由器？'), tr('網絡會中斷約一分鐘。'), tr('重新啟動'))) return;
+    await _do(() => _api.post('reboot'), tr('路由器正在重新啟動'));
+  }
 
   Future<void> _forget() async {
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('取消配對？'),
-        content: const Text('這部裝置將不能再控制路由器，需要重新配對。'),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('保留')),
-          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('取消配對')),
-        ],
-      ),
-    );
-    if (ok != true) return;
+    if (!await confirm(context, tr('取消配對？'), tr('這部裝置將不能再控制路由器，需要重新配對。'), tr('取消配對'), danger: true)) return;
     await widget.controller.forgetRouter(widget.router);
     if (mounted) Navigator.of(context).pop();
   }
 
   @override
   Widget build(BuildContext context) {
-    final t = Theme.of(context).textTheme;
     final s = _s;
     return Scaffold(
-      appBar: AppBar(title: Text(widget.router.name)),
+      appBar: AppBar(
+        title: Text(widget.router.name),
+        bottom: PreferredSize(
+          preferredSize: const Size.fromHeight(56),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+            child: SegmentedButton<int>(
+              showSelectedIcon: false,
+              segments: [
+                ButtonSegment(value: 0, label: Text(tr('總覽'))),
+                ButtonSegment(value: 1, label: Text(tr('一般'))),
+                ButtonSegment(value: 2, label: Text(tr('進階'))),
+              ],
+              selected: {_tab},
+              onSelectionChanged: (v) => setState(() => _tab = v.first),
+            ),
+          ),
+        ),
+      ),
       body: RefreshIndicator(
         color: Hue.accent,
         onRefresh: _load,
-        child: ListView(
-          padding: const EdgeInsets.fromLTRB(18, 8, 18, 32),
-          children: [
-            if (_error != null)
-              Card(
-                child: ListTile(
-                  leading: Icon(Icons.wifi_off, color: Hue.coral),
-                  title: Text(_error!),
-                ),
-              ),
-            if (s == null && _error == null)
-              const Padding(
-                padding: EdgeInsets.all(40),
-                child: Center(child: CircularProgressIndicator()),
-              ),
-            if (s != null) ..._body(context, s, t),
-            const SizedBox(height: 24),
-            Center(
-              child: TextButton.icon(
-                onPressed: _forget,
-                icon: Icon(Icons.link_off, color: Hue.coral),
-                label: Text('取消配對', style: TextStyle(color: Hue.coral)),
-              ),
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 720),
+            child: ListView(
+              padding: EdgeInsets.fromLTRB(16, 4, 16, MediaQuery.paddingOf(context).bottom + 32),
+              children: [
+                if (_error != null)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 18, 16, 0),
+                    child: Text(_error!, style: TextStyle(color: Hue.coral)),
+                  ),
+                if (s == null && _error == null)
+                  const Padding(
+                    padding: EdgeInsets.all(48),
+                    child: Center(child: CircularProgressIndicator()),
+                  ),
+                if (_old) Group(footer: tr('更新後才可以在 App 設定 Wi-Fi、寬頻、端口等。'), children: [_version()]),
+                if (s != null)
+                  ...switch (_tab) {
+                    0 => _overview(s),
+                    1 => _general(s),
+                    _ => _advanced(s),
+                  },
+                if (_tab == 2)
+                  Group(
+                    children: [
+                      if (!_old && s != null)
+                        SetRow(
+                          tr('重設路由器'),
+                          danger: true,
+                          onTap: () => _open(ResetPage(controller: widget.controller, router: widget.router)),
+                        ),
+                      SetRow(tr('取消配對'), danger: true, onTap: _forget),
+                    ],
+                  ),
+              ],
             ),
-          ],
+          ),
         ),
       ),
     );
   }
 
-  List<Widget> _body(BuildContext context, Map<String, dynamic> s, TextTheme t) {
-    final st = (s['state'] as Map<String, dynamic>?) ?? const {};
-    final nodes = ((st['nodes'] as List?) ?? const []).cast<Map<String, dynamic>>();
+  // ---- 總覽 ----
+
+  (String, Color) _condition(Json s) {
+    if (s['enabled'] == false) return (tr('已關閉'), Hue.muted);
+    if (s['running'] != true) return (tr('沒有運行'), Hue.coral);
+    return switch ((s['state'] as Map?)?['condition']) {
+      'normal' => (tr('正常'), Hue.ok),
+      'udpRestricted' => (tr('UDP 受限'), Hue.amber),
+      'serverUnreachable' => (tr('主機連不到'), Hue.coral),
+      'offline' => (tr('沒有網絡'), Hue.coral),
+      _ => (tr('運行中'), Hue.ok),
+    };
+  }
+
+  String _line(Json s) {
+    final cur = s['current'] as String? ?? '';
+    final n = jsonList((s['state'] as Map?)?['nodes']).where((n) => n['tag'] == cur).firstOrNull;
+    if (n == null) return cur.isEmpty ? tr('未連接') : cur;
+    final ms = n['delay'] as num? ?? -1;
+    return '${NodeInfo.protoLabel(n['proto'] as String? ?? '')}${ms < 0 ? '' : '  $ms ms'}';
+  }
+
+  List<Widget> _overview(Json s) {
+    final (text, colour) = _condition(s);
+    final sys = _sys;
+    final w = (sys?['wan'] as Map?)?.cast<String, dynamic>();
+    final used = (sys?['today'] as List?) ?? const [0, 0];
+    final notice = (sys?['notice'] as Map?)?.cast<String, dynamic>();
+    final pending = (sys?['pending'] as Map?)?.cast<String, dynamic>();
+    return [
+      if (pending != null)
+        Group(
+          children: [
+            SetRow(
+              tr('新的 Wi-Fi 設定未確認'),
+              detail: tr('不確認的話，路由器會自動還原。'),
+              onTap: () async {
+                await keepChange(context, _api, pending);
+                await _load();
+              },
+            ),
+          ],
+        ),
+      Group(
+        children: [
+          SwitchRow('VPN', value: s['enabled'] != false, onChanged: _working ? null : (v) => _set('enabled', v, v ? tr('已啟用') : tr('已停用'))),
+          SetRow(tr('狀態'), value: text, valueColor: colour),
+          SetRow(tr('線路'), value: _line(s), onTap: () => setState(() => _tab = 1)),
+          if ((s['hub'] as String? ?? '').isNotEmpty) SetRow(tr('主機'), value: s['hub'] as String),
+        ],
+      ),
+      if (sys != null && w != null) ...[
+        Group(
+          title: tr('寬頻'),
+          children: [
+            SetRow(
+              tr('狀態'),
+              value: wanText(w),
+              valueColor: w['up'] == true ? Hue.ok : Hue.coral,
+              onTap: () => _open(WanPage(api: _api)),
+            ),
+            if (w['up'] == true) SetRow('IP', value: '${w['ip']}${w['public'] == true ? '' : tr('（內網）')}'),
+            if (w['up'] == true) SetRow(tr('連接時間'), value: spanText(w['uptime'] as num? ?? 0)),
+          ],
+        ),
+        Group(
+          title: tr('今日'),
+          children: [
+            SetRow(tr('下載'), value: bytesText(used[1] as num)),
+            SetRow(tr('上載'), value: bytesText(used[0] as num)),
+            SetRow(tr('在線裝置'), value: '${sys['online']}', onTap: () => setState(() => _tab = 1)),
+          ],
+        ),
+        Group(
+          children: [
+            SetRow(tr('診斷網絡'), onTap: () => _open(DiagnosePage(api: _api))),
+            if (sys['wifi'] == true) SetRow(tr('Wi-Fi 二維碼'), onTap: () => _open(WifiQrPage(api: _api))),
+            SetRow(
+              tr('通知'),
+              value: notice?['title'] as String?,
+              onTap: () => _open(NoticesPage(api: _api)),
+            ),
+          ],
+        ),
+        Group(
+          title: tr('路由器'),
+          children: [
+            if ((sys['model'] as String? ?? '').isNotEmpty) SetRow(tr('型號'), value: sys['model'] as String),
+            SetRow(tr('系統'), value: (sys['firmware'] as String? ?? '').split(' ').take(2).join(' ')),
+            SetRow(tr('開機時間'), value: spanText(sys['uptime'] as num? ?? 0)),
+          ],
+        ),
+      ],
+    ];
+  }
+
+  // ---- 一般 ----
+
+  List<Widget> _general(Json s) {
+    final t = Theme.of(context).textTheme;
+    final st = (s['state'] as Map?)?.cast<String, dynamic>() ?? const {};
+    final nodes = jsonList(st['nodes']);
     final running = s['running'] == true;
-    final enabled = s['enabled'] != false;
     final cur = s['current'] as String? ?? '';
     final selection = s['selection'] as String? ?? 'smart';
-    final cond = st['condition'] as String? ?? 'unknown';
-    final (condText, condColor) = switch (cond) {
-      'normal' => ('正常', Hue.ok),
-      'udpRestricted' => ('UDP 受限', Hue.amber),
-      'serverUnreachable' => ('伺服器無法連接', Hue.coral),
-      'offline' => ('路由器沒有網絡', Hue.coral),
-      _ => ('未偵測', Hue.muted),
-    };
-    return [
-      Card(
-        child: Padding(
-          padding: const EdgeInsets.all(16),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  Icon(Icons.router, color: running ? Hue.ok : Hue.muted),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Text(
-                      running
-                          ? '整個網絡已經翻牆'
-                          : enabled
-                          ? '路由器 VPN 沒有運行'
-                          : '路由器 VPN 已停用',
-                      style: t.titleMedium,
-                    ),
-                  ),
-                  GlassSwitch(value: enabled, onChanged: _working ? null : (v) => _set('enabled', v, v ? '已啟用' : '已停用')),
-                ],
-              ),
-              const SizedBox(height: 10),
-              Wrap(
-                spacing: 8,
-                runSpacing: 6,
-                children: [
-                  Tag('網絡$condText', color: condColor),
-                  if (cur.isNotEmpty) Tag(cur, color: Hue.text),
-                  Tag('伺服器 ${s['hub'] ?? ''}'),
-                ],
-              ),
-            ],
-          ),
-        ),
-      ),
-      SectionTitle(
-        '線路',
-        trailing: TextButton.icon(
-          onPressed: _working ? null : () => _do(_api.check, '路由器正在偵測，約 15 秒'),
-          icon: const Icon(Icons.radar, size: 18),
-          label: const Text('立即偵測'),
-        ),
-      ),
-      Card(
-        clipBehavior: Clip.antiAlias,
-        child: Column(
-          children: [
-            if (nodes.isEmpty) const ListTile(title: Text('尚未偵測')),
-            for (final (i, n) in nodes.indexed) ...[
-              if (i > 0) const Divider(indent: 16, endIndent: 16),
-              ListTile(
-                onTap: !running || n['tag'] == cur || _working ? null : () => _do(() => _api.select(n['tag'] as String), '已切換（手動模式）'),
-                title: Text(NodeInfo.protoLabel(n['proto'] as String? ?? '')),
-                subtitle: Text('${(n['network'] as String? ?? '').toUpperCase()} ${n['port']}'),
-                trailing: Wrap(
-                  spacing: 6,
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  children: [
-                    if (n['tag'] == cur) Tag('使用中', color: Hue.accent),
-                    if (selection == 'smart' && n['tag'] == st['best']) Tag('最佳', color: Hue.accent),
-                    if (n['suspect'] == true) Tag('疑似被封', color: Hue.coral),
-                    Text(
-                      (n['delay'] as num? ?? -1) < 0 ? '逾時' : '${n['delay']} ms',
-                      style: t.bodyMedium?.copyWith(color: (n['delay'] as num? ?? -1) < 0 ? Hue.coral : Hue.text),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ],
-        ),
-      ),
-      if (_devices case final devices?) ..._lan(context, devices, t),
-      ..._hopSection(t),
-      const SectionTitle('路由器設定'),
-      Card(
-        child: Padding(
-          padding: const EdgeInsets.all(16),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text('線路選擇', style: t.bodyLarge),
-              const SizedBox(height: 8),
-              GlassSegments(
-                labels: const ['智能', '最低延遲', '手動'],
-                index: math.max(0, const ['smart', 'auto', 'manual'].indexOf(selection)),
-                onChanged: (i) {
-                  if (_working) return;
-                  final v = const ['smart', 'auto', 'manual'][i];
-                  v == 'manual'
-                      ? ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('在上面的線路列表點選節點即可手動選擇')))
-                      : _do(() => _api.select(v), v == 'smart' ? '已改為智能選擇' : '已改為最低延遲');
-                },
-              ),
-              const SizedBox(height: 14),
-              Text('智能選擇偏好', style: t.bodyLarge),
-              const SizedBox(height: 8),
-              GlassSegments(
-                labels: const ['平衡', '速度優先', '隱蔽優先'],
-                index: math.max(0, const ['balanced', 'speed', 'stealth'].indexOf(s['preference'] as String? ?? 'balanced')),
-                onChanged: (i) {
-                  if (!_working) _set('preference', const ['balanced', 'speed', 'stealth'][i], '已更新偏好');
-                },
-              ),
-            ],
-          ),
-        ),
-      ),
-      const SizedBox(height: 10),
-      Card(
-        child: Column(
-          children: [
-            GlassSwitchTile(
-              value: s['bypass_cn'] != false,
-              onChanged: _working ? null : (v) => _set('bypass_cn', v, '已更新，路由器正在重新連接'),
-              title: const Text('國內網站直連'),
-              subtitle: const Text('中國大陸網站和 IP 不經過代理'),
-            ),
-            GlassSwitchTile(
-              value: s['auto_report'] != false,
-              onChanged: _working ? null : (v) => _set('auto_report', v, '已更新'),
-              title: const Text('自動回報封鎖'),
-              subtitle: const Text('端口或協議連續兩次失敗時通知伺服器更換端口'),
-            ),
-            ListTile(
-              leading: const Icon(Icons.sync),
-              title: const Text('更新訂閱'),
-              subtitle: const Text('從伺服器重新下載路由器的設定'),
-              onTap: _working ? null : () => _do(_api.update, '路由器正在更新訂閱'),
-            ),
-          ],
-        ),
-      ),
-      ..._upgradeSection(t),
-    ];
-  }
-
-  List<Widget> _hopSection(TextTheme t) {
-    final h = _hop;
-    final exit = _exitOf(h);
-    final Widget tile;
-    if (h == null) {
-      tile = ListTile(
-        leading: const Icon(Icons.public),
-        title: const Text('多跳出口'),
-        subtitle: Text(_hopError ?? '正在向伺服器查詢…'),
-        trailing: _hopError == null ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2)) : null,
-        onTap: _hopError == null ? null : _loadHop,
-      );
-    } else if (h['enabled'] != true) {
-      tile = const ListTile(leading: Icon(Icons.public_off), title: Text('多跳未開啟'), subtitle: Text('管理員未為這部路由器的用戶開啟多跳。管理員可以在「管理 → 伺服器 → 用戶」打開。'));
-    } else {
-      tile = ListTile(
-        leading: const Icon(Icons.public),
-        title: const Text('多跳出口'),
-        subtitle: Text(
-          exit == null
-              ? '未選擇。選好出口後，把裝置設為「多跳」或加入「經多跳出口」的網域。'
-              : exit.error != null
-              ? '${hopExitLabel(exit)}：${exit.error}'
-              : '${hopExitLabel(exit)} · ${exit.providerLabel}${exit.ready ? '' : ' · 準備中'}',
-        ),
-        trailing: const Icon(Icons.chevron_right),
-        onTap: _working ? null : _pickExit,
-      );
-    }
-    return [const SectionTitle('多跳'), Card(clipBehavior: Clip.antiAlias, child: tile)];
-  }
-
-  List<Widget> _upgradeSection(TextTheme t) {
-    final u = _up;
-    final installing = u?['state'] == 'installing';
-    final String text;
-    if (_upError == 'old') {
-      text = '這部路由器的 VPN-HUB 未支援一鍵更新。請在路由器的 SSH 再執行一次安裝指令，之後就可以在 App 更新。';
-    } else if (u == null) {
-      text = _upError ?? '正在檢查更新…';
-    } else if (installing) {
-      text = '正在更新${u['latest'] != null ? '到 ${u['latest']}' : ''}，約一分鐘…';
-    } else {
-      final cur = (u['current'] as String?)?.isNotEmpty == true ? u['current'] : '未知';
-      final err = (u['error'] as String?)?.isNotEmpty == true ? '。上次更新失敗：${u['error']}' : '';
-      text = u['available'] == true ? '目前 $cur，有新版本 ${u['latest']}$err' : '目前 $cur${(u['latest'] as String?)?.isNotEmpty == true ? '（已是最新）' : ''}$err';
-    }
-    return [
-      const SizedBox(height: 10),
-      Card(
-        child: ListTile(
-          leading: installing ? const SizedBox(width: 24, height: 24, child: CircularProgressIndicator(strokeWidth: 2)) : const Icon(Icons.system_update_alt),
-          title: const Text('路由器版本'),
-          subtitle: Text(text),
-          trailing: u?['available'] == true && !installing
-              ? FilledButton(onPressed: _working ? null : _upgrade, child: const Text('更新'))
-              : u != null && !installing
-              ? IconButton(tooltip: '檢查更新', onPressed: _working ? null : _loadUpgrade, icon: const Icon(Icons.refresh))
-              : null,
-        ),
-      ),
-    ];
-  }
-
-  List<Widget> _lan(BuildContext context, List<LanDevice> devices, TextTheme t) {
-    final sorted = [...devices]
+    final sys = _sys;
+    final sorted = [..._devices]
       ..sort((a, b) {
         final on = (b.online ? 1 : 0) - (a.online ? 1 : 0);
         return on != 0 ? on : a.label.toLowerCase().compareTo(b.label.toLowerCase());
       });
-    final online = devices.where((d) => d.online).length;
-    Widget chips(List<String> list) => list.isEmpty
-        ? Text('未有規則', style: t.bodyMedium?.copyWith(color: Hue.muted))
-        : Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: [for (final d in list) InputChip(label: Text(d), onDeleted: _working ? null : () => _removeDomain(d), deleteButtonTooltipMessage: '刪除')],
-          );
     return [
-      SectionTitle(
-        '裝置',
-        trailing: Text('$online 部在線', style: t.bodyMedium?.copyWith(color: Hue.muted)),
-      ),
-      Card(
-        clipBehavior: Clip.antiAlias,
-        child: Column(
+      if (sys?['wifi'] == true)
+        Group(
           children: [
-            if (sorted.isEmpty) const ListTile(title: Text('未見到任何裝置')),
-            for (final (i, d) in sorted.indexed) ...[
-              if (i > 0) const Divider(indent: 16, endIndent: 16),
-              ListTile(
-                onTap: _working ? null : () => _editDevice(d),
-                leading: Icon(d.online ? Icons.devices : Icons.devices_other, color: d.online ? Hue.text : Hue.muted),
-                title: Row(
-                  children: [
-                    Flexible(child: Text(d.label, overflow: TextOverflow.ellipsis)),
-                    if (_myIps.contains(d.ip)) ...[const SizedBox(width: 8), Tag('這部裝置', color: Hue.accent)],
-                  ],
-                ),
-                subtitle: Text(d.online ? d.ip : '離線'),
-                trailing: Tag(d.mode.label, color: modeColor(d.mode)),
-              ),
-            ],
+            SetRow(
+              'Wi-Fi',
+              value: (sys!['ssids'] as List).isEmpty ? tr('已關閉') : (sys['ssids'] as List).join('、'),
+              onTap: () => _open(WifiPage(api: _api)),
+            ),
+            SetRow(tr('訪客 Wi-Fi'), onTap: () => _open(GuestPage(api: _api))),
           ],
         ),
+      Group(
+        title: tr('裝置'),
+        children: [
+          if (sorted.isEmpty) SetRow(tr('未見到任何裝置')),
+          for (final d in sorted) _device(d, t),
+          if (_defaultMode != null)
+            PickRow<DeviceMode>(
+              tr('新裝置'),
+              options: {
+                for (final m in [DeviceMode.split, DeviceMode.global, DeviceMode.direct]) m: m.label,
+              },
+              value: _defaultMode!,
+              onChanged: _working ? null : (m) => _do(() => _api.post('default_mode', {'mode': m.name}), tr('新裝置會用{}', [m.label])),
+            ),
+        ],
       ),
-      Padding(
-        padding: const EdgeInsets.fromLTRB(4, 8, 4, 0),
-        child: Text(
-          '點選裝置可設定：全局（全部經 VPN）、分流（跟路由器規則）、直連（不用 VPN）${_rules.multiHop ? '或多跳（經主機再到出口國家）' : ''}。',
-          style: t.bodySmall?.copyWith(color: Hue.muted, height: 1.5),
-        ),
-      ),
-      SectionTitle(
-        '網域規則',
-        trailing: TextButton.icon(onPressed: _working ? null : _addDomain, icon: const Icon(Icons.add, size: 18), label: const Text('新增')),
-      ),
-      Card(
-        child: Padding(
-          padding: const EdgeInsets.all(16),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text('一定經 VPN', style: t.titleSmall),
-              const SizedBox(height: 10),
-              chips(_rules.proxy),
-              const Padding(padding: EdgeInsets.symmetric(vertical: 14), child: Divider(height: 1)),
-              Text('一定不經 VPN', style: t.titleSmall),
-              const SizedBox(height: 10),
-              chips(_rules.direct),
-              if (_rules.multiHop || _rules.hop.isNotEmpty) ...[
-                const Padding(padding: EdgeInsets.symmetric(vertical: 14), child: Divider(height: 1)),
-                Text('經多跳出口', style: t.titleSmall),
-                const SizedBox(height: 10),
-                chips(_rules.hop),
-              ],
-            ],
+      Group(
+        title: tr('線路'),
+        trailing: TextButton(onPressed: _working ? null : () => _do(_api.check, tr('路由器正在偵測，約 15 秒')), child: Text(tr('偵測'))),
+        children: [
+          PickRow<String>(
+            tr('選擇方式'),
+            options: {'smart': tr('智能'), 'auto': tr('最低延遲'), 'manual': tr('手動')},
+            value: selection,
+            onChanged: _working
+                ? null
+                : (v) => v == 'manual' ? _say(tr('在下面點選一條線路就是手動')) : _do(() => _api.select(v), v == 'smart' ? tr('已改為智能選擇') : tr('已改為最低延遲')),
           ),
-        ),
+          for (final n in nodes)
+            SetRow(
+              NodeInfo.protoLabel(n['proto'] as String? ?? ''),
+              detail: '${(n['network'] as String? ?? '').toUpperCase()} ${n['port']}${n['suspect'] == true ? tr('  疑似被封') : ''}',
+              value: (n['delay'] as num? ?? -1) < 0 ? tr('逾時') : '${n['delay']} ms',
+              valueColor: (n['delay'] as num? ?? -1) < 0 ? Hue.coral : null,
+              leading: Icon(Icons.check, size: 20, color: n['tag'] == cur ? Hue.accent : Colors.transparent),
+              chevron: false,
+              onTap: !running || n['tag'] == cur || _working ? null : () => _do(() => _api.select(n['tag'] as String), tr('已切換（手動模式）')),
+            ),
+        ],
       ),
-      Padding(
-        padding: const EdgeInsets.fromLTRB(4, 8, 4, 0),
-        child: Text('規則對所有分流和全局裝置生效；設為直連的裝置一律不經 VPN。', style: t.bodySmall?.copyWith(color: Hue.muted, height: 1.5)),
+      Group(
+        children: [
+          _hopRow(),
+          if (sys != null)
+            SetRow(
+              tr('常用服務'),
+              onTap: () => _open(ServicesPage(api: _api, multiHop: _rules.multiHop)),
+            ),
+        ],
+      ),
+      Group(
+        title: tr('網域規則'),
+        trailing: TextButton(onPressed: _working ? null : _addDomain, child: Text(tr('新增'))),
+        footer: tr('設為直連的裝置不受規則影響。'),
+        children: [
+          if (_rules.proxy.isEmpty && _rules.direct.isEmpty && _rules.hop.isEmpty) SetRow(tr('沒有規則')),
+          for (final (list, to) in [(_rules.proxy, tr('經 VPN')), (_rules.direct, tr('不經 VPN')), (_rules.hop, tr('多跳'))])
+            for (final d in list)
+              SetRow(
+                d,
+                value: to,
+                trailing: IconButton(
+                  tooltip: tr('刪除'),
+                  onPressed: _working ? null : () => _saveRules(_rules.without(d), tr('已刪除 {}', [d])),
+                  icon: const Icon(Icons.close, size: 20),
+                ),
+              ),
+        ],
+      ),
+    ];
+  }
+
+  Widget _device(LanDevice d, TextTheme t) {
+    final (_, down) = d.usage('today');
+    final state = d.blocked ? (d.paused ? tr('已暫停') : tr('定時斷網')) : d.mode.label;
+    return SetRow(
+      d.label,
+      detail: [
+        if (_myIps.contains(d.ip)) tr('這部裝置'),
+        if (d.online) d.ip else tr('離線'),
+        if (down > 0) tr('今日 {}', [bytesText(down)]),
+      ].join('  '),
+      value: state,
+      valueColor: d.blocked ? Hue.coral : null,
+      onTap: _working ? null : () => _editDevice(d),
+    );
+  }
+
+  Widget _hopRow() {
+    final h = _hop;
+    final exit = _exitOf(h);
+    if (h == null) return SetRow(tr('多跳出口'), value: _hopError == null ? '…' : tr('讀取失敗'), onTap: _hopError == null ? null : _loadHop);
+    if (h['enabled'] != true) return SetRow(tr('多跳出口'), value: tr('管理員未開啟'));
+    return SetRow(tr('多跳出口'), value: exit == null ? tr('未選擇') : hopExitLabel(exit), detail: exit?.error, onTap: _working ? null : _pickExit);
+  }
+
+  // ---- 進階 ----
+
+  Widget _version() {
+    final u = _up;
+    if (_upError == 'old') return SetRow(tr('路由器版本'), detail: tr('這個版本不支援一鍵更新。請用 SSH 再執行一次安裝指令。'));
+    final cur = (u?['current'] as String?)?.isNotEmpty == true ? u!['current'] as String : tr('未知');
+    if (u == null) return SetRow(tr('路由器版本'), value: _upError == null ? '…' : tr('讀取失敗'), onTap: _upError == null ? null : _loadUpgrade);
+    if (u['state'] == 'installing') return SetRow(tr('路由器版本'), value: tr('正在更新，約一分鐘'));
+    final err = u['error'] as String? ?? '';
+    return SetRow(
+      tr('路由器版本'),
+      detail: err.isEmpty ? null : tr('上次更新失敗：{}', [err]),
+      value: u['available'] == true ? tr('{}，可更新到 {}', [cur, u['latest']]) : cur,
+      onTap: _working ? null : (u['available'] == true ? _upgrade : () => _do(_loadUpgrade, tr('已是最新版本'))),
+    );
+  }
+
+  List<Widget> _advanced(Json s) {
+    final sys = _sys;
+    final w = (sys?['wan'] as Map?)?.cast<String, dynamic>();
+    return [
+      Group(
+        title: tr('網絡'),
+        children: [
+          if (sys != null) ...[
+            SetRow(
+              tr('寬頻'),
+              value: wanModes[w?['proto']],
+              onTap: () => _open(WanPage(api: _api)),
+            ),
+            SetRow(
+              tr('端口開放'),
+              onTap: () => _open(PortsPage(api: _api, devices: _devices)),
+            ),
+            SetRow('DDNS', onTap: () => _open(DdnsPage(api: _api))),
+          ],
+          SetRow(
+            tr('路由器網頁'),
+            value: widget.router.host,
+            onTap: () => launchUrl(Uri.parse('http://${widget.router.host}/'), mode: LaunchMode.externalApplication),
+          ),
+        ],
+      ),
+      Group(
+        title: 'VPN',
+        children: [
+          if (sys != null)
+            SetRow(
+              tr('訂閱'),
+              value: s['hub'] as String?,
+              onTap: () => _open(ImportPage(controller: widget.controller, api: _api)),
+            ),
+          SetRow(tr('更新訂閱'), chevron: false, onTap: _working ? null : () => _do(_api.update, tr('路由器正在更新訂閱'))),
+          PickRow<String>(
+            tr('智能選擇偏好'),
+            options: {'balanced': tr('平衡'), 'speed': tr('速度優先'), 'stealth': tr('隱蔽優先')},
+            value: s['preference'] as String? ?? 'balanced',
+            onChanged: _working ? null : (v) => _set('preference', v, tr('已更新偏好')),
+          ),
+          SwitchRow(tr('國內網站直連'), value: s['bypass_cn'] != false, onChanged: _working ? null : (v) => _set('bypass_cn', v, tr('已更新，路由器正在重新連接'))),
+          SwitchRow(
+            tr('自動回報封鎖'),
+            detail: tr('線路連續失敗時通知主機換端口'),
+            value: s['auto_report'] != false,
+            onChanged: _working ? null : (v) => _set('auto_report', v, tr('已更新')),
+          ),
+        ],
+      ),
+      Group(
+        title: tr('系統'),
+        children: [
+          if (sys != null) ...[
+            SetRow(tr('通知'), onTap: () => _open(NoticesPage(api: _api))),
+            SetRow(
+              tr('備份'),
+              onTap: () => _open(BackupsPage(controller: widget.controller, router: widget.router)),
+            ),
+            SetRow(tr('路由器密碼'), onTap: () => _open(PasswordPage(api: _api))),
+          ],
+          if (!_old) _version(),
+          if (sys != null) SetRow(tr('重新啟動'), chevron: false, onTap: _working ? null : _reboot),
+        ],
       ),
     ];
   }

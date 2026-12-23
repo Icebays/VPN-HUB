@@ -22,6 +22,7 @@ class MainActivity : FlutterActivity() {
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         val messenger = flutterEngine.dartExecutor.binaryMessenger
+        Language.load(this)
         nfc = NfcChannel(this, messenger)
 
         MethodChannel(messenger, "vpnhub/core").setMethodCallHandler { call, result ->
@@ -60,6 +61,10 @@ class MainActivity : FlutterActivity() {
                     result.success(null)
                 }
                 "status" -> result.success(CoreState.status)
+                "language" -> {
+                    Language.set(this, call.argument<String>("code") ?: "")
+                    result.success(null)
+                }
                 else -> result.notImplemented()
             }
         }
@@ -90,7 +95,7 @@ class MainActivity : FlutterActivity() {
                 r?.success(null)
             } else {
                 CoreState.set("stopped")
-                r?.error("denied", "需要允許 VPN 權限才能連接", null)
+                r?.error("denied", T("需要允許 VPN 權限才能連接"), null)
             }
             return
         }

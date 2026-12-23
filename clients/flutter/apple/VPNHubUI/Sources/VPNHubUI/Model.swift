@@ -90,7 +90,7 @@ struct HopExitItem: Decodable, Identifiable, Equatable {
         country = try? c.decodeIfPresent(String.self, forKey: .country)
         countryName = try? c.decodeIfPresent(String.self, forKey: .countryName)
         city = try? c.decodeIfPresent(String.self, forKey: .city)
-        region = (try? c.decode(String.self, forKey: .region)) ?? "其他"
+        region = (try? c.decode(String.self, forKey: .region)) ?? L("其他")
         load = try? c.decodeIfPresent(Int.self, forKey: .load)
         ready = (try? c.decode(Bool.self, forKey: .ready)) ?? false
         server = try? c.decodeIfPresent(String.self, forKey: .server)
@@ -129,6 +129,8 @@ struct SettingsItem: Codable, Equatable {
     var autoPauseOnRouter = true
     var hopMode = "all"
     var hopDomains: [String] = []
+    /// A code of [Lang]; empty follows the system.
+    var language = ""
 
     enum CodingKeys: String, CodingKey {
         case desktopMode = "desktop_mode"
@@ -139,6 +141,7 @@ struct SettingsItem: Codable, Equatable {
         case autoPauseOnRouter = "auto_pause_on_router"
         case hopMode = "hop_mode"
         case hopDomains = "hop_domains"
+        case language
     }
 }
 
@@ -171,6 +174,9 @@ struct LanRouterItem: Decodable, Equatable {
     var name: String
     var host: String
     var paired: Bool
+    /// In its first-time setup: new, or reset.
+    var setup = false
+    var model = ""
 }
 
 struct EventItem: Decodable, Identifiable, Equatable {
@@ -193,6 +199,8 @@ struct AppState: Decodable, Equatable {
     var me: Coord?
     var mePlace: String?
     var settings = SettingsItem()
+    /// The language in use.
+    var lang = Lang.current.rawValue
     var selectedNode: String?
     var autoNode: String?
     var delays: [String: Int] = [:]
@@ -251,6 +259,7 @@ struct AppState: Decodable, Equatable {
         me = v(.me, nil)
         mePlace = v(.mePlace, nil)
         settings = v(.settings, SettingsItem())
+        lang = v(.lang, Lang.current.rawValue)
         selectedNode = v(.selectedNode, nil)
         autoNode = v(.autoNode, nil)
         delays = v(.delays, [:])
@@ -268,7 +277,7 @@ struct AppState: Decodable, Equatable {
 
     enum Key: String, CodingKey {
         case status, paused, autoPaused, pausedUntil, connectedSince, busy, message, activeId, profiles, me, mePlace, settings
-        case selectedNode, autoNode, delays, diagnosis, lastEvaluated, evaluating, networkType, routers, servers, lanRouter, events, platform, hopping
+        case selectedNode, autoNode, delays, diagnosis, lastEvaluated, evaluating, networkType, routers, servers, lanRouter, lang, events, platform, hopping
     }
 }
 
@@ -293,13 +302,13 @@ enum Phase: Equatable {
 
     var title: String {
         switch self {
-        case .on: return "已受保護"
-        case .routerPaused: return "由路由器保護"
-        case .paused: return "已暫停"
-        case .connecting: return "連接中…"
-        case .stopping: return "斷開中…"
-        case .error: return "連接失敗"
-        case .off: return "未受保護"
+        case .on: return L("已受保護")
+        case .routerPaused: return L("由路由器保護")
+        case .paused: return L("已暫停")
+        case .connecting: return L("連接中…")
+        case .stopping: return L("斷開中…")
+        case .error: return L("連接失敗")
+        case .off: return L("未受保護")
         }
     }
 
@@ -365,6 +374,17 @@ public final class AppModel: ObservableObject {
         startRouter = id
     }
 
+    func setLanguage(_ code: String) { fire("setLanguage", ["code": code]) }
+
+    /// Starts a new router's first-time setup, which needs no password.
+    func setUp(_ r: LanRouterItem) {
+        Task {
+            var ready = r.paired
+            if !ready { ready = await run("pairRouter", ["host": r.host, "claim": true], failure: L("未能開始設定")).succeeded }
+            if ready { show(router: r.id) }
+        }
+    }
+
     /// The first state has arrived.
     @Published private(set) var ready = false
 
@@ -376,6 +396,7 @@ public final class AppModel: ObservableObject {
         self.demo = demo
         backend.onState = { [weak self] dict in
             guard let self, let s = AppState.decode(dict) else { return }
+            Lang.current = Lang(rawValue: s.lang) ?? .system
             if s != self.state { self.state = s }
             if !self.ready {
                 self.ready = true
@@ -478,9 +499,9 @@ public final class AppModel: ObservableObject {
 
     /// Imports a `vpnhub://` or subscription link.
     func importLink(_ link: String) async {
-        let r = await run("importLink", ["link": link], failure: "導入失敗")
+        let r = await run("importLink", ["link": link], failure: L("導入失敗"))
         if let dict = r.value as? [String: Any], let name = dict["name"] as? String {
-            say("已導入：\(name)（\(dict["nodes"] as? Int ?? 0) 個節點）")
+            say(L("已導入：\(name)（\(dict["nodes"] as? Int ?? 0) 個節點）"))
         }
     }
 
@@ -507,11 +528,18 @@ public final class AppModel: ObservableObject {
         Task {
             if let text = await run("openLink", ["link": url.absoluteString]).value as? String {
                 say(text)
+                // From the router's first-time setup page: go on with it here.
+                if url.host == "router", let r = state.lanRouter, r.setup { show(router: r.id) }
             }
         }
     }
 
     /// The exits this user may pick, from the hub.
+    /// Addresses and speed; the logic keeps them fresh while it is asked.
+    func connectionInfo() async -> ConnectionInfo {
+        ConnectionInfo(try? await backend.call("connectionInfo", nil))
+    }
+
     func hopExits() async throws -> [HopExitItem] {
         HopExitItem.list(try await backend.call("hopExits", nil))
     }
@@ -524,7 +552,7 @@ public final class AppModel: ObservableObject {
 
     /// Picks the exit; an empty id turns Multi Hop off.
     func setHopExit(_ id: String) async -> Bool {
-        await run("setHopExit", ["id": id], done: id.isEmpty ? "已取消多跳" : "已換多跳出口", failure: "未能設定出口").succeeded
+        await run("setHopExit", ["id": id], done: id.isEmpty ? L("已取消多跳") : L("已換多跳出口"), failure: L("未能設定出口")).succeeded
     }
 
     func setHopMode(_ mode: String, domains: [String]) {

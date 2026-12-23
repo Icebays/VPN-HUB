@@ -16,6 +16,7 @@ import 'geo.dart';
 import 'models.dart';
 import 'router_client.dart';
 import 'server_admin.dart';
+import 'i18n.dart';
 
 const _channel = MethodChannel('vpnhub/app');
 
@@ -129,6 +130,7 @@ class NativeBridge {
       'me': _at(c.me),
       'mePlace': c.me == null ? null : _world?.countryName(c.me!),
       'settings': c.settings.toJson(),
+      'lang': lang.code,
       'selectedNode': c.selectedNode,
       'autoNode': c.autoNode,
       // -1: the last test failed; absent: not tested.
@@ -153,7 +155,9 @@ class NativeBridge {
       'servers': [
         for (final s in c.servers) {'id': s.id, 'name': s.name, 'url': s.url, 'username': s.username, 'signedIn': s.token.isNotEmpty && !s.expired},
       ],
-      'lanRouter': lan == null ? null : {'id': lan.id, 'name': lan.name, 'host': lan.host, 'paired': c.currentRouter != null},
+      'lanRouter': lan == null
+          ? null
+          : {'id': lan.id, 'name': lan.name, 'host': lan.host, 'paired': c.currentRouter != null, 'setup': lan.setup, 'model': lan.model},
       'events': [
         for (final e in c.events.take(20)) {'time': _ms(e.time), 'text': e.text, 'warn': e.warn},
       ],
@@ -161,11 +165,11 @@ class NativeBridge {
     };
   }
 
-  Profile _profile(Object? id) => c.profiles.firstWhere((p) => p.id == id, orElse: () => throw const _Fail('找不到這個訂閱'));
+  Profile _profile(Object? id) => c.profiles.firstWhere((p) => p.id == id, orElse: () => throw _Fail(tr('找不到這個訂閱')));
 
-  AdminServer _server(Object? id) => c.servers.firstWhere((s) => s.id == id, orElse: () => throw const _Fail('找不到這部伺服器'));
+  AdminServer _server(Object? id) => c.servers.firstWhere((s) => s.id == id, orElse: () => throw _Fail(tr('找不到這部伺服器')));
 
-  PairedRouter _router(Object? id) => c.routers.firstWhere((r) => r.id == id, orElse: () => throw const _Fail('找不到這部路由器'));
+  PairedRouter _router(Object? id) => c.routers.firstWhere((r) => r.id == id, orElse: () => throw _Fail(tr('找不到這部路由器')));
 
   Future<Object?> _handle(MethodCall call) async {
     final a = (call.arguments as Map?)?.cast<String, Object?>() ?? const {};
@@ -222,7 +226,8 @@ class NativeBridge {
         final host = Uri.tryParse(link)?.host;
         if (host == 'router') {
           final r = await c.pairRouterLink(link);
-          return '已和路由器「${r.name}」配對';
+          await c.scanRouter();
+          return tr('已和路由器「{}」配對', [r.name]);
         }
         // The passkey page returning: the sign-in finishes through
         // adminPasskeyWait, which is already waiting.
@@ -230,13 +235,15 @@ class NativeBridge {
         if (host == 'admin') {
           try {
             final s = await c.addServerLink(link);
-            return '已加入管理：${s.name}';
+            return tr('已加入管理：{}', [s.name]);
           } on AdminException catch (e) {
             throw PlatformException(code: e.code ?? 'failed', message: e.message, details: e.details);
           }
         }
         final p = await c.importLink(link);
-        return '已導入：${p.name}';
+        return tr('已導入：{}', [p.name]);
+      case 'connectionInfo':
+        return c.watch.poll().toJson(c.watch.path);
       case 'selectNode':
         await c.selectNode(a['tag'] as String);
       case 'hopExits':
@@ -248,6 +255,8 @@ class NativeBridge {
         await c.setHopMode(HopMode.values.firstWhere((m) => m.name == a['mode'], orElse: () => HopMode.all), [
           for (final d in (a['domains'] as List?) ?? const []) '$d',
         ]);
+      case 'setLanguage':
+        await c.setLanguage(a['code'] as String? ?? '');
       case 'setSettings':
         final s = c.settings;
         final j = {...s.toJson(), ...((a['values'] as Map?)?.cast<String, Object?>() ?? const {})};
@@ -268,11 +277,13 @@ class NativeBridge {
           ..autoPauseOnRouter = next.autoPauseOnRouter;
         await (onlySelection ? c.saveSelectionSettings() : c.saveSettings());
       case 'pairRouter':
-        final r = await c.pairRouter(a['host'] as String, password: a['password'] as String?);
+        final r = await c.pairRouter(a['host'] as String, password: a['password'] as String?, claim: a['claim'] == true);
         return {'id': r.id, 'name': r.name};
       case 'pairRouterLink':
         final r = await c.pairRouterLink(a['link'] as String);
         return {'id': r.id, 'name': r.name};
+      case 'scanRouter':
+        await c.scanRouter();
       case 'forgetRouter':
         await c.forgetRouter(_router(a['id']));
       case 'signIn':
@@ -296,7 +307,7 @@ class NativeBridge {
         // The panel API: {id, method, path, body}; QR codes as bytes.
         final s = _server(a['id']);
         final path = a['path'] as String;
-        if (!path.startsWith('/api/')) throw const _Fail('不支援的操作');
+        if (!path.startsWith('/api/')) throw _Fail(tr('不支援的操作'));
         try {
           if (a['bytes'] == true) return await c.admin(s).bytes(path);
           final body = a['json'] is String ? jsonDecode(a['json'] as String) : a['body'];
@@ -320,26 +331,62 @@ class NativeBridge {
           throw PlatformException(code: e.code ?? 'failed', message: e.message, details: e.details);
         }
       case 'router':
-        return _routerOp(RouterClient(_router(a['id'])), a['op'] as String, (a['args'] as Map?)?.cast<String, Object?>() ?? const {});
+        final r = _router(a['id']);
+        final op = a['op'] as String, args = (a['args'] as Map?)?.cast<String, Object?>() ?? const <String, Object?>{};
+        try {
+          return await _routerOp(r, c.routerClient(r), op, args);
+        } on RouterException catch (e) {
+          // The status tells the pages apart: 404 (before this feature), 410
+          // (a change already undone)…
+          throw PlatformException(code: e.code ?? '${e.status}', message: e.message);
+        }
       default:
         throw MissingPluginException(method);
     }
     return null;
   }
 
-  Future<Object?> _routerOp(RouterClient r, String op, Map<String, Object?> a) async {
+  static String _op(Map<String, Object?> a) {
+    final op = a['name'];
+    return RouterClient.ops.contains(op) ? op! as String : throw MissingPluginException('router.$op');
+  }
+
+  Future<Object?> _routerOp(PairedRouter paired, RouterClient r, String op, Map<String, Object?> a) async {
     switch (op) {
       case 'status':
         return await r.status();
       case 'lan':
-        final (devices, rules) = await r.lan();
+        final (devices, rules, mode) = await r.lan();
         return {
           'devices': [
-            for (final d in devices)
-              {'mac': d.mac, 'ip': d.ip, 'name': d.name, 'hostname': d.hostname, 'label': d.label, 'mode': d.mode.name, 'online': d.online},
+            for (final d in devices) {...d.raw, 'label': d.label, 'mode': d.mode.name},
           ],
           'rules': rules.toJson(),
+          'default_mode': mode?.name,
         };
+      case 'get':
+        return r.get(_op(a));
+      case 'post':
+        return r.post(_op(a), (a['body'] as Map?)?.cast<String, Object?>() ?? const {});
+      case 'backups':
+        return c.routerBackups.list();
+      case 'backupNow':
+        await c.backupRouter(paired);
+        return c.routerBackups.list();
+      case 'restoreBackup':
+        return c.restoreRouter(paired, a['backup'] as String);
+      case 'deleteBackup':
+        await c.routerBackups.remove(a['backup'] as String);
+        return c.routerBackups.list();
+      case 'reset':
+        return r.post('reset', {'password': a['password']});
+      // After a reset the router no longer knows this device.
+      case 'drop':
+        await c.dropRouter(paired);
+      case 'profileLink':
+        return c.linkOf(_profile(a['profile']));
+      case 'importProfile':
+        return r.post('import', {'link': await c.linkOf(_profile(a['profile']))});
       case 'check':
         await r.check();
       case 'update':

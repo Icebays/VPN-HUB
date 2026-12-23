@@ -36,7 +36,7 @@ struct MapLayer: View {
     /// The Multi Hop exit, drawn past the host while traffic goes there.
     static func exitPin(_ s: AppState) -> MapPin? {
         guard s.hopping, let e = s.active?.hopExit, let at = e.at else { return nil }
-        return MapPin(id: "exit:\(e.id)", at: at, label: "出口 \(e.label)")
+        return MapPin(id: "exit:\(e.id)", at: at, label: L("出口 \(e.label)"))
     }
 
     /// Hosts at the same place share one pin, named after the one in use.
@@ -61,31 +61,6 @@ struct MapLayer: View {
     }
 }
 
-/// Where traffic is seen from: the device's country while off, the host's
-/// once connected.
-struct PlaceChip: View {
-    @EnvironmentObject var model: AppModel
-
-    var body: some View {
-        let s = model.state
-        let phase = s.phase
-        let text: String? = phase == .on
-            ? s.active?.place.map { "經\($0)連線" }
-            : s.mePlace.map { "你在\($0)" }
-        if let text {
-            Label {
-                Text(text).font(.subheadline.weight(.semibold))
-            } icon: {
-                Image(systemName: phase.symbol).foregroundStyle(phase.tone)
-            }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 9)
-            .glassBackground(Capsule())
-            .accessibilityElement(children: .combine)
-        }
-    }
-}
-
 /// The line button: the line in use, the network's state, and a clear
 /// "線路" label; opens the lines.
 struct LineChip: View {
@@ -103,10 +78,11 @@ struct LineChip: View {
                     .foregroundStyle(Color.brand)
                 VStack(alignment: .leading, spacing: 0) {
                     HStack(spacing: 4) {
-                        Text("線路").foregroundStyle(.secondary)
+                        Text(L("線路")).foregroundStyle(.secondary)
                         Circle().fill(cond.1).frame(width: 6, height: 6)
-                        Text(s.connected ? cond.0 : "未連接").foregroundStyle(s.connected ? cond.1 : Color.secondary)
+                        Text(s.connected ? cond.0 : L("未連接")).foregroundStyle(s.connected ? cond.1 : Color.secondary)
                     }
+                    .lineLimit(1)
                     .font(.caption2.weight(.medium))
                     Text(name).font(.subheadline.weight(.bold)).lineLimit(1)
                 }
@@ -114,12 +90,13 @@ struct LineChip: View {
             }
             .padding(.leading, 13)
             .padding(.trailing, 12)
-            .padding(.vertical, 6)
+            .padding(.vertical, 5)
+            .frame(minHeight: 44)
             .glassBackground(Capsule())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel("線路：\(name)，網絡：\(cond.0)")
-        .accessibilityHint("選擇線路")
+        .accessibilityLabel(L("線路：\(name)，網絡：\(cond.0)"))
+        .accessibilityHint(L("選擇線路"))
     }
 }
 
@@ -147,7 +124,7 @@ struct PanelMore: View {
             NetworkSection()
             if !s.events.isEmpty {
                 VStack(alignment: .leading, spacing: 8) {
-                    Text("最近動態").font(.headline)
+                    Text(L("最近動態")).font(.headline)
                     ActivityList()
                 }
             }
@@ -246,6 +223,7 @@ struct PhoneHome: View {
     @State private var dragMoves: Bool?
     /// The card's top on screen, and whether its list is scrolled to the top.
     @State private var panelTop: CGFloat = 0
+    @State private var details = MapChips.openAtStart
     @State private var listAtTop = true
     @State private var top: CGFloat = 70
     @State private var rows: CGFloat = 130
@@ -263,25 +241,15 @@ struct PhoneHome: View {
             ZStack(alignment: .bottom) {
                 MapLayer(
                     insets: EdgeInsets(
-                        top: geo.safeAreaInsets.top + 60,
+                        top: geo.safeAreaInsets.top + (geo.safeAreaInsets.top > 0 ? 60 : 70),
                         leading: geo.safeAreaInsets.leading,
                         bottom: min(height(detent, heights), heights.medium) + geo.safeAreaInsets.bottom + 10,
                         trailing: geo.safeAreaInsets.trailing
                     ),
                     sheet: $sheet
                 )
+                .closesStatusCard($details)
                 .ignoresSafeArea()
-
-                VStack {
-                    HStack(alignment: .top) {
-                        PlaceChip()
-                        Spacer()
-                        LineChip { sheet = .lines }
-                    }
-                    .padding(.horizontal, 16)
-                    .padding(.top, geo.clear(of: CGRect(x: 0, y: 0, width: geo.size.width, height: 56), below: 6))
-                    Spacer()
-                }
             }
             .frame(width: geo.size.width, height: geo.size.height)
             // An overlay, so the card never sizes the screen: full height,
@@ -302,6 +270,19 @@ struct PhoneHome: View {
                     .padding(.bottom, edge)
                     .offset(y: geo.safeAreaInsets.bottom)
                     .simultaneousGesture(dragGesture(heights))
+            }
+            // Above the panel: on a small iPhone the open state card needs
+            // its room. Closed, the chips make way for a panel pulled up.
+            .overlay {
+                // Close under a status bar; without one above (iPhone Duo
+                // closed, its status bar is at the side) as far from the
+                // top edge as from the sides.
+                let y = geo.clear(of: CGRect(x: 0, y: 0, width: geo.size.width, height: 56), below: geo.safeAreaInsets.top > 0 ? 6 : 16)
+                let free = panelTop == 0 || details ? 1 : min(max((panelTop - geo.frame(in: .global).minY - y - 44) / 24, 0), 1)
+                MapChips(sheet: $sheet, margins: EdgeInsets(top: y, leading: 16, bottom: 0, trailing: 16), open: $details)
+                    .opacity(free)
+                    .allowsHitTesting(free > 0.5)
+                    .accessibilityHidden(free < 0.5)
             }
         }
         .onChange(of: model.state.phase) { p in
@@ -339,7 +320,7 @@ struct PhoneHome: View {
                 .frame(maxWidth: .infinity)
                 .frame(height: grabber)
                 .contentShape(Rectangle())
-                .accessibilityLabel("拉動以顯示更多")
+                .accessibilityLabel(L("拉動以顯示更多"))
                 .accessibilityAddTraits(.isButton)
                 .accessibilityAction {
                     withAnimation { detent = detent == .large ? .small : detent == .small ? .medium : .large }
@@ -496,6 +477,7 @@ struct SideLayout {
 struct SideHome: View {
     @EnvironmentObject var model: AppModel
     @Binding var sheet: PanelSheet?
+    @State private var details = MapChips.openAtStart
     @State private var lastPhase: Phase?
 
     private let gap: CGFloat = 12
@@ -505,6 +487,7 @@ struct SideHome: View {
             let side = SideLayout(geo, gap: gap)
             ZStack(alignment: .topLeading) {
                 MapLayer(insets: side.map, sheet: $sheet)
+                    .closesStatusCard($details)
                     .ignoresSafeArea()
 
                 VStack(spacing: 0) {
@@ -531,14 +514,7 @@ struct SideHome: View {
                 .animation(.spring(response: 0.4, dampingFraction: 0.86), value: side.width)
                 .animation(.spring(response: 0.4, dampingFraction: 0.86), value: side.panelTop)
 
-                HStack(alignment: .top) {
-                    PlaceChip()
-                    Spacer()
-                    LineChip { sheet = .lines }
-                }
-                .padding(.leading, side.chipsLeading)
-                .padding(.trailing, 16)
-                .padding(.top, side.chipsTop)
+                MapChips(sheet: $sheet, margins: EdgeInsets(top: side.chipsTop, leading: side.chipsLeading, bottom: 0, trailing: 16), open: $details)
             }
         }
         .onChange(of: model.state.phase) { p in
@@ -556,20 +532,14 @@ struct SideHome: View {
 struct MacHome: View {
     @EnvironmentObject var model: AppModel
     @Binding var sheet: PanelSheet?
+    @State private var details = MapChips.openAtStart
 
     var body: some View {
         VStack(spacing: 0) {
-            ZStack(alignment: .top) {
-                MapLayer(insets: EdgeInsets(top: 46, leading: 0, bottom: 6, trailing: 0), sheet: $sheet)
-                HStack(alignment: .top) {
-                    PlaceChip()
-                    Spacer()
-                    LineChip { sheet = .lines }
-                }
-                .padding(10)
-            }
-            .frame(height: 200)
-            .clipped()
+            MapLayer(insets: EdgeInsets(top: 46, leading: 0, bottom: 6, trailing: 0), sheet: $sheet)
+                .frame(height: 200)
+                .clipped()
+                .closesStatusCard($details)
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
                     PanelTop(sheet: $sheet)
@@ -583,6 +553,8 @@ struct MacHome: View {
                 .padding(.horizontal, 16)
                 .padding(.vertical, 12)
         }
+        // Over everything: the open card is taller than the map.
+        .overlay { MapChips(sheet: $sheet, margins: EdgeInsets(top: 10, leading: 10, bottom: 0, trailing: 10), open: $details) }
     }
 }
 #endif

@@ -37,23 +37,23 @@ struct StatusHeader: View {
         switch phase {
         case .on:
             if let since = s.connectedSince {
-                Text("已連接 ") + Text(date(ms: since), style: .timer).monospacedDigit()
+                Text(L("已連接 ")) + Text(date(ms: since), style: .timer).monospacedDigit()
             } else {
-                Text("已連接")
+                Text(L("已連接"))
             }
         case .routerPaused:
-            Text("「\(s.lanRouter?.name ?? "路由器")」已為整個網絡翻牆，離開後自動恢復")
+            Text(L("「\(s.lanRouter?.name ?? L("路由器"))」已為整個網絡翻牆，離開後自動恢復"))
         case .paused:
             if let until = s.pausedUntil {
-                Text("\(hhmm(date(ms: until))) 自動恢復")
+                Text(L("\(hhmm(date(ms: until))) 自動恢復"))
             } else {
-                Text("已暫停")
+                Text(L("已暫停"))
             }
-        case .connecting: Text("正在建立加密通道")
-        case .stopping: Text("正在關閉加密通道")
-        case .error: Text("請重試，或換一條線路")
-        case .off where s.profiles.isEmpty: Text("先導入管理員給你的二維碼或 vpnhub:// 鏈接")
-        case .off: Text("你的網絡流量沒有受到保護")
+        case .connecting: Text(L("正在建立加密通道"))
+        case .stopping: Text(L("正在關閉加密通道"))
+        case .error: Text(L("請重試，或換一條線路"))
+        case .off where s.profiles.isEmpty: Text(L("先導入管理員給你的二維碼或 vpnhub:// 鏈接"))
+        case .off: Text(L("你的網絡流量沒有受到保護"))
         }
     }
 }
@@ -71,13 +71,13 @@ struct VpnActions: View {
             switch phase {
             case .on:
                 HStack(spacing: 12) {
-                    VpnButton(title: "斷開", symbol: "power", tint: .green) { model.toggle() }
+                    VpnButton(title: L("斷開"), symbol: "power", tint: .green) { model.toggle() }
                     Menu {
-                        Button("暫停 15 分鐘") { model.pause(minutes: 15) }
-                        Button("暫停 30 分鐘") { model.pause(minutes: 30) }
-                        Button("暫停 2 小時") { model.pause(minutes: 120) }
+                        Button(L("暫停 15 分鐘")) { model.pause(minutes: 15) }
+                        Button(L("暫停 30 分鐘")) { model.pause(minutes: 30) }
+                        Button(L("暫停 2 小時")) { model.pause(minutes: 120) }
                     } label: {
-                        Label("暫停", systemImage: "pause.fill").frame(maxWidth: .infinity)
+                        Label(L("暫停"), systemImage: "pause.fill").frame(maxWidth: .infinity)
                     }
                     #if os(macOS)
                     .glassMenu()
@@ -88,19 +88,19 @@ struct VpnActions: View {
                 }
             case .paused, .routerPaused:
                 HStack(spacing: 12) {
-                    VpnButton(title: "立即恢復", symbol: "play.fill", tint: .orange) { model.resume() }
+                    VpnButton(title: L("立即恢復"), symbol: "play.fill", tint: .orange) { model.resume() }
                     Button { model.disconnect() } label: {
-                        Text("斷開").frame(maxWidth: .infinity)
+                        Text(L("斷開")).frame(maxWidth: .infinity)
                     }
                     .glassButton()
                 }
             case .off where s.profiles.isEmpty:
                 // Nothing to connect to yet.
-                VpnButton(title: "導入訂閱", symbol: "qrcode.viewfinder", tint: .brand) { model.tab = .profiles }
+                VpnButton(title: L("導入訂閱"), symbol: "qrcode.viewfinder", tint: .brand) { model.tab = .profiles }
             default:
                 let working = s.busy || phase == .connecting || phase == .stopping
                 VpnButton(
-                    title: phase == .connecting ? "連接中…" : phase == .stopping ? "斷開中…" : phase == .error ? "重試" : "連接",
+                    title: phase == .connecting ? L("連接中…") : phase == .stopping ? L("斷開中…") : phase == .error ? L("重試") : L("連接"),
                     symbol: "power",
                     tint: .brand
                 ) { model.toggle() }
@@ -203,7 +203,7 @@ struct HostAndLine: View {
         let s = model.state
         if let p = s.active {
             VStack(spacing: 12) {
-                PickRow(symbol: "server.rack", label: "主機", title: p.name, detail: hostDetail(s, p)) { picker = .hosts }
+                PickRow(symbol: "server.rack", label: L("主機"), title: p.name, detail: hostDetail(s, p)) { picker = .hosts }
                 if p.canHop {
                     Divider().padding(.leading, 54)
                     countryRow(s, p)
@@ -214,7 +214,7 @@ struct HostAndLine: View {
 
     private func hostDetail(_ s: AppState, _ p: ProfileItem) -> String {
         let host = (p.node(s.currentTag) ?? p.nodes.first)?.host ?? p.host
-        return s.profiles.count > 1 ? "\(host) · 共 \(s.profiles.count) 部主機" : host
+        return s.profiles.count > 1 ? L("\(host) · 共 \(s.profiles.count) 部主機") : host
     }
 
     private func countryRow(_ s: AppState, _ p: ProfileItem) -> some View {
@@ -222,19 +222,19 @@ struct HostAndLine: View {
         let detail: String
         if let e {
             if e.error != nil {
-                detail = "出口未能連線"
+                detail = L("出口未能連線")
             } else if s.settings.hopMode == "off" {
-                detail = "這部裝置已關閉多跳"
+                detail = L("這部裝置已關閉多跳")
             } else {
-                detail = e.providerLabel + (e.load.map { " · 負載 \($0)%" } ?? "")
+                detail = e.providerLabel + (e.load.map { L(" · 負載 \($0)%") } ?? "")
             }
         } else {
-            detail = "經主機再連去其他國家，按此選擇"
+            detail = L("經主機再連去其他國家，按此選擇")
         }
         return PickRow(
             symbol: "globe.asia.australia.fill",
-            label: "國家",
-            title: e?.label ?? "不經其他國家",
+            label: L("國家"),
+            title: e?.label ?? L("不經其他國家"),
             detail: detail,
             flag: e?.country,
             flagged: e != nil
@@ -250,9 +250,9 @@ func lineName(_ s: AppState) -> String {
 
 func modeLabel(_ selection: String) -> String {
     switch selection {
-    case "auto": return "最低延遲"
-    case "manual": return "手動選擇"
-    default: return "智能選擇"
+    case "auto": return L("最低延遲")
+    case "manual": return L("手動選擇")
+    default: return L("智能選擇")
     }
 }
 
@@ -283,13 +283,13 @@ struct NetworkSection: View {
             if let help = cond.2 {
                 Text(help).font(.footnote).foregroundStyle(.secondary)
             }
-            Picker("線路選擇", selection: Binding(
+            Picker(L("線路選擇"), selection: Binding(
                 get: { s.settings.selection },
                 set: { model.set(["selection": $0]) }
             )) {
-                Text("智能").tag("smart")
-                Text("最低延遲").tag("auto")
-                Text("手動").tag("manual")
+                Text(L("智能")).tag("smart")
+                Text(L("最低延遲")).tag("auto")
+                Text(L("手動")).tag("manual")
             }
             .pickerStyle(.segmented)
             .labelsHidden()
@@ -301,7 +301,7 @@ struct NetworkSection: View {
                     if s.evaluating {
                         ProgressView().frame(maxWidth: .infinity)
                     } else {
-                        Label("重新偵測線路", systemImage: "dot.radiowaves.left.and.right").frame(maxWidth: .infinity)
+                        Label(L("重新偵測線路"), systemImage: "dot.radiowaves.left.and.right").frame(maxWidth: .infinity)
                     }
                 }
                 .glassButton()
@@ -312,16 +312,16 @@ struct NetworkSection: View {
 
     private func modeHelp(_ s: AppState) -> String {
         switch s.settings.selection {
-        case "auto": return "只按延遲挑選最快的線路。"
-        case "manual": return "使用你在線路列表點選的線路。"
+        case "auto": return L("只按延遲挑選最快的線路。")
+        case "manual": return L("使用你在線路列表點選的線路。")
         default:
-            var t = "按成功率、延遲、穩定度和防識別能力為目前網絡挑選協議，網絡變更時重新評估。"
+            var t = L("按成功率、延遲、穩定度和防識別能力為目前網絡挑選協議，網絡變更時重新評估。")
             if s.connected {
                 if let at = s.lastEvaluated {
                     let m = Int(Date().timeIntervalSince(date(ms: at)) / 60)
-                    t += m < 1 ? "剛剛偵測過。" : "\(m) 分鐘前偵測。"
+                    t += m < 1 ? L("剛剛偵測過。") : L("\(m) 分鐘前偵測。")
                 } else {
-                    t += "尚未偵測。"
+                    t += L("尚未偵測。")
                 }
             }
             return t
@@ -331,16 +331,16 @@ struct NetworkSection: View {
 
 func condition(_ s: AppState) -> (String, Color, String?) {
     switch s.connected ? s.diagnosis?.condition ?? "unknown" : "unknown" {
-    case "normal": return ("正常", .green, nil)
-    case "udpRestricted": return ("UDP 受限", .orange, "這個網絡限制 UDP，已改用 TCP 協議（VLESS、Shadowsocks、VMess）。")
-    case "serverUnreachable": return ("伺服器無法連接", .red, "本機可以上網，但所有線路都失敗：伺服器 IP 可能被封鎖。恢復連接後會自動通知管理員。")
-    case "offline": return ("本機沒有網絡", .red, "請檢查 Wi-Fi 或流動數據。")
-    default: return (s.connected ? "偵測中…" : "未偵測", .secondary, nil)
+    case "normal": return (L("正常"), .green, nil)
+    case "udpRestricted": return (L("UDP 受限"), .orange, L("這個網絡限制 UDP，已改用 TCP 協議（VLESS、Shadowsocks、VMess）。"))
+    case "serverUnreachable": return (L("伺服器無法連接"), .red, L("本機可以上網，但所有線路都失敗：伺服器 IP 可能被封鎖。恢復連接後會自動通知管理員。"))
+    case "offline": return (L("本機沒有網絡"), .red, L("請檢查 Wi-Fi 或流動數據。"))
+    default: return (s.connected ? L("偵測中…") : L("未偵測"), .secondary, nil)
     }
 }
 
 func networkName(_ t: String) -> String {
-    ["wifi": "Wi-Fi", "cellular": "流動數據", "ethernet": "有線網絡"][t] ?? "網絡"
+    ["wifi": "Wi-Fi", "cellular": L("流動數據"), "ethernet": L("有線網絡")][t] ?? L("網絡")
 }
 
 func networkSymbol(_ t: String) -> String {
@@ -389,10 +389,10 @@ struct NodeRow: View {
                 Text(node.label).font(.body.weight(.medium))
                 HStack(spacing: 6) {
                     Text("\(node.network.uppercased()) \(node.portLabel)").font(.caption).foregroundStyle(.secondary)
-                    if best { Tag(text: "最佳", color: .brand) }
-                    if suspect { Tag(text: "疑似被封", color: .red) }
-                    if udpBlocked { Tag(text: "UDP 受限", color: .red) }
-                    if node.tunnel && !suspect { Tag(text: "易被識別", color: .secondary) }
+                    if best { Tag(text: L("最佳"), color: .brand) }
+                    if suspect { Tag(text: L("疑似被封"), color: .red) }
+                    if udpBlocked { Tag(text: L("UDP 受限"), color: .red) }
+                    if node.tunnel && !suspect { Tag(text: L("易被識別"), color: .secondary) }
                 }
             }
             Spacer(minLength: 0)
@@ -407,7 +407,7 @@ struct NodeRow: View {
         if !s.connected || s.delays[node.tag] == nil {
             Text("—").foregroundStyle(.tertiary)
         } else if let d = s.delays[node.tag], d < 0 {
-            Text("逾時").foregroundStyle(.red)
+            Text(L("逾時")).foregroundStyle(.red)
         } else if let d = s.delays[node.tag] {
             Text("\(d) ms")
                 .monospacedDigit()
@@ -454,7 +454,9 @@ struct RouterBanner: View {
     var body: some View {
         if let r = model.state.lanRouter {
             Button {
-                if r.paired {
+                if r.setup {
+                    model.setUp(r)
+                } else if r.paired {
                     model.tab = .manage
                 } else {
                     picker = .pairRouter
@@ -465,12 +467,12 @@ struct RouterBanner: View {
                         .font(.title3)
                         .foregroundStyle(Color.brand)
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("VPN-HUB 路由器「\(r.name)」").font(.subheadline.weight(.semibold))
-                        Text(r.paired ? "已配對 · 按此查看線路和修改設定" : "配對後可在 App 控制路由器（只需一次）")
+                        Text(r.setup ? L("找到新路由器") : L("VPN-HUB 路由器「\(r.name)」")).font(.subheadline.weight(.semibold))
+                        Text(r.setup ? (r.model.isEmpty ? r.host : r.model) : r.paired ? L("已配對") : L("配對後可在 App 控制路由器"))
                             .font(.caption).foregroundStyle(.secondary)
                     }
                     Spacer(minLength: 0)
-                    Text(r.paired ? "管理" : "配對").font(.subheadline.weight(.semibold)).foregroundStyle(Color.brand)
+                    Text(r.setup ? L("開始設定") : r.paired ? L("管理") : L("配對")).font(.subheadline.weight(.semibold)).foregroundStyle(Color.brand)
                 }
                 .contentShape(Rectangle())
             }
@@ -494,7 +496,7 @@ struct MessageRow: View {
                 }
                 .buttonStyle(.plain)
                 .foregroundStyle(.secondary)
-                .accessibilityLabel("關閉")
+                .accessibilityLabel(L("關閉"))
             }
             .padding(12)
             .background(Color.red.opacity(0.12), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
@@ -521,7 +523,7 @@ struct HostPicker: View {
                             HStack {
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text(p.name).foregroundStyle(.primary)
-                                    Text([p.place, p.host, "\(p.nodes.count) 條線路"].compactMap { $0 }.joined(separator: " · "))
+                                    Text([p.place, p.host, L("\(p.nodes.count) 條線路")].compactMap { $0 }.joined(separator: " · "))
                                         .font(.caption).foregroundStyle(.secondary)
                                 }
                                 Spacer()
@@ -533,14 +535,14 @@ struct HostPicker: View {
                     }
                 } footer: {
                     if model.state.connected {
-                        Text("連接中切換主機會自動重新連接。")
+                        Text(L("連接中切換主機會自動重新連接。"))
                     }
                 }
             }
-            .navigationTitle("選擇主機")
+            .navigationTitle(L("選擇主機"))
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
-                    BarButton("完成", symbol: "checkmark") { dismiss() }
+                    BarButton(L("完成"), symbol: "checkmark") { dismiss() }
                 }
             }
         }
@@ -569,7 +571,7 @@ struct LinePicker: View {
                             model.evaluate()
                         } label: {
                             HStack {
-                                Label("重新偵測線路", systemImage: "dot.radiowaves.left.and.right")
+                                Label(L("重新偵測線路"), systemImage: "dot.radiowaves.left.and.right")
                                 Spacer()
                                 if s.evaluating { ProgressView() }
                             }
@@ -577,18 +579,18 @@ struct LinePicker: View {
                         .disabled(s.evaluating)
                     }
                 } header: {
-                    Text("網絡")
+                    Text(L("網絡"))
                 } footer: {
                     if let help = cond.2 { Text(help) }
                 }
                 Section {
-                    Picker("線路選擇", selection: Binding(
+                    Picker(L("線路選擇"), selection: Binding(
                         get: { s.settings.selection },
                         set: { model.set(["selection": $0]) }
                     )) {
-                        Text("智能").tag("smart")
-                        Text("最低延遲").tag("auto")
-                        Text("手動").tag("manual")
+                        Text(L("智能")).tag("smart")
+                        Text(L("最低延遲")).tag("auto")
+                        Text(L("手動")).tag("manual")
                     }
                     .pickerStyle(.segmented)
                     .labelsHidden()
@@ -599,16 +601,16 @@ struct LinePicker: View {
                     NodeList { dismiss() }
                 } footer: {
                     if !s.connected {
-                        Text("連接後可以手動選擇線路。")
+                        Text(L("連接後可以手動選擇線路。"))
                     } else if s.settings.selection == "manual" {
-                        Text("手動模式：App 不會自動切換線路。")
+                        Text(L("手動模式：App 不會自動切換線路。"))
                     }
                 }
             }
-            .navigationTitle("選擇線路")
+            .navigationTitle(L("選擇線路"))
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
-                    BarButton("完成", symbol: "checkmark") { dismiss() }
+                    BarButton(L("完成"), symbol: "checkmark") { dismiss() }
                 }
             }
         }

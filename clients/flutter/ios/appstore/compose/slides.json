@@ -7,7 +7,26 @@
       {"shot": "store-iphone-3.png", "title": "Pick the country\nyou come out in", "sub": "Every exit you add, sorted by place."},
       {"shot": "store-iphone-4.png", "title": "Lines that work\naround blocks", "sub": "Spots blocked ports and switches for you."},
       {"shot": "store-iphone-5.png", "title": "Run your server\nfrom your phone", "sub": "Users, ports, updates and passwords."},
-      {"shot": "store-iphone-6.png", "title": "No sign-up.\nNo tracking.", "sub": "The app collects no data. Light or dark."}
+      {"shot": "store-iphone-6.png", "title": "Run your router\nfrom your phone", "sub": "Wi-Fi, devices, ports and schedules."},
+      {"shot": "store-iphone-7.png", "title": "No sign-up.\nNo tracking.", "sub": "The app collects no data. Light or dark."}
+    ]
+  },
+  "duo": {
+    "size": [2007, 2853],
+    "slides": [
+      {"shot": "store-duo-1.png", "title": "Open it up.\nSee every server.", "sub": "The map and your connection, side by side."},
+      {"shot": "store-duo-2.png", "title": "Hop through a\nsecond country", "sub": "Through your server, then out another exit."},
+      {"shot": "store-duo-3.png", "title": "Your server,\nin full view", "sub": "Status, users, ports and updates."},
+      {"shot": "store-duo-4.png", "title": "Your router,\nin full view", "sub": "Wi-Fi, devices, ports and schedules."}
+    ]
+  },
+  "duo-closed": {
+    "file": "duo",
+    "first": 5,
+    "size": [1398, 2034],
+    "slides": [
+      {"shot": "store-duo-5.png", "title": "Closed, and\nstill in control", "sub": "Connect or pause with one tap."},
+      {"shot": "store-duo-6.png", "title": "No sign-up.\nNo tracking.", "sub": "The app collects no data. Light or dark."}
     ]
   },
   "ipad": {
@@ -16,7 +35,8 @@
       {"shot": "store-ipad-1.png", "title": "Your own server.\nYour own VPN.", "sub": "Connect to the VPN-HUB server you run."},
       {"shot": "store-ipad-2.png", "title": "Hop through a\nsecond country", "sub": "Through your server, then out another exit."},
       {"shot": "store-ipad-3.png", "title": "Run your server\nfrom anywhere", "sub": "Users, ports, updates and passwords."},
-      {"shot": "store-ipad-4.png", "title": "No sign-up.\nNo tracking.", "sub": "The app collects no data. Light or dark."}
+      {"shot": "store-ipad-4.png", "title": "Run your router\nfrom anywhere", "sub": "Wi-Fi, devices, ports and schedules."},
+      {"shot": "store-ipad-5.png", "title": "No sign-up.\nNo tracking.", "sub": "The app collects no data. Light or dark."}
     ]
   }
 }

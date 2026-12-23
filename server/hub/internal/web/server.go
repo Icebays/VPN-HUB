@@ -48,6 +48,8 @@ type Server struct {
 	fails map[string]*failure
 	pend  pendingStore
 
+	routers routerWatch
+
 	started  atomic.Pointer[core.PanelSettings] // what the listener started with
 	selfMu   sync.Mutex
 	selfPEM  string
@@ -78,6 +80,7 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("GET /s/{token}/wireguard.conf", noCache(http.HandlerFunc(s.handleSubWG)))
 	mux.Handle("GET /s/{token}/openvpn.ovpn", noCache(http.HandlerFunc(s.handleSubOVPN)))
 	mux.Handle("POST /s/{token}/report", noCache(http.HandlerFunc(s.handleSubReport)))
+	mux.Handle("POST /s/{token}/router", noCache(http.HandlerFunc(s.handleSubRouter)))
 	mux.Handle("GET /s/{token}/hop", noCache(http.HandlerFunc(s.handleSubHopGet)))
 	mux.Handle("PUT /s/{token}/hop", noCache(http.HandlerFunc(s.handleSubHopSet)))
 	mux.Handle("GET /s/open", noCache(http.HandlerFunc(s.handleOpenPage)))

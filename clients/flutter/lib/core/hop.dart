@@ -1,5 +1,7 @@
 import 'dart:convert';
 
+import '../i18n.dart';
+
 /// Multi Hop: traffic goes to the hub, then on through an exit in another
 /// country (the admin's NordVPN, Surfshark or a WireGuard server). The
 /// hub's profile carries a `hop` group of nodes for that; this device
@@ -58,7 +60,10 @@ class HopExit {
     load: (j['load'] as num?)?.toInt(),
     ready: j['ready'] as bool? ?? false,
     server: j['server'] as String?,
-    error: j['error'] as String?,
+    error: switch (j['error']) {
+      final String e => trAny(e),
+      _ => null,
+    },
   );
 
   Map<String, dynamic> toJson() => {
@@ -145,10 +150,10 @@ String applyHop(String configJson, HopMode mode, List<String> domains) {
   return const JsonEncoder.withIndent('  ').convert(cfg);
 }
 
-/// How an exit is named: "日本 Tokyo" (with the country's Chinese name
-/// when given), or an uploaded file's own name.
+/// How an exit is named: "日本 Tokyo" (with the country's name in the app's
+/// language when given), or an uploaded file's own name.
 String hopExitLabel(HopExit? e, [String? countryZh]) {
-  if (e == null) return '未選擇';
+  if (e == null) return tr('未選擇');
   if (e.provider == 'wireguard') return e.countryName ?? e.id;
   final c = countryZh ?? e.countryName ?? e.country ?? '';
   final city = e.city ?? '';
@@ -156,7 +161,7 @@ String hopExitLabel(HopExit? e, [String? countryZh]) {
 }
 
 /// Where a country is, for the exit list: about 100 countries and
-/// several hundred cities read better by continent.
+/// several hundred cities read better by continent. Shown through [trAny].
 const hopRegions = ['亞洲', '北美洲', '歐洲', '大洋洲', '中南美洲', '非洲', '其他'];
 
 const _regionCodes = {

@@ -9,6 +9,9 @@
 //     list proxy_domain  'example.com'   always through the VPN
 //     list direct_domain 'bank.hk'       never through the VPN
 //     list hop_domain    'netflix.com'   through the VPN and on to the Multi Hop exit
+//     list service       'youtube=proxy' the same for a service in services.json
+//     option default_mode 'global'       devices without a section of their own
+//   config guest 'guest'      guest Wi-Fi: cidr, mode 'direct' | 'split' | 'vpn'
 //
 // Rule order, inserted after the hub's sniff / DNS / private-address rules:
 // direct devices, direct domains, hop domains, proxy domains, hop devices,
@@ -53,18 +56,34 @@ let has_hop = false;
 for (let o in as_list(profile.outbounds))
 	if (o.tag == 'hop') has_hop = true;
 
-let global_macs = [], direct_macs = [], hop_macs = [];
+let global_macs = [], direct_macs = [], hop_macs = [], listed_macs = [];
 ctx.foreach('vpnhub_client', 'device', (s) => {
 	const mac = lc(s.mac ?? '');
 	if (!match(mac, mac_re)) return;
+	if (s.mode) push(listed_macs, mac);
 	if (s.mode == 'global' || (s.mode == 'hop' && !has_hop)) push(global_macs, mac);
 	else if (s.mode == 'direct') push(direct_macs, mac);
 	else if (s.mode == 'hop') push(hop_macs, mac);
 });
 
-const direct = split_targets(ctx.get('vpnhub_client', 'main', 'direct_domain'));
-const proxy = split_targets(ctx.get('vpnhub_client', 'main', 'proxy_domain'));
-const hop = split_targets(ctx.get('vpnhub_client', 'main', 'hop_domain'));
+// Services picked in the app add their addresses to the same lists; the
+// person's own domains come first.
+let by_service = { proxy: [], direct: [], hop: [] };
+let service_list = [];
+try { service_list = json(readfile('/usr/share/vpnhub-client/services.json')) ?? []; } catch (e) {}
+for (let v in as_list(ctx.get('vpnhub_client', 'main', 'service'))) {
+	const p = split(v, '=');
+	for (let s in service_list)
+		if (s.id == p[0] && by_service[p[1]]) push(by_service[p[1]], ...s.domains, ...(s.cidrs ?? []));
+}
+function targets(kind) {
+	return split_targets([...as_list(ctx.get('vpnhub_client', 'main', kind + '_domain')), ...by_service[kind]]);
+}
+const direct = targets('direct'), proxy = targets('proxy'), hop = targets('hop');
+
+const default_mode = ctx.get('vpnhub_client', 'main', 'default_mode') ?? 'split';
+const guest = ctx.get_all('vpnhub_client', 'guest');
+const guest_cidr = guest?.enabled == '1' && match(guest.cidr ?? '', cidr_re) ? guest.cidr : null;
 
 const route = profile.route ??= {};
 const rules = route.rules ??= [];
@@ -86,6 +105,26 @@ push(added, ...target_rules(hop, hop_tag));
 push(added, ...target_rules(proxy, proxy_tag));
 if (length(hop_macs)) push(added, { source_mac_address: hop_macs, action: 'route', outbound: hop_tag });
 if (length(global_macs)) push(added, { source_mac_address: global_macs, action: 'route', outbound: proxy_tag });
+if (guest_cidr && guest.mode != 'split') push(added, { source_ip_cidr: [guest_cidr], action: 'route', outbound: guest.mode == 'vpn' ? proxy_tag : direct_tag });
+// Devices nobody has set: what new ones get. LAN addresses only, so the
+// router's own traffic is left alone.
+function lan_cidr() {
+	const parts = split(as_list(ctx.get('network', 'lan', 'ipaddr'))[0] ?? '192.168.1.1', '/');
+	if (length(parts) > 1) return parts[0] + '/' + parts[1];
+	let bits = 0;
+	for (let o in split(ctx.get('network', 'lan', 'netmask') ?? '255.255.255.0', '.'))
+		for (let n = +o; n > 0; n = (n * 2) & 255) bits++;
+	return parts[0] + '/' + bits;
+}
+const default_out = { global: proxy_tag, direct: direct_tag, hop: hop_tag }[default_mode];
+if (default_out) {
+	const lan = { source_ip_cidr: [lan_cidr()], action: 'route', outbound: default_out };
+	if (!length(listed_macs)) push(added, lan);
+	else push(added, {
+		type: 'logical', mode: 'and', action: 'route', outbound: default_out,
+		rules: [{ source_ip_cidr: lan.source_ip_cidr }, { source_mac_address: listed_macs, invert: true }]
+	});
+}
 
 if (length(added)) {
 	// After the last of sniff / hijack-dns / private addresses.
@@ -97,9 +136,16 @@ if (length(added)) {
 	}
 	splice(rules, at, 0, ...added);
 }
+if (guest_cidr) {
+	// Ahead of the private-address rule: sing-box would carry a guest to
+	// the home network from the router's side, past the firewall.
+	let at = length(rules);
+	for (let i = length(rules) - 1; i >= 0; i--) if (rules[i].ip_is_private) at = i;
+	splice(rules, at, 0, { source_ip_cidr: [guest_cidr], ip_is_private: true, action: 'reject' });
+}
 
 // MAC rules need sing-box to look LAN addresses up in the neighbour table.
-if (length(global_macs) || length(direct_macs) || length(hop_macs))
+if (length(global_macs) || length(direct_macs) || length(hop_macs) || (default_out && length(listed_macs)))
 	route.find_neighbor = true;
 
 // Resolve custom domains like their traffic goes: direct ones with the local

@@ -1,0 +1,20 @@
+[
+	{"id":"netflix","name":"Netflix","domains":["netflix.com","netflix.net","nflxext.com","nflximg.com","nflximg.net","nflxso.net","nflxvideo.net","nflxsearch.net","fast.com"]},
+	{"id":"youtube","name":"YouTube","domains":["youtube.com","youtu.be","ytimg.com","googlevideo.com","youtube-nocookie.com","youtubei.googleapis.com","youtube.googleapis.com","yt.be","ggpht.com"]},
+	{"id":"disney","name":"Disney+","domains":["disneyplus.com","disney-plus.net","dssott.com","bamgrid.com","disneystreaming.com","disney.api.edge.bamgrid.com"]},
+	{"id":"spotify","name":"Spotify","domains":["spotify.com","scdn.co","spotifycdn.com","spotifycdn.net","pscdn.co","spotify.design"]},
+	{"id":"chatgpt","name":"ChatGPT","domains":["openai.com","chatgpt.com","oaistatic.com","oaiusercontent.com","chat.com","sora.com"]},
+	{"id":"claude","name":"Claude","domains":["claude.ai","anthropic.com","claude.com","claudeusercontent.com"]},
+	{"id":"gemini","name":"Gemini","domains":["gemini.google.com","bard.google.com","generativelanguage.googleapis.com","aistudio.google.com","proactivebackend-pa.googleapis.com"]},
+	{"id":"google","name":"Google","domains":["google.com","google.com.hk","google.com.tw","googleapis.com","gstatic.com","googleusercontent.com","gmail.com","gvt1.com","gvt2.com"]},
+	{"id":"meta","name":"Facebook / Instagram / WhatsApp","domains":["facebook.com","fbcdn.net","fb.com","fb.me","messenger.com","instagram.com","cdninstagram.com","threads.net","threads.com","whatsapp.com","whatsapp.net","wa.me","meta.com"]},
+	{"id":"telegram","name":"Telegram","domains":["telegram.org","t.me","telegram.me","tdesktop.com","telegra.ph","telesco.pe"],"cidrs":["91.108.4.0/22","91.108.8.0/22","91.108.12.0/22","91.108.16.0/22","91.108.20.0/22","91.108.56.0/22","149.154.160.0/20","185.76.151.0/24"]},
+	{"id":"x","name":"X（Twitter）","domains":["x.com","twitter.com","twimg.com","t.co","x.ai","grok.com"]},
+	{"id":"tiktok","name":"TikTok","domains":["tiktok.com","tiktokcdn.com","tiktokcdn-us.com","tiktokv.com","byteoversea.com","ibytedtos.com","ttwstatic.com","muscdn.com"]},
+	{"id":"apple","name":"Apple","domains":["apple.com","icloud.com","icloud-content.com","mzstatic.com","cdn-apple.com","apple-cloudkit.com","itunes.com"]},
+	{"id":"steam","name":"Steam","domains":["steampowered.com","steamcommunity.com","steamstatic.com","steamcontent.com","steamusercontent.com","steamgames.com"]},
+	{"id":"playstation","name":"PlayStation","domains":["playstation.com","playstation.net","sonyentertainmentnetwork.com","psnow.com"]},
+	{"id":"nintendo","name":"Nintendo","domains":["nintendo.com","nintendo.net","nintendo.com.hk","nintendowifi.net"]},
+	{"id":"bank_hk","name":"香港銀行","domains":["hsbc.com.hk","hsbc.com","hangseng.com","bochk.com","sc.com","hkbea.com","dbs.com.hk","dbs.com","citibank.com.hk","citi.com","icbcasia.com","asia.ccb.com","cncbinternational.com","dahsing.com","chbank.com","chongwah.com","ocbc.com.hk","ncb.com.hk","fubonbank.com.hk","za.group","bank.za.group","mox.com","welab.bank","livibank.com","airstarbank.com","antbank.hk","paob.com.hk","fusionbank.com","payme.hsbc","hkicl.com.hk","octopus.com.hk"]},
+	{"id":"bank_cn","name":"內地銀行 / 支付寶 / 微信支付","domains":["alipay.com","alipayobjects.com","tenpay.com","pay.weixin.qq.com","95516.com","unionpay.com","icbc.com.cn","ccb.com","abchina.com","boc.cn","bankcomm.com","cmbchina.com","cmbimg.com","spdb.com.cn","citicbank.com","cib.com.cn","pingan.com","psbc.com","cebbank.com"]}
+]

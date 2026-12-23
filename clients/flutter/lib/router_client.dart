@@ -2,9 +2,15 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:crypto/crypto.dart';
+import 'package:flutter/foundation.dart';
+import 'package:path_provider/path_provider.dart';
+
+import 'i18n.dart';
+
 /// A VPN-HUB OpenWrt client router seen on the local network.
 class RouterInfo {
-  RouterInfo({required this.id, required this.name, required this.host, this.model = '', this.paired = false, this.configured = true});
+  RouterInfo({required this.id, required this.name, required this.host, this.model = '', this.paired = false, this.configured = true, this.setup = false});
 
   final String id;
   final String name;
@@ -15,6 +21,9 @@ class RouterInfo {
   final bool paired;
   final bool configured;
 
+  /// In its first-time setup: open to whoever is on its setup Wi-Fi.
+  final bool setup;
+
   factory RouterInfo.fromJson(Map<String, dynamic> j, String host) => RouterInfo(
     id: j['id'] as String? ?? '',
     name: j['name'] as String? ?? 'OpenWrt',
@@ -22,17 +31,24 @@ class RouterInfo {
     model: j['model'] as String? ?? '',
     paired: j['paired'] == true,
     configured: j['configured'] != false,
+    setup: j['setup'] == true,
   );
 }
 
 /// A router this device has paired with (kept in preferences).
 class PairedRouter {
-  PairedRouter({required this.id, required this.name, required this.host, required this.token, DateTime? pairedAt}) : pairedAt = pairedAt ?? DateTime.now();
+  PairedRouter({required this.id, required this.name, required this.host, required this.token, this.pin, DateTime? pairedAt})
+    : pairedAt = pairedAt ?? DateTime.now();
 
   final String id;
   String name;
   String host;
   final String token;
+
+  /// SHA-256 of the router's own HTTPS certificate, from its QR code or
+  /// noted when pairing. With it, requests use HTTPS and nothing else; a
+  /// router without HTTPS (or a certificate) has none.
+  String? pin;
   final DateTime pairedAt;
 
   factory PairedRouter.fromJson(Map<String, dynamic> j) => PairedRouter(
@@ -40,54 +56,75 @@ class PairedRouter {
     name: j['name'] as String? ?? 'OpenWrt',
     host: j['host'] as String,
     token: j['token'] as String,
+    pin: j['pin'] as String?,
     pairedAt: DateTime.tryParse(j['paired_at'] as String? ?? ''),
   );
 
-  Map<String, dynamic> toJson() => {'id': id, 'name': name, 'host': host, 'token': token, 'paired_at': pairedAt.toIso8601String()};
+  Map<String, dynamic> toJson() => {'id': id, 'name': name, 'host': host, 'token': token, 'pin': ?pin, 'paired_at': pairedAt.toIso8601String()};
 }
 
-/// `vpnhub://router?h=<lan ip>&id=<router id>&c=<one-time code>&n=<name>`,
-/// shown as a QR code in LuCI.
+/// `vpnhub://router?h=<lan ip>&id=<router id>&c=<one-time code>&n=<name>&p=<certificate>`,
+/// shown as a QR code in LuCI, or opened by the first-time setup page.
 class RouterPairLink {
-  RouterPairLink(this.host, this.id, this.code, this.name);
+  RouterPairLink(this.host, this.id, this.code, this.name, [this.pin]);
   final String host, id, code, name;
+  final String? pin;
 
   static RouterPairLink? parse(String text) {
     final u = Uri.tryParse(text.trim());
     if (u == null || u.scheme != 'vpnhub' || u.host != 'router') return null;
     final h = u.queryParameters['h'], c = u.queryParameters['c'];
     if (h == null || h.isEmpty || c == null || c.isEmpty) return null;
-    return RouterPairLink(h, u.queryParameters['id'] ?? '', c, u.queryParameters['n'] ?? 'OpenWrt');
+    return RouterPairLink(h, u.queryParameters['id'] ?? '', c, u.queryParameters['n'] ?? 'OpenWrt', u.queryParameters['p']);
   }
 }
 
 /// How the router treats one LAN device's traffic.
 enum DeviceMode {
   /// Everything through the VPN.
-  global('全局', '所有流量都經 VPN'),
+  global('全局', '全部經 VPN'),
 
   /// The router's own rules (e.g. mainland sites direct, the rest by VPN).
-  split('分流', '跟路由器的分流規則'),
+  split('分流', '國內網站直連，其他經 VPN'),
 
   /// Never through the VPN: the normal network.
-  direct('直連', '不經 VPN，走普通網絡'),
+  direct('直連', '不經 VPN'),
 
   /// Through the VPN and on to the Multi Hop exit (when the admin allows it).
-  hop('多跳', '經主機再到多跳出口國家');
+  hop('多跳', '經主機再到出口國家');
 
-  const DeviceMode(this.label, this.help);
-  final String label, help;
+  const DeviceMode(this._label, this._help);
+  final String _label, _help;
+
+  String get label => trAny(_label);
+  String get help => trAny(_help);
 
   static DeviceMode parse(String? s) => DeviceMode.values.firstWhere((m) => m.name == s, orElse: () => DeviceMode.split);
 }
 
 /// A device on the router's LAN (from its DHCP leases and neighbour table).
 class LanDevice {
-  LanDevice({required this.mac, this.ip = '', this.name = '', this.hostname = '', this.mode = DeviceMode.split, this.online = false});
+  LanDevice({required this.mac, this.ip = '', this.name = '', this.hostname = '', this.mode = DeviceMode.split, this.online = false, this.raw = const {}});
 
   final String mac, ip, name, hostname;
   final DeviceMode mode;
   final bool online;
+
+  /// All the router says about it: paused, paused_until, blocked, schedule,
+  /// usage (3.6 or later).
+  final Map<String, dynamic> raw;
+
+  bool get paused => raw['paused'] == true;
+
+  /// Offline right now by the pause or the schedule.
+  bool get blocked => raw['blocked'] == true;
+  Map<String, dynamic>? get schedule => raw['schedule'] as Map<String, dynamic>?;
+
+  /// Bytes (sent, received) today and this month.
+  (int, int) usage(String span) {
+    final u = (raw['usage'] as Map?)?[span] as List?;
+    return u == null || u.length < 2 ? (0, 0) : ((u[0] as num).toInt(), (u[1] as num).toInt());
+  }
 
   /// The name to show: the one given in the app, else the device's own.
   String get label => name.isNotEmpty ? name : (hostname.isNotEmpty ? hostname : mac.toUpperCase());
@@ -99,6 +136,7 @@ class LanDevice {
     hostname: j['hostname'] as String? ?? '',
     mode: DeviceMode.parse(j['mode'] as String?),
     online: j['online'] == true,
+    raw: j,
   );
 }
 
@@ -128,9 +166,12 @@ class DomainRules {
 }
 
 class RouterException implements Exception {
-  const RouterException(this.message, {this.status = 0});
+  const RouterException(this.message, {this.status = 0, this.code});
   final String message;
   final int status;
+
+  /// `pin`: another certificate than the one paired with.
+  final String? code;
   @override
   String toString() => message;
 }
@@ -138,28 +179,69 @@ class RouterException implements Exception {
 /// Talks to the router's LAN API (`/cgi-bin/vpnhub`). Requests always go
 /// straight to the LAN, never through a proxy.
 class RouterClient {
-  RouterClient(this.router);
+  RouterClient(this.router, {this.onPin});
   final PairedRouter router;
+
+  /// Called when the certificate of a router paired before HTTPS was used
+  /// has been noted, to save it.
+  final void Function()? onPin;
 
   /// The name every VPN-HUB router publishes through its DNS (dnsmasq),
   /// which reaches devices behind a second router too.
   static const dnsName = 'vpnhub-router.internal';
 
-  static Uri _uri(String host, String op) => Uri(scheme: 'http', host: host, path: '/cgi-bin/vpnhub', queryParameters: {'op': op});
+  /// Answers in place of a router (tests and screenshots).
+  @visibleForTesting
+  static Future<(int, dynamic)> Function(String method, String op, Object? body)? fake;
 
+  /// Kept open between requests: a home router needs a good part of a
+  /// second for a TLS handshake.
+  static final _tls = <String, HttpClient>{};
+
+  /// Routers that had no HTTPS when asked, so that it is asked once.
+  static final _plain = <String>{};
+
+  static HttpClient _tlsClient(String host, String? pin, void Function(String fp)? seen, Duration timeout) {
+    HttpClient make() => HttpClient(context: SecurityContext(withTrustedRoots: false))
+      ..findProxy = ((_) => 'DIRECT')
+      ..connectionTimeout = timeout
+      ..idleTimeout = const Duration(seconds: 12)
+      ..badCertificateCallback = (cert, _, _) {
+        final fp = sha256.convert(cert.der).toString();
+        seen?.call(fp);
+        return pin == null || fp == pin;
+      };
+    return pin == null ? make() : _tls.putIfAbsent('$host $pin', make);
+  }
+
+  /// One request. [pin]: over HTTPS, to the router with this certificate
+  /// only. [seen]: over HTTPS to any certificate, which it is told.
   static Future<(int, dynamic)> _request(
     String method,
     String host,
     String op, {
     Object? body,
     String? token,
+    String? pin,
+    void Function(String fp)? seen,
     Duration timeout = const Duration(seconds: 6),
   }) async {
-    final c = HttpClient()
-      ..findProxy = ((_) => 'DIRECT')
-      ..connectionTimeout = timeout;
+    if (fake != null) return fake!(method, op, body);
+    final tls = pin != null || seen != null;
+    String? shown;
+    final c = tls
+        ? _tlsClient(host, pin, (fp) {
+            shown = fp;
+            seen?.call(fp);
+          }, timeout)
+        : (HttpClient()
+            ..findProxy = ((_) => 'DIRECT')
+            ..connectionTimeout = timeout);
+    var keep = false;
     try {
-      final req = await c.openUrl(method, _uri(host, op)).timeout(timeout);
+      final req = await c
+          .openUrl(method, Uri(scheme: tls ? 'https' : 'http', host: host, path: '/cgi-bin/vpnhub', queryParameters: {'op': op}))
+          .timeout(timeout);
       if (token != null) req.headers.set(HttpHeaders.authorizationHeader, 'Bearer $token');
       if (body != null) {
         // CGI needs Content-Length; HttpClient would otherwise send chunked.
@@ -178,51 +260,143 @@ class RouterClient {
       } catch (_) {
         data = null;
       }
+      keep = pin != null;
       return (resp.statusCode, data);
+    } on HandshakeException {
+      if (pin != null && shown != null && shown != pin) {
+        throw RouterException(tr('路由器的安全證書和配對時不同，可能重裝過系統，或者這不是你的路由器。請取消配對再重新配對。'), code: 'pin');
+      }
+      rethrow;
     } finally {
-      c.close(force: true);
+      if (!keep) {
+        c.close(force: true);
+        if (pin != null) _tls.remove('$host $pin');
+      }
     }
   }
 
   static String _error(int status, dynamic data) {
     final e = data is Map ? data['error'] as String? : null;
     return switch (e) {
-      'wrong password' => '密碼不正確',
-      'invalid or expired code' => '二維碼已過期或已使用，請在路由器重新產生',
-      'not paired' => '這部裝置尚未配對，或已被路由器取消配對',
-      'too many attempts, try again in 10 minutes' => '嘗試次數過多，請 10 分鐘後再試',
-      'unknown op' => '路由器的 VPN-HUB 版本太舊，請先更新',
-      final String s when s.startsWith('usage: vpnhub-client device') => '裝置地址無效',
-      null => '路由器回應 $status',
-      _ => e,
+      'wrong password' => tr('密碼不正確'),
+      'invalid or expired code' => tr('二維碼已過期或已使用，請在路由器重新產生'),
+      'not paired' => tr('這部裝置尚未配對，或已被路由器取消配對'),
+      'too many attempts, try again in 10 minutes' => tr('嘗試次數過多，請 10 分鐘後再試'),
+      'unknown op' => tr('路由器的 VPN-HUB 版本太舊，請先更新'),
+      final String s when s.startsWith('usage: vpnhub-client device') => tr('裝置地址無效'),
+      null => tr('路由器回應 {}', [status]),
+      _ => trAny(e),
     };
   }
 
-  /// Is a VPN-HUB router answering at [host]?
-  static Future<RouterInfo?> hello(String host, {String? token, Duration timeout = const Duration(milliseconds: 1500)}) async {
+  static RouterInfo? _info(int status, dynamic data, String host) =>
+      status == 200 && data is Map<String, dynamic> && data['vpnhub_router'] == 1 ? RouterInfo.fromJson(data, host) : null;
+
+  /// Is a VPN-HUB router answering at [host]? (Asks nothing secret, so
+  /// plain HTTP first; a router may send that on to HTTPS.)
+  static Future<RouterInfo?> hello(String host, {Duration timeout = const Duration(milliseconds: 1500)}) async {
     try {
-      final (status, data) = await _request('GET', host, 'hello', token: token, timeout: timeout);
-      if (status == 200 && data is Map<String, dynamic> && data['vpnhub_router'] == 1) {
-        return RouterInfo.fromJson(data, host);
-      }
+      final (status, data) = await _request('GET', host, 'hello', timeout: timeout);
+      final r = _info(status, data, host);
+      if (r != null) return r;
+    } on SocketException {
+      return null;
+    } on TimeoutException {
+      return null;
     } catch (_) {}
-    return null;
+    try {
+      final (status, data) = await _request('GET', host, 'hello', seen: (_) {}, timeout: timeout * 2);
+      return _info(status, data, host);
+    } catch (_) {
+      return null;
+    }
   }
 
-  /// Pairs with the router's admin (root) password or a one-time code.
-  static Future<PairedRouter> pair(String host, {String? password, String? code, required String device}) async {
-    final (status, data) = await _request('POST', host, 'pair', body: {'password': ?password, 'code': ?code, 'device': device});
+  /// Pairs with the router's admin (root) password or a one-time code, or
+  /// ([claim]) with neither while it is in its first-time setup. Notes the
+  /// router's certificate; [pin] is the one its QR code named.
+  static Future<PairedRouter> pair(String host, {String? password, String? code, bool claim = false, String? pin, required String device}) async {
+    final op = claim ? 'setup_claim' : 'pair';
+    final body = {'password': ?password, 'code': ?code, 'device': device};
+    var fp = pin;
+    late int status;
+    dynamic data;
+    if (pin == null) {
+      try {
+        // First whether it speaks HTTPS, so that the password is sent once.
+        String? seen;
+        final (st, hello) = await _request('GET', host, 'hello', seen: (v) => seen = v, timeout: const Duration(seconds: 4));
+        if (_info(st, hello, host) != null) fp = seen;
+      } catch (_) {}
+    }
+    (status, data) = await _request('POST', host, op, body: body, pin: fp, timeout: const Duration(seconds: 15));
     if (status != 200 || data is! Map || data['token'] is! String) {
       throw RouterException(_error(status, data), status: status);
     }
-    return PairedRouter(id: data['id'] as String? ?? '', name: data['name'] as String? ?? 'OpenWrt', host: host, token: data['token'] as String);
+    return PairedRouter(id: data['id'] as String? ?? '', name: data['name'] as String? ?? 'OpenWrt', host: host, token: data['token'] as String, pin: fp);
+  }
+
+  /// Notes the certificate of a router paired by an older app, so that
+  /// from now on nothing goes over the network in clear.
+  Future<void> _upgradeToTls() async {
+    if (router.pin != null || _plain.contains(router.id)) return;
+    try {
+      String? seen;
+      final (st, data) = await _request('GET', router.host, 'hello', seen: (v) => seen = v, timeout: const Duration(seconds: 3));
+      final r = _info(st, data, router.host);
+      if (r == null || r.id != router.id || seen == null) return;
+      router.pin = seen;
+      onPin?.call();
+    } on HandshakeException {
+      _plain.add(router.id);
+    } catch (_) {}
   }
 
   Future<dynamic> _call(String method, String op, [Object? body, Duration timeout = const Duration(seconds: 6)]) async {
-    final (status, data) = await _request(method, router.host, op, body: body, token: router.token, timeout: timeout);
+    await _upgradeToTls();
+    final (status, data) = await _request(method, router.host, op, body: body, token: router.token, pin: router.pin, timeout: timeout);
     if (status >= 300) throw RouterException(_error(status, data), status: status);
-    return data;
+    return const {'services', 'diagnose', 'notices', 'ddns', 'import', 'upgrade', 'hop', 'system'}.contains(op) ? _words(data) : data;
   }
+
+  /// The router writes in Traditional Chinese: its own texts in the
+  /// language in use (not the names people gave).
+  static dynamic _words(dynamic v, [String? key]) => switch (v) {
+    final Map<String, dynamic> m => {
+      for (final e in m.entries) e.key: _words(e.value, e.key == 'name' && !m.containsKey('target') && !m.containsKey('ok') ? null : e.key),
+    },
+    final List<dynamic> l => [for (final e in l) _words(e, key)],
+    final String s when const {'name', 'title', 'text', 'detail', 'error', 'message'}.contains(key) => trAny(s),
+    _ => v,
+  };
+
+  /// The router page's own calls (see clients/openwrt/files/router.uc),
+  /// with the JSON as the router sends it.
+  static const ops = {
+    ...{
+      'system',
+      'wifi',
+      'guest',
+      'confirm',
+      'device_net',
+      'default_mode',
+      'services',
+      'ports',
+      'ddns',
+      'diagnose',
+      'fix',
+      'reboot',
+      'backup',
+      'restore',
+      'notices',
+    },
+    ...{'password', 'reset', 'import', 'setup', 'setup_wan', 'setup_finish'},
+  };
+
+  Future<Map<String, dynamic>> get(String op) async => (await _call('GET', op, null, const Duration(seconds: 20))) as Map<String, dynamic>;
+  Future<Map<String, dynamic>> post(String op, [Map<String, Object?> body = const {}]) async =>
+      // The router pushes to the phone in the app's language.
+      (await _call('POST', op, op == 'notices' ? {...body, 'lang': lang.code} : body, const Duration(seconds: 40))) as Map<String, dynamic>;
 
   /// `vpnhub-client status --json` of the router.
   Future<Map<String, dynamic>> status() async => (await _call('GET', 'status')) as Map<String, dynamic>;
@@ -233,10 +407,11 @@ class RouterClient {
   Future<void> unpair() => _call('POST', 'unpair');
 
   /// LAN devices with their mode, and the custom domain rules.
-  Future<(List<LanDevice>, DomainRules)> lan() async {
+  Future<(List<LanDevice>, DomainRules, DeviceMode?)> lan() async {
     final data = (await _call('GET', 'lan')) as Map<String, dynamic>;
     final devices = ((data['devices'] as List?) ?? const []).cast<Map<String, dynamic>>().map(LanDevice.fromJson).toList();
-    return (devices, DomainRules.fromJson(data['rules'] as Map<String, dynamic>?));
+    final mode = data['default_mode'] as String?;
+    return (devices, DomainRules.fromJson(data['rules'] as Map<String, dynamic>?), mode == null ? null : DeviceMode.parse(mode));
   }
 
   Future<void> setDevice(String mac, DeviceMode mode, {String? name}) => _call('POST', 'device', {'mac': mac, 'mode': mode.name, 'name': ?name});
@@ -292,5 +467,61 @@ class RouterClient {
     if (found.isEmpty) return null;
     final ids = paired.map((p) => p.id).toSet();
     return found.where((r) => ids.contains(r.id)).firstOrNull ?? found.first;
+  }
+}
+
+/// Copies of a router's settings, kept in this app's own folder. They hold
+/// the Wi-Fi password, so they never leave it.
+class RouterBackups {
+  RouterBackups([this.folder]);
+
+  /// For tests; the app's support folder otherwise.
+  final Directory? folder;
+  static const keep = 10;
+
+  Future<Directory> _dir() async {
+    final base = folder ?? await getApplicationSupportDirectory();
+    return Directory('${base.path}/router_backups').create(recursive: true);
+  }
+
+  static final _name = RegExp(r'^([0-9a-zA-Z_-]+)-([0-9]+)\.json$');
+
+  /// Newest first: {id, router, name, model, time}.
+  Future<List<Map<String, Object?>>> list() async {
+    final out = <Map<String, Object?>>[];
+    await for (final f in (await _dir()).list()) {
+      final m = _name.firstMatch(f.uri.pathSegments.last);
+      if (f is! File || m == null) continue;
+      try {
+        final j = jsonDecode(await f.readAsString()) as Map<String, dynamic>;
+        out.add({'id': f.uri.pathSegments.last, 'router': m[1], 'name': j['name'], 'model': j['model'], 'time': int.parse(m[2]!)});
+      } catch (_) {}
+    }
+    return out..sort((a, b) => (b['time']! as int).compareTo(a['time']! as int));
+  }
+
+  Future<void> add(String routerId, Map<String, dynamic> backup, {DateTime? at}) async {
+    final d = await _dir();
+    final ms = (at ?? DateTime.now()).millisecondsSinceEpoch;
+    await File('${d.path}/$routerId-$ms.json').writeAsString(jsonEncode(backup), flush: true);
+    for (final old in (await list()).where((b) => b['router'] == routerId).skip(keep)) {
+      await remove(old['id']! as String);
+    }
+  }
+
+  Future<File> _file(String id) async {
+    if (!_name.hasMatch(id)) throw RouterException(tr('找不到這個備份'));
+    return File('${(await _dir()).path}/$id');
+  }
+
+  Future<Map<String, dynamic>> read(String id) async {
+    final f = await _file(id);
+    if (!f.existsSync()) throw RouterException(tr('找不到這個備份'));
+    return jsonDecode(await f.readAsString()) as Map<String, dynamic>;
+  }
+
+  Future<void> remove(String id) async {
+    final f = await _file(id);
+    if (f.existsSync()) await f.delete();
   }
 }

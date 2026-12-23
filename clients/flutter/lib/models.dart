@@ -198,6 +198,7 @@ class AppSettings {
     List<String>? hopDomains,
     this.node,
     this.nodeProto,
+    this.language = '',
   }) : hopDomains = hopDomains ?? [];
 
   DesktopMode desktopMode;
@@ -223,6 +224,9 @@ class AppSettings {
   String? node;
   String? nodeProto;
 
+  /// A code of [Lang]; empty follows the system.
+  String language;
+
   factory AppSettings.fromJson(Map<String, dynamic> j) => AppSettings(
     desktopMode: j['desktop_mode'] == 'tun' ? DesktopMode.tun : DesktopMode.proxy,
     bypassCN: j['bypass_cn'] as bool? ?? true,
@@ -235,6 +239,7 @@ class AppSettings {
     hopDomains: [for (final d in (j['hop_domains'] as List?) ?? const []) d as String],
     node: j['node'] as String?,
     nodeProto: j['node_proto'] as String?,
+    language: j['language'] as String? ?? '',
   );
 
   Map<String, dynamic> toJson() => {
@@ -247,6 +252,7 @@ class AppSettings {
     'auto_pause_on_router': autoPauseOnRouter,
     'hop_mode': hopMode.name,
     'hop_domains': hopDomains,
+    'language': language,
     'node': node,
     'node_proto': nodeProto,
   };

@@ -1,0 +1,619 @@
+#!/usr/bin/env python3
+"""Runs the router's LAN API on a real OpenWrt (its root filesystem in a
+container: procd, uhttpd, dnsmasq, fw4, nftables) with a home PC on the LAN
+and a machine on the internet side, and checks what traffic really does.
+
+  sudo SING_BOX=/path/to/static/sing-box clients/openwrt/test/router_test.py [name...]
+
+IMAGE: a docker image of OpenWrt with curl (default: built from the
+OpenWrt download site, version OPENWRT). Needs docker, iproute2, curl.
+"""
+import base64, json, os, re, socket, subprocess, sys, tempfile, threading, time, traceback, shutil
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+SRC = os.path.dirname(HERE)
+OPENWRT = os.environ.get('OPENWRT', '24.10.4')
+P = os.environ.get('LAB', 'vht')
+RT, PC, WAN = P + 'rt', P + 'pc', P + 'wan'
+PASSWORD = 'router pass 1'
+tests, token = [], ''
+
+
+def sh(*a, check=True, inp=None, timeout=90):
+    r = subprocess.run(a, input=inp, capture_output=True, timeout=timeout)
+    if check and r.returncode:
+        raise RuntimeError(f'{a}: {r.stderr.decode()[-600:]}{r.stdout.decode()[-600:]}')
+    return r.stdout.decode(errors='replace')
+
+
+def rt(cmd, check=True, timeout=90):
+    return sh('docker', 'exec', RT, 'sh', '-c', cmd, check=check, timeout=timeout)
+
+
+def pid(c):
+    return sh('docker', 'inspect', '-f', '{{.State.Pid}}', c).strip()
+
+
+def ns(c, *a, check=True, timeout=60):
+    return sh('nsenter', '-t', pid(c), '-n', *a, check=check, timeout=timeout)
+
+
+def eq(got, want, what=''):
+    if got != want:
+        raise AssertionError(f'{what}: got {got!r}, want {want!r}')
+
+
+def test(f):
+    tests.append(f)
+    return f
+
+
+def wait(f, seconds, what):
+    end = time.time() + seconds
+    while time.time() < end:
+        if f():
+            return
+        time.sleep(.5)
+    raise AssertionError('timed out: ' + what)
+
+
+# ---- the lab ----
+
+def image():
+    if os.environ.get('IMAGE'):
+        return os.environ['IMAGE']
+    tag = f'vpnhub-openwrt-test:{OPENWRT}'
+    if sh('docker', 'images', '-q', tag).strip():
+        return tag
+    url = f'https://downloads.openwrt.org/releases/{OPENWRT}/targets/x86/64/openwrt-{OPENWRT}-x86-64-rootfs.tar.gz'
+    with tempfile.TemporaryDirectory() as d:
+        sh('curl', '-fsSL', '--retry', '3', '-o', d + '/r.tgz', url, timeout=300)
+        sh('docker', 'import', d + '/r.tgz', tag + '-base')
+    sh('docker', 'rm', '-f', P + 'build', check=False)
+    sh('docker', 'run', '--name', P + 'build', tag + '-base', '/bin/sh', '-c',
+       'mkdir -p /var/lock /var/run && opkg update >/dev/null && opkg install curl ca-bundle >/dev/null && curl --version', timeout=300)
+    sh('docker', 'commit', P + 'build', tag)
+    sh('docker', 'rm', P + 'build')
+    return tag
+
+
+WIFI = '''config wifi-device 'radio0'
+	option type 'mac80211'
+	option path 'pci0000:00/0000:00:01.0'
+	option band '2g'
+	option channel '1'
+	option htmode 'HE20'
+
+config wifi-iface 'default_radio0'
+	option device 'radio0'
+	option network 'lan'
+	option mode 'ap'
+	option ssid 'Old home'
+	option encryption 'psk2'
+	option key 'old password'
+
+config wifi-device 'radio1'
+	option type 'mac80211'
+	option path 'pci0000:00/0000:00:02.0'
+	option band '5g'
+	option channel '36'
+	option htmode 'HE80'
+
+config wifi-iface 'default_radio1'
+	option device 'radio1'
+	option network 'lan'
+	option mode 'ap'
+	option ssid 'Old home'
+	option encryption 'psk2'
+	option key 'old password'
+'''
+
+
+def push():
+    d = tempfile.mkdtemp()
+    os.chmod(d, 0o755)
+    share = d + '/usr/share/vpnhub-client/'
+    for p in ('usr/bin', 'www/cgi-bin', 'usr/share/vpnhub-client', 'etc/init.d'):
+        os.makedirs(f'{d}/{p}')
+    for a, b in (('vpnhub-client', 'usr/bin/vpnhub-client'), ('vpnhub-router-api', 'www/cgi-bin/vpnhub'),
+                 ('files/vpnhub-client.init', 'etc/init.d/vpnhub-client'), ('files/vpnhub-router.init', 'etc/init.d/vpnhub-router')):
+        shutil.copy(f'{SRC}/{a}', f'{d}/{b}')
+        os.chmod(f'{d}/{b}', 0o755)
+    for f in ('compose.uc', 'router.uc', 'services.json', 'lang.json', 'guest.nft'):
+        shutil.copy(f'{SRC}/files/{f}', share)
+    for f in ('defaults', 'portal'):
+        shutil.copytree(f'{SRC}/files/{f}', share + f)
+    tar = subprocess.run(['tar', '-C', d, '--owner=0', '--group=0', '-cf', '-', '.'], capture_output=True, check=True).stdout
+    sh('docker', 'exec', '-i', RT, 'tar', '-xf', '-', '-C', '/', inp=tar)
+    shutil.rmtree(d)
+
+
+def lab():
+    img = image()
+    down()
+    sh('docker', 'run', '-d', '--name', RT, '--privileged', '--network', 'none', img, '/bin/sh', '-c',
+       'while [ ! -e /sys/class/net/eth1 ]; do sleep 1; done; exec /sbin/init')
+    for c in (PC, WAN):
+        sh('docker', 'run', '-d', '--name', c, '--privileged', '--network', 'none', img, 'sleep', '99999')
+    # No bridge in the container: netifd cannot make one there.
+    rt("""rm -f /etc/config/network
+cat > /etc/config/network <<'E'
+config interface 'loopback'
+	option device 'lo'
+	option proto 'static'
+	option ipaddr '127.0.0.1'
+	option netmask '255.0.0.0'
+config interface 'lan'
+	option device 'eth0'
+	option proto 'static'
+	option ipaddr '192.168.1.1'
+	option netmask '255.255.255.0'
+config interface 'wan'
+	option device 'eth1'
+	option proto 'static'
+	option ipaddr '203.0.113.2'
+	option netmask '255.255.255.0'
+	option gateway '203.0.113.9'
+E
+cp /etc/config/network /etc/lab-network; : > /etc/config/vpnhub_client
+uci -q delete firewall.t1; uci -q commit firewall
+printf '#!/bin/sh\\necho "$@" >> /tmp/reboots\\n' > /sbin/reboot.lab; rm -f /sbin/reboot; mv /sbin/reboot.lab /sbin/reboot; chmod 755 /sbin/reboot
+printf '#!/bin/sh\\necho "wifi $@" >> /tmp/wifi.log\\n[ "$1" = config ] && cp /etc/lab-wireless /etc/config/wireless\\nexit 0\\n' > /sbin/wifi; chmod 755 /sbin/wifi
+printf '#!/bin/sh\\n[ "$1" = -vsae ]\\n' > /usr/sbin/hostapd; chmod 755 /usr/sbin/hostapd
+printf '#!/bin/sh\\ncp /etc/lab-network /etc/config/network\\n' > /bin/config_generate""")
+    sh('docker', 'exec', '-i', RT, 'sh', '-c', 'cat > /etc/config/wireless; cp /etc/config/wireless /etc/lab-wireless', inp=WIFI.encode())
+    if os.environ.get('SING_BOX'):
+        sh('docker', 'cp', '-L', os.environ['SING_BOX'], RT + ':/usr/bin/sing-box')
+    push()
+
+    def cable(c1, if1, c2, if2, n):
+        a, b = f'{P}{n}a', f'{P}{n}b'
+        sh('ip', 'link', 'add', a, 'type', 'veth', 'peer', 'name', b)
+        for i, c, name in ((a, c1, if1), (b, c2, if2)):
+            sh('ip', 'link', 'set', i, 'netns', pid(c))
+            ns(c, 'ip', 'link', 'set', i, 'name', name)
+    cable(PC, 'eth0', RT, 'eth0', 'l')
+    for c, ip, gw in ((PC, '192.168.1.50/24', '192.168.1.1'),):
+        ns(c, 'ip', 'addr', 'add', ip, 'dev', 'eth0')
+        ns(c, 'ip', 'link', 'set', 'eth0', 'up')
+        ns(c, 'ip', 'route', 'add', 'default', 'via', gw)
+    cable(WAN, 'eth0', RT, 'eth1', 'w')
+    ns(WAN, 'ip', 'addr', 'add', '203.0.113.9/24', 'dev', 'eth0')
+    ns(WAN, 'ip', 'addr', 'add', '198.51.100.7/32', 'dev', 'lo')
+    for i in ('lo', 'eth0'):
+        ns(WAN, 'ip', 'link', 'set', i, 'up')
+    sh('docker', 'exec', PC, 'sh', '-c', 'mkdir -p /srv; echo home-pc > /srv/index.html; uhttpd -h /srv -p 0.0.0.0:8080')
+    sh('docker', 'exec', WAN, 'sh', '-c', 'mkdir -p /srv; echo internet > /srv/index.html; head -c 300000 /dev/zero > /srv/big; uhttpd -h /srv -p 0.0.0.0:80')
+    wait(lambda: 'uhttpd' in rt('ps w; ip -4 -o addr', check=False) and '192.168.1.1/' in rt('ip -4 -o addr', check=False), 60, 'the router to start')
+    rt(f"printf '%s\\n%s\\n' '{PASSWORD}' '{PASSWORD}' | passwd root; /etc/init.d/vpnhub-router enable; /etc/init.d/vpnhub-router start; /etc/init.d/firewall restart 2>/dev/null; sleep 1")
+
+
+def down():
+    sh('docker', 'rm', '-f', RT, PC, WAN, check=False)
+
+
+def web(c, url, *a, timeout=8):
+    """(status, body) of a request made from machine c."""
+    r = subprocess.run(['nsenter', '-t', pid(c), '-n', 'curl', '--noproxy', '*', '-sS', '-k', '-m', str(timeout), '-w', '\n%{http_code}', *a, url], capture_output=True)
+    body, _, code = r.stdout.decode(errors='replace').rpartition('\n')
+    return int(code or 0), body
+
+
+def api(op, body=None, tok=None, base='https://192.168.1.1', timeout=60):
+    a = ['-H', 'Authorization: Bearer ' + (token if tok is None else tok)]
+    if body is not None:
+        a += ['-H', 'Content-Type: application/json', '-d', json.dumps(body)]
+    st, text = web(PC, f'{base}/cgi-bin/vpnhub?op={op}', *a, timeout=timeout)
+    try:
+        return st, json.loads(text)
+    except ValueError:
+        raise AssertionError(f'{op}: {st} {text[:300]!r} {rt("logread | grep vpnhub | tail -3", check=False)}')
+
+
+def good(op, body=None, **k):
+    st, j = api(op, body, **k)
+    if st not in (200, 202):
+        raise AssertionError(f'{op} {body}: {st} {j}')
+    return j
+
+
+def refused(op, body, text, status=400):
+    st, j = api(op, body)
+    if st != status or text not in j.get('error', ''):
+        raise AssertionError(f'{op} {body}: got {st} {j}, want {status} with {text!r}')
+
+
+def pc_mac():
+    return ns(PC, 'cat', '/sys/class/net/eth0/address').strip() if False else re.search(r'link/ether (\S+)', ns(PC, 'ip', 'link', 'show', 'eth0'))[1]
+
+
+def online():
+    return web(PC, 'http://198.51.100.7/', timeout=3)[0] == 200
+
+
+def uci(path):
+    return rt(f'uci -q get {path}', check=False).strip()
+
+
+# ---- tests ----
+
+@test
+def pairing():
+    global token
+    eq(api('system', tok='x')[0], 401, 'no token')
+    eq(api('pair', {'password': 'wrong'})[0], 403, 'wrong password')
+    token = good('pair', {'password': PASSWORD, 'device': 'test'})['token']
+    s = good('system')
+    eq((s['wan']['ip'], s['wan']['public'], s['lan_ip'], s['wifi'], s['ssids']), ('203.0.113.2', True, '192.168.1.1', True, ['Old home']), 'system')
+    # The pairing QR code names the certificate the router really serves.
+    url = json.loads(rt('vpnhub-client pair-code'))['url']
+    der = subprocess.run(['nsenter', '-t', pid(PC), '-n', 'openssl', 's_client', '-connect', '192.168.1.1:443'], input=b'', capture_output=True).stdout
+    fp = subprocess.run(['openssl', 'x509', '-outform', 'DER'], input=der, capture_output=True).stdout
+    import hashlib
+    eq(re.search(r'&p=([0-9a-f]+)', url)[1], hashlib.sha256(fp).hexdigest(), 'certificate in the pairing code')
+
+
+@test
+def usage_and_pause():
+    assert online(), 'no internet to begin with'
+    good('lan')
+    web(PC, 'http://198.51.100.7/big')
+    d = [x for x in good('lan')['devices'] if x['mac'] == pc_mac()][0]
+    assert 300000 < d['usage']['today'][1] < 400000, d
+    assert 200 < d['usage']['today'][0] < 60000, d
+    eq(good('lan')['devices'][0]['usage']['today'][1], d['usage']['today'][1], 'counted once')
+    good('device_net', {'mac': pc_mac(), 'paused': True})
+    eq(online(), False, 'paused device online')
+    d = good('lan')['devices'][0]
+    eq((d['paused'], d['paused_until'], d['mode']), (True, 0, 'split'), 'paused')
+    good('device_net', {'mac': pc_mac(), 'paused': False})
+    eq(online(), True, 'resumed')
+    good('device_net', {'mac': pc_mac(), 'paused': True, 'minutes': 30})
+    until = good('lan')['devices'][0]['paused_until']
+    assert 1700 < until - time.time() < 1900, until
+    rt(f"uci set vpnhub_client.d_{pc_mac().replace(':', '')}.paused_until=1000; uci commit vpnhub_client; ucode /usr/share/vpnhub-client/router.uc tick")
+    eq(online(), True, 'a pause that ran out')
+
+
+@test
+def schedule():
+    now = time.gmtime(time.time() + 8 * 3600)
+    hm = lambda m: '%02d:%02d' % ((m // 60) % 24, m % 60)
+    m, wd = now.tm_hour * 60 + now.tm_min, (now.tm_wday + 1) % 7
+    start = wd if m >= 60 else (wd - 1) % 7
+    good('device_net', {'mac': pc_mac(), 'tz_offset': 480, 'schedule': {'enabled': True, 'days': [start], 'from': hm(m - 60), 'to': hm(m + 60)}})
+    eq(online(), False, 'inside the schedule')
+    eq(good('lan')['devices'][0]['blocked'], True, 'shown as blocked')
+    good('device_net', {'mac': pc_mac(), 'schedule': {'enabled': True, 'days': [(start + 3) % 7], 'from': hm(m - 60), 'to': hm(m + 60)}})
+    eq(online(), True, 'another day')
+    good('device_net', {'mac': pc_mac(), 'schedule': {'enabled': True, 'days': [0, 1, 2, 3, 4, 5, 6], 'from': hm(m + 60), 'to': hm(m + 120)}})
+    eq(online(), True, 'later today')
+    refused('device_net', {'mac': pc_mac(), 'schedule': {'enabled': True, 'days': [], 'from': '22:00', 'to': '07:00'}}, '請最少選一日')
+    refused('device_net', {'mac': pc_mac(), 'schedule': {'enabled': True, 'days': [1], 'from': '25:00', 'to': '07:00'}}, '時間無效')
+    good('device_net', {'mac': pc_mac(), 'schedule': None})
+    eq(good('lan')['devices'][0]['schedule'], None, 'schedule removed')
+
+
+@test
+def ports():
+    from_net = lambda p: web(WAN, f'http://203.0.113.2:{p}/', '--interface', '198.51.100.7', timeout=3)
+    eq(from_net(9000)[0], 0, 'closed to begin with')
+    j = good('ports', {'kind': 'forward', 'name': 'NAS 網頁', 'proto': 'tcp', 'port': '9000', 'ip': '192.168.1.50', 'to_port': '8080', 'mac': pc_mac()})
+    r = j['ports'][0]
+    eq((r['name'], r['port'], r['to_port'], r['managed'], j['public']), ('NAS 網頁', '9000', '8080', True, True), 'the rule')
+    eq(from_net(9000), (200, 'home-pc\n'), 'forwarded')
+    eq(uci(f"dhcp.vpnhub_host_{pc_mac().replace(':', '')}.ip"), '192.168.1.50', 'address reserved')
+    refused('ports', {'kind': 'forward', 'proto': 'tcp', 'port': '8990-9010', 'ip': '192.168.1.50'}, '已經有規則')
+    good('ports', {'kind': 'forward', 'proto': 'udp', 'port': '9000', 'ip': '192.168.1.50'})
+    refused('ports', {'kind': 'forward', 'proto': 'tcp', 'port': '70000', 'ip': '192.168.1.50'}, '端口')
+    refused('ports', {'kind': 'forward', 'proto': 'tcp', 'port': '81', 'ip': '8.8.8.8'}, '裝置 IP')
+    refused('ports', {'kind': 'forward', 'proto': 'tcp', 'port': '81-90', 'ip': '192.168.1.50', 'to_port': '100-101'}, '範圍')
+    good('ports', {**r, 'id': r['id'], 'enabled': False})
+    eq(from_net(9000)[0], 0, 'switched off')
+    good('ports', {**r, 'enabled': True})
+    eq(from_net(9000)[0], 200, 'switched on again')
+    # A port on the router itself.
+    rt('uhttpd -h /usr/share/vpnhub-client/portal -p 0.0.0.0:7777')
+    eq(from_net(7777)[0], 0, 'router port closed')
+    o = [x for x in good('ports', {'kind': 'open', 'name': 'x', 'proto': 'tcp', 'port': '7777'})['ports'] if x['kind'] == 'open'][0]
+    eq(from_net(7777)[0], 200, 'router port open')
+    eq(from_net(443)[0], 0, 'LuCI stays closed')
+    for i in [x['id'] for x in good('ports')['ports']]:
+        good('ports', {'delete': i})
+    eq((from_net(9000)[0], from_net(7777)[0], good('ports')['ports']), (0, 0, []), 'all removed')
+    refused('ports', {'delete': '@zone[0]'}, '找不到')
+    assert o['managed']
+
+
+@test
+def broadband():
+    w = good('wan')
+    eq((w['proto'], w['ipaddr'], w['gateway'], w['vlan'], w['status']['up']), ('static', '203.0.113.2', '203.0.113.9', 0, True), 'WAN')
+    refused('wan', {'proto': 'pppoe', 'username': 'me'}, '寬頻用戶名和密碼')
+    refused('wan', {'proto': 'static', 'gateway': 'x'}, '閘道')
+    refused('wan', {'dns': 'dns.google'}, 'DNS')
+    refused('wan', {'vlan': 5000}, 'VLAN')
+    refused('wan', {'mac': '01:00:00:00:00:01'}, 'MAC')
+    refused('wan', {'mtu': 100}, 'MTU')
+    eq(uci('network.wan.proto'), 'static', 'nothing changed by refused calls')
+    j = good('wan', {'proto': 'pppoe', 'username': 'me@isp', 'password': "s'ecret", 'vlan': 35, 'dns': '1.1.1.1, 8.8.8.8', 'mtu': 1480})
+    eq((j['proto'], j['username'], j['has_password'], j['vlan'], j['dns'], j['mtu'], j['ipaddr'], "s'ecret" in json.dumps(j)),
+       ('pppoe', 'me@isp', True, 35, ['1.1.1.1', '8.8.8.8'], 1480, '', False), 'PPPoE')
+    eq((uci('network.wan.device'), uci('network.wan.password')), ('eth1.35', "s'ecret"), 'written')
+    good('wan', {'username': 'me@isp', 'password': '', 'vlan': 0})
+    eq((uci('network.wan.device'), uci('network.wan.password')), ('eth1', "s'ecret"), 'an empty box keeps the password')
+    good('wan', {'proto': 'static', 'ipaddr': '203.0.113.2', 'netmask': '255.255.255.0', 'gateway': '203.0.113.9', 'dns': '', 'mtu': 0})
+    eq((uci('network.wan.username'), uci('network.wan.mtu')), ('', ''), 'PPPoE leftovers gone')
+    wait(online, 20, 'internet back')
+
+
+@test
+def wifi():
+    w = good('wifi')
+    eq([(r['id'], r['band'], r['ssid'], r['key'], r['encryption'], r['enabled']) for r in w['radios']],
+       [('radio0', '2g', 'Old home', 'old password', 'psk2', True), ('radio1', '5g', 'Old home', 'old password', 'psk2', True)], 'radios')
+    eq(w['radios'][0]['encryptions'], ['psk2', 'sae-mixed', 'sae', 'none'], 'WPA3 offered')
+    refused('wifi', {'radios': [{'id': 'radio0', 'ssid': 'x' * 33}]}, 'Wi-Fi 名稱')
+    eq((good('wifi')['pending'] or {}).get('id') is None, True, 'a refused change leaves nothing waiting')
+    refused('wifi', {'radios': [{'id': 'radio0', 'key': 'short'}]}, 'Wi-Fi 密碼')
+    refused('wifi', {'radios': [{'id': 'radio9', 'ssid': 'x'}]}, '頻段')
+    eq(uci('wireless.default_radio0.ssid'), 'Old home', 'nothing changed by refused calls')
+    new = [{'id': i, 'ssid': '新屋企 $(reboot)', 'key': "p'a\"ss $word", 'encryption': 'sae-mixed', 'hidden': True, 'channel': 'auto', 'country': 'HK'} for i in ('radio0', 'radio1')]
+    p = good('wifi', {'radios': new})['pending']
+    refused('wifi', {'radios': new}, '未確認', 409)
+    eq(api('confirm', {'id': p['id']})[0], 425, 'too early to confirm')
+    eq((uci('wireless.default_radio1.ssid'), uci('wireless.default_radio1.key'), uci('wireless.default_radio1.encryption'), uci('wireless.radio1.channel')),
+       ('新屋企 $(reboot)', "p'a\"ss $word", 'sae-mixed', 'auto'), 'written')
+    time.sleep(8)
+    good('confirm', {'id': p['id']})
+    eq(good('wifi')['pending'], None, 'confirmed')
+    assert 'wifi reload' in rt('cat /tmp/wifi.log')
+    # Each band on its own: name, channel and width.
+    p = good('wifi', {'radios': [{'id': 'radio1', 'ssid': 'Only 5G', 'channel': '44', 'htmode': 'HE40'}]})['pending']
+    eq((uci('wireless.default_radio0.ssid'), uci('wireless.default_radio1.ssid'), uci('wireless.radio0.channel'), uci('wireless.radio1.channel'), uci('wireless.radio1.htmode')),
+       ('新屋企 $(reboot)', 'Only 5G', 'auto', '44', 'HE40'), 'one band')
+    time.sleep(8)
+    good('confirm', {'id': p['id']})
+    # Not confirmed: the old settings come back.
+    p = good('wifi', {'radios': [{'id': 'radio0', 'ssid': 'Lost'}]})['pending']
+    eq(uci('wireless.default_radio0.ssid'), 'Lost', 'changed')
+    rt("sed -i 's/\"deadline\": [0-9]*/\"deadline\": 1000/' /etc/vpnhub-client/pending/meta.json; ucode /usr/share/vpnhub-client/router.uc tick")
+    eq(uci('wireless.default_radio0.ssid'), '新屋企 $(reboot)', 'rolled back')
+    eq(api('confirm', {'id': p['id']})[0], 410, 'too late to confirm')
+    assert '已還原' in good('notices')['notices'][0]['title']
+
+
+@test
+def guest():
+    refused('guest', {'enabled': True, 'ssid': 'Guest', 'key': '123'}, 'Wi-Fi 密碼')
+    good('guest', {'enabled': True, 'ssid': 'Guest', 'key': 'guest-pass', 'mode': 'direct'})
+    eq((uci('wireless.vpnhub_guest_radio1.ssid'), uci('wireless.vpnhub_guest_radio1.isolate'), uci('network.vpnhub_guest.ipaddr')), ('Guest', '1', '192.168.77.1'), 'written')
+    g = good('wifi')
+    eq((g['guest']['enabled'], len(g['radios'])), (True, 2), 'shown, and not as a main network')
+    time.sleep(3)
+    rules = rt('fw4 print 2>/dev/null')
+    assert re.search(r'chain input_vhguest \{\s*include "/usr/share/vpnhub-client/guest.nft"', rules) or 'guest.nft' in rules, 'guest include'
+    assert 'fw4 check' and rt('fw4 check 2>&1'), 'rules load'
+    good('guest', {'enabled': False})
+    eq((uci('wireless.vpnhub_guest_radio1.ssid'), uci('network.vpnhub_guest'), uci('firewall.vpnhub_guest_zone')), ('', '', ''), 'removed')
+    eq(good('wifi')['guest']['ssid'], 'Guest', 'remembered for next time')
+
+
+@test
+def rules():
+    profile = {
+        'outbounds': [{'type': 'selector', 'tag': 'proxy', 'outbounds': ['direct']}, {'type': 'direct', 'tag': 'direct'}],
+        'route': {'rules': [{'action': 'sniff'}, {'protocol': 'dns', 'action': 'hijack-dns'}, {'ip_is_private': True, 'outbound': 'direct'}], 'final': 'proxy'}}
+    sh('docker', 'exec', '-i', RT, 'sh', '-c', 'mkdir -p /etc/vpnhub-client; cat > /tmp/p.json', inp=json.dumps(profile).encode())
+
+    def compose():
+        rt('ucode /usr/share/vpnhub-client/compose.uc /tmp/p.json /tmp/o.json')
+        if os.environ.get('SING_BOX'):
+            rt('sing-box check -c /tmp/o.json')
+        return json.loads(rt('cat /tmp/o.json'))['route']['rules']
+    n = len(compose())
+    s = good('services', {'id': 'netflix', 'target': 'direct'})['services'][0]
+    eq((s['id'], s['target']), ('netflix', 'direct'), 'service set')
+    good('services', {'id': 'telegram', 'target': 'proxy'})
+    r = compose()
+    eq((r[3]['outbound'], 'nflxvideo.net' in r[3]['domain_suffix']), ('direct', True), 'Netflix direct')
+    eq((r[4]['outbound'], r[5]['ip_cidr'][0]), ('proxy', '91.108.4.0/22'), 'Telegram by address too')
+    refused('services', {'id': 'nope', 'target': 'direct'}, '找不到')
+    for i in ('netflix', 'telegram'):
+        good('services', {'id': i, 'target': 'none'})
+    eq(len(compose()), n, 'services cleared')
+    # New devices: those seen so far keep their way out.
+    good('default_mode', {'mode': 'direct'})
+    r = compose()[3]
+    eq((r['type'], r['outbound'], r['rules'][0], r['rules'][1]['invert'], pc_mac() in r['rules'][1]['source_mac_address']),
+       ('logical', 'direct', {'source_ip_cidr': ['192.168.1.1/24']}, True, True), 'default for new devices')
+    d = good('lan')
+    eq((d['default_mode'], d['devices'][0]['mode']), ('direct', 'split'), 'the PC is not new')
+    good('default_mode', {'mode': 'split'})
+    # Guests never reach private addresses through sing-box.
+    good('guest', {'enabled': True, 'ssid': 'Guest', 'key': 'guest-pass', 'mode': 'vpn'})
+    r = compose()
+    eq((r[2].get('action'), r[2]['source_ip_cidr'], r[3].get('ip_is_private')), ('reject', ['192.168.77.0/24'], True), 'guest wall')
+    good('guest', {'enabled': False})
+
+
+@test
+def ddns_and_notices():
+    refused('notices', {'service': 'bark', 'target': 'a b'}, '格式')
+    refused('notices', {'service': 'telegram', 'target': '123:abc', 'chat': 'me'}, 'Chat ID')
+    j = good('notices', {'service': 'bark', 'target': 'https://api.day.app/AbCdEf123456/', 'kinds': ['wan', 'device']})
+    eq((j['push']['service'], j['push']['set'], j['push']['kinds']), ('bark', True, ['wan', 'device']), 'push set')
+    eq(uci('vpnhub_client.notify.target'), 'AbCdEf123456', 'key taken from the address')
+    assert 'AbCdEf' not in json.dumps(j), 'the key is not given back'
+    good('notices', {'service': ''})
+    d = good('ddns', {'provider': 'duckdns', 'domain': 'x.duckdns.org', 'token': 'secret-token', 'enabled': False})
+    eq((d['domain'], d['has_token'], d['enabled'], 'secret-token' in json.dumps(d)), ('x.duckdns.org', True, False, False), 'ddns')
+    good('ddns', {'domain': 'y.duckdns.org', 'token': ''})
+    eq(uci('vpnhub_client.ddns.token'), 'secret-token', 'an empty box keeps the token')
+    # A device never seen before, and the internet going away.
+    good('notices', {'clear': True})
+    rt('ucode /usr/share/vpnhub-client/router.uc tick; echo "1 02:00:00:00:00:99 192.168.1.77 new-phone *" >> /tmp/dhcp.leases; ucode /usr/share/vpnhub-client/router.uc tick')
+    n = good('notices')['notices']
+    eq((len(n), n[0]['title'], 'new-phone' in n[0]['text']), (1, '有新裝置連入', True), 'new device')
+    rt("ifdown wan; sleep 1; ucode /usr/share/vpnhub-client/router.uc tick; sed -i 's/\"wan_off\": [0-9]*/\"wan_off\": 1000/' /tmp/vpnhub-client/tick.json; ucode /usr/share/vpnhub-client/router.uc tick")
+    eq(good('notices')['notices'][0]['title'], '寬頻斷線', 'WAN down')
+    j = good('diagnose', {})
+    wait(lambda: good('diagnose')['state'] == 'done', 30, 'diagnosis')
+    v = good('diagnose')
+    eq((v['verdict']['code'], v['verdict']['fixes'][0], v['steps'][0]['ok']), ('wan', 'wan', False), 'diagnosis without WAN')
+    good('fix', {'what': 'wan'})
+    wait(online, 20, 'WAN back after the fix')
+    rt('ucode /usr/share/vpnhub-client/router.uc tick')
+    eq(good('notices')['notices'][0]['title'], '寬頻已恢復', 'WAN up')
+
+
+@test
+def backup_and_restore():
+    good('ports', {'kind': 'forward', 'name': 'cam', 'proto': 'tcp', 'port': '9100', 'ip': '192.168.1.50'})
+    rt(f'vpnhub-client device {pc_mac()} global "My PC"', check=False)
+    good('services', {'id': 'netflix', 'target': 'direct'})
+    b = good('backup')
+    eq([w['band'] for w in b['wifi']], ['2g', '5g'], 'Wi-Fi in the backup')
+    assert 'router_id' not in b['client']['main']
+    rid = uci('vpnhub_client.main.router_id')
+    good('ports', {'delete': good('ports')['ports'][0]['id']})
+    good('services', {'id': 'netflix', 'target': 'none'})
+    rt(f'vpnhub-client device {pc_mac()} direct Other; uci set wireless.default_radio0.ssid=Changed; uci commit wireless', check=False)
+    refused('restore', {'backup': {'x': 1}}, '不是路由器備份')
+    r = good('restore', {'backup': b})
+    eq((good('ports')['ports'][0]['name'], uci('wireless.default_radio0.ssid'), uci('vpnhub_client.main.router_id'), r['skipped_ports']), ('cam', b['wifi'][0]['ssid'], rid, 0), 'restored')
+    d = [x for x in good('lan')['devices'] if x['mac'] == pc_mac()][0]
+    eq((d['mode'], d['name']), ('global', 'My PC'), 'device restored')
+    time.sleep(8)
+    good('confirm', {'id': r['pending']['id']})
+    good('ports', {'delete': good('ports')['ports'][0]['id']})
+
+
+@test
+def import_goes_back():
+    refused('import', {'link': 'hello'}, '連結無效')
+    rt("uci set vpnhub_client.main.sub_url=https://old.example/s/TOKEN; uci commit vpnhub_client")
+    good('import', {'link': 'http://203.0.113.9/s/NOPE'})
+    wait(lambda: good('import')['state'] != 'running', 40, 'import')
+    j = good('import')
+    eq((j['state'], '已還原舊訂閱' in j['error'], uci('vpnhub_client.main.sub_url')), ('failed', True, 'https://old.example/s/TOKEN'), 'import')
+
+
+@test
+def first_setup():
+    global token
+    eq(api('setup_claim', {}, tok='')[0], 409, 'no free pairing outside the setup')
+    refused('reset', {'password': 'wrong'}, 'wrong password', 403)
+    j = good('reset', {'password': PASSWORD})
+    assert re.fullmatch(r'VPN-HUB-Setup-[0-9A-F]{4}', j['ssid']) and re.fullmatch('[0-9]{8}', j['key']), j
+    wait(lambda: rt('cat /tmp/reboots', check=False) != '', 10, 'the restart')
+    eq((uci('vpnhub_client.main.sub_url'), uci('wireless.default_radio0.ssid'), uci('wireless.default_radio0.key'), uci('wireless.default_radio0.encryption')),
+       ('', j['ssid'], j['key'], 'psk2'), 'reset')
+    assert rt('ls /usr/bin/vpnhub-client /etc/init.d/vpnhub-client'), 'packages stay'
+    rt('/etc/init.d/vpnhub-router restart; sleep 2')
+    eq(api('system')[0], 401, 'old pairing gone')
+
+    # What a phone joining the setup Wi-Fi sees.
+    ip = ns(PC, 'python3', '-c', DNS_QUERY).strip()
+    eq(ip, '192.168.1.1', 'every name leads to the router')
+    to = lambda host: ('--resolve', f'{host}:80:192.168.1.1')
+    st, body = web(PC, 'http://captive.apple.com/hotspot-detect.html', *to('captive.apple.com'))
+    eq((st, 'Success' in body), (302, False), 'iPhone probe')
+    eq(web(PC, 'http://connectivitycheck.gstatic.com/generate_204', *to('connectivitycheck.gstatic.com'))[0], 302, 'Android probe')
+    st, body = web(PC, 'http://captive.apple.com/hotspot-detect.html', '-L', *to('captive.apple.com'))
+    assert st == 200 and 'VPN-HUB' in body and 'App' in body, (st, body[:200])
+    eq(web(PC, 'http://198.51.100.7/')[0] in (200, 302), True, 'pages by address are caught too')
+    assert 'internet' not in web(PC, 'http://198.51.100.7/', '-L')[1]
+
+    base = 'http://192.168.1.1'
+    h = good('hello', tok='', base=base)
+    eq(h['setup'], True, 'hello says so')
+    s = good('setup', tok='', base=base)
+    eq((s['scope'], s['wan']['up'], s['wifi'], s['password_set'], s['configured']), ('all', True, True, False, False), 'setup state')
+    code = good('setup_code', {}, tok='', base=base)['url']
+    assert code.startswith('vpnhub://router?h=192.168.1.1&'), code
+    token = good('pair', {'code': re.search(r'&c=([0-9a-f]+)', code)[1], 'device': 'app'}, tok='', base=base)['token']
+
+    # Told that it is online: the phone stops showing the page.
+    good('setup_release', {}, tok='', base=base)
+    st, body = web(PC, 'http://captive.apple.com/hotspot-detect.html', *to('captive.apple.com'))
+    eq((st, 'Success' in body), (200, True), 'released')
+    eq(web(PC, 'http://connectivitycheck.gstatic.com/generate_204', *to('connectivitycheck.gstatic.com'))[0], 204, 'Android released')
+
+    eq(api('setup_wan', {'proto': 'pppoe', 'username': ''}, tok='')[1]['error'], '請填寫寬頻用戶名和密碼', 'PPPoE')
+    good('setup_wan', {'proto': 'static', 'ipaddr': '203.0.113.2', 'netmask': '255.255.255.0', 'gateway': '203.0.113.9'}, tok='')
+    refused('setup_finish', {'ssid': 'Home', 'key': '123', 'password': 'abcdef'}, 'Wi-Fi 密碼')
+    refused('setup_finish', {'ssid': 'Home', 'key': 'home-pass-1'}, '請設定路由器密碼')
+    refused('setup_finish', {'ssid': 'Home', 'key': 'home-pass-1', 'password': 'abcdef', 'link': 'nope'}, '連結無效')
+    eq([(r['id'], r['band'], 'none' in r['encryptions'], len(r['channels']) > 2) for r in s['radios']], [('radio0', '2g', False, True), ('radio1', '5g', False, True)], 'bands to set up')
+    done = {'ssid': 'Home', 'key': 'home-pass-1', 'password': "new 'pass", 'default_mode': 'global', 'tz_offset': 480}
+    refused('setup_finish', {**done, 'radios': [{'id': 'radio0', 'enabled': False}, {'id': 'radio1', 'enabled': False}]}, '最少開啟一個')
+    refused('setup_finish', {**done, 'radios': [{'id': 'radio1', 'channel': '36; reboot'}]}, '頻道無效')
+    refused('setup_finish', {**done, 'radios': [{'id': 'radio1', 'ssid': 'Home 5G', 'key': 'short'}]}, 'Wi-Fi 密碼')
+    good('setup_finish', {**done, 'radios': [{'id': 'radio0', 'channel': '6', 'htmode': 'HE20'},
+                                             {'id': 'radio1', 'ssid': 'Home 5G', 'key': 'other-pass-5', 'channel': '44', 'htmode': 'HE80'}]})
+    wait(lambda: uci('wireless.default_radio1.ssid') == 'Home 5G' and good('setup')['setup'] is False, 20, 'setup to end')
+    wait(online, 10, 'internet after the setup')
+    eq([uci('wireless.' + k) for k in ('default_radio0.ssid', 'default_radio0.key', 'radio0.channel', 'radio0.htmode', 'default_radio1.key', 'radio1.channel', 'radio1.htmode')],
+       ['Home', 'home-pass-1', '6', 'HE20', 'other-pass-5', '44', 'HE80'], 'each band as chosen')
+    eq(uci('vpnhub_client.main.default_mode'), 'global', 'settings saved')
+    eq(api('pair', {'password': "new 'pass", 'device': 'x'}, tok='')[0], 200, 'the new password works')
+    eq(api('setup_claim', {}, tok='')[0], 409, 'closed again')
+    good('system')
+
+
+@test
+def setup_from_terminal():
+    ask = lambda answers: sh('docker', 'exec', '-i', RT, 'vpnhub-client', 'setup', check=False, inp=answers.encode())
+    out = ask('no\n')
+    assert '要重設網絡設定嗎' in out and '是否要繼續' not in out and '沒有更改網絡設定' in out, out
+    out = ask('yes\nno\n')
+    assert '是否要繼續' in out and '已取消' in out, out
+    eq(rt('ls /etc/vpnhub-client/setup', check=False), '', 'nothing entered')
+    rt('rm -f /tmp/reboots; uci set vpnhub_client.main.sub_url=https://keep.example/s/T; uci commit vpnhub_client')
+    out = ask('Yes\nyes\n')
+    m = re.search(r'名稱：(VPN-HUB-Setup-\w+)\n\s*密碼：([0-9]{8})', out)
+    assert m, out
+    eq((uci('wireless.default_radio0.ssid'), uci('vpnhub_client.main.sub_url')), (m[1], 'https://keep.example/s/T'), 'Wi-Fi open, subscription kept')
+    wait(lambda: rt('ls /tmp/reboots', check=False) != '', 10, 'the restart')
+    assert m[2] in rt('vpnhub-client setup status')
+    rt('vpnhub-client setup cancel')
+    eq((uci('wireless.default_radio0.ssid'), rt('ls /etc/vpnhub-client/setup', check=False)), ('Home', ''), 'cancelled: old network back')
+
+
+DNS_QUERY = '''
+import socket, struct
+s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); s.settimeout(3)
+q = struct.pack(">6H", 7, 256, 1, 0, 0, 0) + b"".join(bytes([len(p)]) + p for p in b"captive.apple.com".split(b".")) + b"\\0" + struct.pack(">2H", 1, 1)
+s.sendto(q, ("8.8.8.8", 53)); d = s.recv(512); print(".".join(map(str, d[-4:])))
+'''
+
+
+def main():
+    only = sys.argv[1:]
+    failed = 0
+    if not os.environ.get('KEEP'):
+        lab()
+    else:
+        push()
+    try:
+        for t in tests:
+            if only and t.__name__ not in only and t is not pairing:
+                continue
+            t0 = time.time()
+            try:
+                t()
+                print(f'ok    {t.__name__} ({time.time() - t0:.1f}s)', flush=True)
+            except Exception as e:
+                failed += 1
+                print(f'FAIL  {t.__name__}: {e}', flush=True)
+                if os.environ.get('VERBOSE'):
+                    traceback.print_exc()
+    finally:
+        if not os.environ.get('LEAVE'):
+            down()
+    print('failed:' if failed else 'passed', failed or '')
+    sys.exit(1 if failed else 0)
+
+
+main()

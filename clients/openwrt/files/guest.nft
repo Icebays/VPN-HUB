@@ -1,0 +1,2 @@
+# VPN-HUB guest Wi-Fi: let in what sing-box redirected to the router itself.
+ct status dnat accept

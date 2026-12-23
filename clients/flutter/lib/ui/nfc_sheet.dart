@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../core/nfc.dart';
 import 'theme.dart';
+import '../i18n.dart';
 
 /// The sheet shown while the phone waits on NFC: an illustration of the
 /// two phones, what to do, the last problem, and a way out.
@@ -90,7 +91,7 @@ class _NfcSheetState extends State<_NfcSheet> {
             if (!_done) const Padding(padding: EdgeInsets.only(bottom: 14), child: LinearProgressIndicator()),
             SizedBox(
               width: double.infinity,
-              child: OutlinedButton(onPressed: () => Navigator.of(context).pop(), child: const Text('取消')),
+              child: OutlinedButton(onPressed: () => Navigator.of(context).pop(), child: Text(tr('取消'))),
             ),
           ],
         ),
@@ -104,7 +105,7 @@ Future<Object?> _show(BuildContext context, _NfcSheet sheet) =>
 
 /// 訂閱 → NFC 獲取: the link from the admin's phone or a sticker.
 Future<String?> nfcReceive(BuildContext context) async {
-  final r = await _show(context, _NfcSheet(title: '把手機背面貼近管理員的手機', hint: '管理員在 App 的用戶頁按「NFC 傳送」。也可以讀取 VPN-HUB 的 NFC 貼紙。', work: (_) => Nfc.read()));
+  final r = await _show(context, _NfcSheet(title: tr('把手機背面貼近管理員的手機'), hint: tr('管理員在 App 的用戶頁按「NFC 傳送」。也可以讀取 VPN-HUB 的 NFC 貼紙。'), work: (_) => Nfc.read()));
   if (r is! String) await Nfc.stop().catchError((_) {});
   return r is String ? r : null;
 }
@@ -117,9 +118,9 @@ Future<void> nfcSend(BuildContext context, String link, String name) async {
     await _show(
       context,
       _NfcSheet(
-        title: '正在用 NFC 傳送「$name」',
-        hint: '請用戶打開 VPN-HUB App，在「訂閱」按「NFC 獲取」，然後兩部手機背對背貼近。保持這個畫面亮著。',
-        doneText: '已傳送',
+        title: tr('正在用 NFC 傳送「{}」', [name]),
+        hint: tr('請用戶打開 VPN-HUB App，在「訂閱」按「NFC 獲取」，然後兩部手機背對背貼近。保持這個畫面亮著。'),
+        doneText: tr('已傳送'),
         work: (_) => Nfc.shared.stream.first,
       ),
     );
@@ -132,7 +133,7 @@ Future<void> nfcSend(BuildContext context, String link, String name) async {
 Future<bool> nfcWriteSticker(BuildContext context, String link) async {
   final r = await _show(
     context,
-    _NfcSheet(title: '把 NFC 貼紙貼近手機背面', hint: '寫入後，用戶用手機碰一碰貼紙就會打開 App 導入（未安裝會先去下載）。', doneText: '已寫入貼紙', work: (_) => Nfc.write(link)),
+    _NfcSheet(title: tr('把 NFC 貼紙貼近手機背面'), hint: tr('寫入後，用戶用手機碰一碰貼紙就會打開 App 導入（未安裝會先去下載）。'), doneText: tr('已寫入貼紙'), work: (_) => Nfc.write(link)),
   );
   if (r == null) await Nfc.stop().catchError((_) {});
   return r != null;

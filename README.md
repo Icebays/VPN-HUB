@@ -57,6 +57,9 @@
 | 世界地圖 | App 首頁地圖顯示所有主機和你的大約位置，可直接按地圖選主機；連接時弧線飛到主機並自動放大該地區 |
 | 暫停 VPN | App 可暫停 15 分鐘 / 30 分鐘 / 2 小時，時間到自動恢復 |
 | 路由器聯動 | App 自動發現區域網絡內的 VPN-HUB 路由器（包括子路由 / 旁路由之下），密碼或二維碼配對一次後可在 App 內查看線路、切換節點、改設定，逐部裝置揀全局 / 分流 / 直連，自訂網域規則；連上這部路由器的網絡時 App 自動暫停本機 VPN，避免重複翻牆（手動開啟則不會暫停） |
+| 路由器設定 | App 內設定 Wi-Fi（逐個頻段的頻道、闊度、開關，名稱共用或分開）、寬頻（DHCP / PPPoE / 固定 IP）、端口開放、訪客 Wi-Fi、裝置暫停和時間表、用量、常用服務分流、DDNS、備份還原、通知、診斷；改 Wi-Fi 後沒有確認會自動還原 |
+| 首次設定 | 裝好後可進入首次設定：手機連上路由器的設定 Wi-Fi 就彈出網頁，有 App 轉到 App，沒有就在網頁完成 |
+| 語言 | App、設定網頁和路由器通知有繁體中文、简体中文、廣東話、English |
 | 管理員通行密鑰 | 可選的二步驗證，只支援通行密鑰（Face ID、指紋、Windows Hello、實體鎖匙）；需要網域和有效憑證；手機 App 確認一次之後不用再登入 |
 | 一按就開 App | 面板「加到手機 App」把伺服器加入 App 的「管理」；用戶分享連結一按就打開 App 加入主機，未安裝就轉到下載頁（Android：GitHub；iPhone：App Store，上架前用 GitHub） |
 | 多跳 Multi Hop | 經伺服器再去 NordVPN、Surfshark 或任何 WireGuard 出口國家；管理員貼一次權杖或金鑰，逐位用戶開啟；用戶在 App 揀出口和哪些裝置、網域多跳；地圖顯示兩段線和流動光點 |
@@ -149,6 +152,9 @@
 <td align="center"><img src="docs/screenshots/app/ios-panel.png" width="230"><br>把面板拉到最高：網絡狀況和所有線路</td>
 </tr>
 <tr>
+<td align="center"><img src="docs/screenshots/app/ios-status.png" width="230"><br>按左上角的狀態：原地放大，用一條線顯示流量經過哪裏</td>
+</tr>
+<tr>
 <td align="center"><img src="docs/screenshots/app/ios-home-dark.png" width="230"><br>深色模式</td>
 <td align="center"><img src="docs/screenshots/app/ios-profiles.png" width="230"><br>訂閱：掃描二維碼或貼上鏈接，左掃更新或刪除</td>
 <td align="center"><img src="docs/screenshots/app/ios-settings.png" width="230"><br>設定</td>
@@ -156,6 +162,11 @@
 <tr>
 <td align="center"><img src="docs/screenshots/app/ios-manage.png" width="230"><br>管理：伺服器和路由器</td>
 <td align="center"><img src="docs/screenshots/app/ios-server.png" width="230"><br>伺服器：狀態、用戶、端口和協議、更新</td>
+<td align="center"><img src="docs/screenshots/app/ios-router.png" width="230"><br>路由器「總覽」</td>
+</tr>
+<tr>
+<td align="center"><img src="docs/screenshots/app/ios-router-general.png" width="230"><br>路由器「一般」：Wi-Fi、裝置、線路</td>
+<td align="center"><img src="docs/screenshots/app/ios-router-setup.png" width="230"><br>路由器首次設定（廣東話）</td>
 <td></td>
 </tr>
 </table>
@@ -194,7 +205,18 @@
 <table>
 <tr>
 <td align="center"><img src="docs/screenshots/app/android-home.png" width="260"><br>已受保護（深色模式）</td>
+<td align="center"><img src="docs/screenshots/app/android-status.png" width="260"><br>按左上角的狀態：原地放大，用一條線顯示流量經過哪裏</td>
 <td align="center"><img src="docs/screenshots/app/android-settings.png" width="260"><br>設定</td>
+</tr>
+</table>
+
+### 路由器首次設定網頁
+
+<table>
+<tr>
+<td align="center"><img src="docs/screenshots/app/portal-hello.png" width="230"><br>連上設定 Wi-Fi 自動彈出</td>
+<td align="center"><img src="docs/screenshots/app/portal-wan.png" width="230"><br>連接寬頻</td>
+<td align="center"><img src="docs/screenshots/app/portal-wifi.png" width="230"><br>Wi-Fi：共用或分開名稱、頻道、闊度</td>
 </tr>
 </table>
 
@@ -227,9 +249,14 @@
 <td align="center"><img src="docs/screenshots/app/phone-home-paused.png" width="230"><br>暫停 30 分鐘</td>
 </tr>
 <tr>
-<td align="center"><img src="docs/screenshots/app/phone-router-devices.png" width="230"><br>路由器下的裝置</td>
+<td align="center"><img src="docs/screenshots/app/phone-router-general.png" width="230"><br>路由器「一般」：Wi-Fi、裝置、線路</td>
 <td align="center"><img src="docs/screenshots/app/phone-router-device.png" width="230"><br>逐部裝置揀全局 / 分流 / 直連</td>
 <td align="center"><img src="docs/screenshots/app/phone-router-rules.png" width="230"><br>自訂網域規則</td>
+</tr>
+<tr>
+<td align="center"><img src="docs/screenshots/app/phone-router-advanced.png" width="230"><br>路由器：進階</td>
+<td align="center"><img src="docs/screenshots/app/phone-router-setup.png" width="230"><br>首次設定：逐個頻段的 Wi-Fi</td>
+<td></td>
 </tr>
 <tr>
 <td align="center"><img src="docs/screenshots/app/phone-profiles.png" width="230"><br>訂閱</td>
@@ -536,6 +563,8 @@ UPX 壓縮的程式啟動時會先解壓到記憶體，比未壓縮版多用約 
 - **DDNS**：「設定」頁下方的「DDNS 動態域名」，服務商和伺服器版相同（見 [DDNS 動態域名](#ddns-動態域名)）。地址取自路由器的 WAN 介面（WAN 是內網地址時，經 WAN 介面向外查詢），不會誤報 VPN 伺服器的 IP；每 5 分鐘和 WAN 重新連線時檢查。指令：`vpnhub-client ddns`（狀態）、`vpnhub-client ddns update force`（立即更新）；設定存於 `uci show vpnhub_client.ddns`。
 - **vhOS 主題**：安裝時一併裝上並設為 LuCI 主題（需要 OpenWrt 23.05 或更新）；不想用可加 `--no-theme`，或在「系統 → 系統 → 語言與樣式」換回 Bootstrap。
 - **App 配對**：LuCI 按「顯示配對二維碼」，用手機 App 掃描；或在 App 輸入路由器管理密碼。只需配對一次。
+- **首次設定**：安裝完成後會問「要重設網絡設定嗎？」，答 Yes 會再確認一次，答 No 就完成安裝。進入後路由器重新啟動，開一個 `VPN-HUB-Setup-XXXX` Wi-Fi（密碼在 SSH 畫面），手機連上會彈出設定網頁；沒有彈出就用瀏覽器打開畫面上的地址。之後想再做：`vpnhub-client setup`；中途取消並還原舊網絡設定：`vpnhub-client setup cancel`。安裝時加 `--no-setup` 就不會問。
+- **在 App 設定路由器**：配對後在「管理」點選路由器，分「總覽」、「一般」、「進階」。更改 Wi-Fi 和還原備份之後，要用新網絡連回路由器確認，5 分鐘內沒有確認就還原舊設定。「重設路由器」要輸入密碼，會清除所有設定並返回首次設定，但保留已安裝的套件。
 - **逐部裝置設定**：在 App 的路由器頁面點選區域網絡內任何一部裝置，揀「全局」（全部經 VPN）、「分流」（跟路由器規則，例如國內直連）或「直連」（不用 VPN，走普通網絡）。按 MAC 地址識別，裝置換 IP 都有效。
 - **網域規則**：自訂哪些網域（或 IP / IP 段）一定經 VPN、哪些一定不經 VPN，包括所有子網域；對所有分流和全局裝置生效。
 - 指令：`vpnhub-client status | update | check | import '<鏈接>' | pair-code | devices | unpair all`；
@@ -601,6 +630,7 @@ clients/flutter/apple/Demo/screenshots.sh out
 | 管理面板 | 瀏覽器自動化測試（登入、新增用戶、QR 碼、修改設定、手動輪換）；經反向代理 / 子路徑登入；從假 GitHub 發佈一鍵更新（同一 PID 重新執行） |
 | OpenWrt 套件與 LuCI | `.ipk` 在 OpenWrt 24.10、`.apk` 在 OpenWrt 25.12 容器實際安裝、初始化、連接、移除；LuCI 兩個 App 及 vhOS 主題（深色 / 淺色、電腦 / 手機）以瀏覽器測試；路由器偵測到被封端口並回報，伺服器即時換端口 |
 | App ↔ 路由器 | 整合測試：密碼配對、一次性二維碼配對、讀取狀態、修改設定、自動暫停、取消配對 |
+| 路由器設定與首次設定 | `clients/openwrt/test/router_test.py` 在 OpenWrt 24.10 和 23.05 容器執行（CI 每次都跑）：Wi-Fi 設定檔和自動還原、寬頻、端口、訪客網絡、暫停和時間表、用量、備份還原、首次設定和彈出網頁。未在有真 Wi-Fi 的路由器測試 |
 | 逐部裝置規則 | OpenWrt 容器 + 區域網絡內另一部裝置實測：封鎖直連路徑後，全局 / 分流經 VPN 成功、直連和「一定不經 VPN」規則走普通網絡 |
 | Docker 映像 | 實際建置並啟動，自動初始化、規則生效、面板可訪問；容器內從假 GitHub 發佈一鍵更新（PID 1 原地重新執行），重啟、重建容器後保持新版本，拉取更新映像後改用映像版本 |
 | App 核心邏輯（Linux 桌面版） | 整合測試 `integration_test/connect_test.dart`：匯入 → 連接 → 6 個協議逐一切換並實際傳輸 → 斷開 |
