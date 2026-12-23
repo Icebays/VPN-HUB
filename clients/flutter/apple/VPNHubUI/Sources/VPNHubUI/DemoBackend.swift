@@ -266,10 +266,10 @@ public final class DemoBackend: Backend {
             "servers": [["id": "s1", "name": "香港 HKT", "url": "https://203.0.113.10:8443/k3v9x2", "username": "admin", "signedIn": serverSignedIn]],
         ]
         if meKnown {
-            // Shenzhen; far away (San Francisco) for the late case, so the
+            // Bangkok; far away (San Francisco) for the late case, so the
             // map has to move.
-            s["me"] = late ? ["lon": -122.4, "lat": 37.6] : ["lon": 114.06, "lat": 22.54]
-            s["mePlace"] = late ? "美國" : "中國"
+            s["me"] = late ? ["lon": -122.4, "lat": 37.6] : ["lon": 100.5, "lat": 13.75]
+            s["mePlace"] = late ? "美國" : "泰國"
         }
         if let connectedSince { s["connectedSince"] = connectedSince }
         if lanRouter { s["lanRouter"] = ["id": "r1", "name": "客廳 OpenWrt", "host": "192.168.1.1", "paired": paired, "setup": setup, "model": "GL.iNet GL-MT6000"] }
@@ -335,7 +335,7 @@ public final class DemoBackend: Backend {
             let first = on ? "sealed" : "plain"
             var path = [
                 stop("device", L("這部裝置"), "192.168.1.20", leg: first),
-                stop("network", L("本機網絡 IP"), "198.51.100.24", "GB", "英國", leg: first, note: on ? "VLESS-Reality" : L("直連")),
+                stop("network", L("本機網絡 IP"), "198.51.100.24", "TH", "泰國", leg: first, note: on ? "VLESS-Reality" : L("直連")),
             ]
             let web = stop("web", L("互聯網"))
             if !on {

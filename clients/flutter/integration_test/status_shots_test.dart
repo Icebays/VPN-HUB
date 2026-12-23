@@ -17,6 +17,7 @@ import 'package:vpnhub/geo.dart';
 import 'package:vpnhub/i18n.dart';
 import 'package:vpnhub/main.dart';
 import 'package:vpnhub/models.dart';
+import 'package:vpnhub/router_client.dart';
 import 'package:vpnhub/ui/plat.dart';
 import 'package:vpnhub/ui/status_card.dart';
 
@@ -47,16 +48,27 @@ void main() {
       }
     });
     final key = GlobalKey();
+    // PART picks some, to run a few at the same time; `readme` are the
+    // pictures of the README.
+    const part = String.fromEnvironment('PART');
     for (final (name, on, hop, mode, language, size) in [
       ('on', true, false, Brightness.light, 'yue', const Size(400, 860)),
       ('on-dark', true, true, Brightness.dark, 'en', const Size(400, 860)),
       ('off', false, false, Brightness.light, 'zh-Hant', const Size(400, 860)),
       ('hop', true, true, Brightness.light, 'yue', const Size(400, 860)),
+      ('near', true, false, Brightness.light, 'zh-Hant', const Size(400, 860)),
       ('small', true, true, Brightness.light, 'zh-Hant', const Size(360, 640)),
       ('small-en', true, true, Brightness.light, 'en', const Size(360, 640)),
       ('wide', true, true, Brightness.light, 'en', const Size(1180, 820)),
       ('fold', true, true, Brightness.light, 'zh-Hans', const Size(840, 900)),
+      ('readme-dark', true, true, Brightness.dark, 'zh-Hant', const Size(400, 860)),
+      ('readme', true, true, Brightness.light, 'zh-Hant', const Size(400, 860)),
+      ('readme-paused', false, false, Brightness.light, 'zh-Hant', const Size(400, 860)),
+      ('readme-router', false, false, Brightness.light, 'zh-Hant', const Size(400, 860)),
+      ('readme-fold', true, true, Brightness.light, 'zh-Hant', const Size(840, 900)),
     ]) {
+      final readme = name.startsWith('readme');
+      if (part.isEmpty ? readme : !RegExp('^($part)\$').hasMatch(name)) continue;
       SharedPreferences.setMockInitialValues({});
       final c = AppController(core: PhoneCore('android'))
         ..locate = false
@@ -66,15 +78,19 @@ void main() {
             name: 'HKT',
             subUrl: 'https://203.0.113.10:8443/s/x',
             location: const Spot(country: 'HK', colo: 'HKG'),
-            nodes: [NodeInfo(tag: 'hy2', proto: 'hysteria2', host: '203.0.113.10', port: 20000)],
+            nodes: [
+              NodeInfo(tag: 'hy2', proto: 'hysteria2', host: '203.0.113.10', port: 20000),
+              if (readme) NodeInfo(tag: 'vless', proto: 'vless', host: '203.0.113.10', port: 443),
+              if (readme) NodeInfo(tag: 'tuic', proto: 'tuic', host: '203.0.113.10', port: 21000),
+            ],
             hopEnabled: hop,
-            hopExit: hop ? HopExit.fromJson({'id': 'kr', 'provider': 'x', 'label': '首爾', 'country': 'KR', 'city': 'Seoul', 'ready': true}) : null,
+            hopExit: hop ? HopExit.fromJson({'id': 'kr', 'provider': 'NordVPN', 'label': '首爾', 'country': 'KR', 'city': 'Seoul', 'ready': true}) : null,
           ),
         )
         ..activeId = 'a';
       await t.runAsync(c.load);
       c
-        ..me = const Spot(country: 'GB', colo: 'LHR')
+        ..me = name == 'near' ? const Spot(country: 'HK', colo: 'HKG') : const Spot(country: 'TH', colo: 'BKK')
         ..settings.language = language;
       setLanguage(language);
       if (on) {
@@ -87,7 +103,7 @@ void main() {
         ..watch = ConnectionWatch(
           c,
           trace: ({int? proxyPort}) async => proxyPort == null
-              ? const Spot(country: 'GB', ip: '198.51.100.24')
+              ? const Spot(country: 'TH', ip: '198.51.100.24')
               : hop
               ? const Spot(country: 'KR', ip: '2001:db8:4a1c:77f0:9b2e:11ff:fe23:1056')
               : const Spot(country: 'HK', ip: '203.0.113.10'),
@@ -130,7 +146,14 @@ void main() {
         });
       }
 
+      if (name == 'readme-paused') c.pausedUntil = DateTime(2026, 1, 1, 10, 11);
+      if (name == 'readme-router') {
+        c
+          ..lanRouter = RouterInfo(id: 'r1', name: '客廳', host: '192.168.1.1')
+          ..autoPaused = true;
+      }
       await shot('$name-closed');
+      if (name == 'readme-paused' || name == 'readme-router') continue;
       final icon = find.descendant(of: find.byType(StatusCard), matching: find.byType(InkWell)).first;
       await t.tap(icon);
       await shot('$name-open');

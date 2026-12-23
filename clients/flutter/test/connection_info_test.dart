@@ -66,6 +66,23 @@ void main() {
     expect(parseTrace('<html>login</html>'), isNull);
   });
 
+  test('where the device is, asked around the VPN', () async {
+    Future<Spot?> own(String platform, CoreStatus status, {String? around, DesktopMode mode = DesktopMode.tun}) async {
+      final (c, w, _) = await watch(platform);
+      (c.core as PhoneCore).s = status;
+      c.settings.desktopMode = mode;
+      return ownSpot(c, trace: w.trace, direct: () async => around);
+    }
+
+    expect((await own('ios', CoreStatus.connected, around: answer))?.country, 'GB');
+    // Better nothing than the VPN's address.
+    expect(await own('ios', CoreStatus.connected), isNull);
+    expect(await own('windows', CoreStatus.connected), isNull);
+    expect((await own('windows', CoreStatus.connected, mode: DesktopMode.proxy))?.country, 'GB');
+    expect((await own('android', CoreStatus.connected))?.country, 'GB');
+    expect((await own('ios', CoreStatus.stopped))?.country, 'GB');
+  });
+
   test('off: the host, this network and no exit', () async {
     final (_, w, asked) = await watch('android');
     final i = await settled(w);

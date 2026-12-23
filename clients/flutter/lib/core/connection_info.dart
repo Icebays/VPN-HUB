@@ -246,21 +246,28 @@ class ConnectionWatch {
     }
     if (!_due(_ownTry, info.own.ip == null ? 8 : 120)) return;
     _ownTry = DateTime.now();
-    final s = await _looking(() async {
-      // On iPhone the app's own traffic goes through the tunnel, so the
-      // native side asks on the Wi-Fi or mobile connection itself.
-      final around = await direct();
-      if (around != null) return parseTrace(around);
-      final inside = switch (c.core.platform) {
-        'ios' => c.status != CoreStatus.stopped && c.status != CoreStatus.error,
-        'android' => false, // The app is left out of its own VPN.
-        _ => c.connected && c.settings.desktopMode == DesktopMode.tun,
-      };
-      // Better nothing than the VPN's address.
-      return inside ? null : trace();
-    });
+    final s = await _looking(() => ownSpot(c, trace: trace, direct: direct));
     if (s != null && key == _ownKey) info.own = (ip: s.ip, country: s.country);
   }
+}
+
+/// Where this network is, asked around the VPN; null when that is not
+/// possible: better nothing than the VPN's address.
+Future<Spot?> ownSpot(
+  AppController c, {
+  Future<Spot?> Function({int? proxyPort}) trace = traceSpot,
+  Future<String?> Function() direct = ChannelCore.directTrace,
+}) async {
+  // On iPhone the app's own traffic goes through the tunnel, so the
+  // native side asks on the Wi-Fi or mobile connection itself.
+  final around = await direct();
+  if (around != null) return parseTrace(around);
+  final inside = switch (c.core.platform) {
+    'ios' => c.status != CoreStatus.stopped && c.status != CoreStatus.error,
+    'android' => false, // The app is left out of its own VPN.
+    _ => c.connected && c.settings.desktopMode == DesktopMode.tun,
+  };
+  return inside ? null : trace();
 }
 
 /// The device's own address among [list] (interface name and address): not

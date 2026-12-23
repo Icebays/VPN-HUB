@@ -198,17 +198,21 @@ class AppController extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Looks up [me] by a direct request, while the VPN is not carrying
-  /// this device's traffic. Without [force], at most every 15 minutes.
+  /// Looks up [me] by a direct request, around the VPN if it is on.
+  /// Without [force], at most every 15 minutes.
   Future<void> locateMe({bool force = false}) async {
-    if (!locate || _locating || connected || status == CoreStatus.connecting) return;
+    if (!locate || _locating || status == CoreStatus.connecting) return;
     if (!force && _meAt != null && DateTime.now().difference(_meAt!) < const Duration(minutes: 15)) return;
     _locating = true;
     try {
-      final s = await traceSpot();
-      _meAt = DateTime.now();
-      // The answer is only good if the VPN did not come up meanwhile.
-      if (s == null || connected || status == CoreStatus.connecting) return;
+      final up = connected;
+      // While connected, asked around the VPN: the app may have started, or
+      // the phone moved, with it on.
+      final s = await ownSpot(this);
+      // No answer while connected: again in two minutes.
+      _meAt = DateTime.now().subtract(Duration(minutes: s == null && up ? 13 : 0));
+      // The answer is only good if the VPN did not come up or go meanwhile.
+      if (s == null || connected != up || status == CoreStatus.connecting) return;
       if (s != me) {
         me = s;
         notifyListeners();

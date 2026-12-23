@@ -400,7 +400,20 @@ struct FlatMapView: View {
 
         let pinPoints = pins.map { ($0, screen(Mercator.point($0.at), cam, size)) }
         let tgt = pinPoints.first { $0.0.id == selected }
-        let mePoint = me.map { screen(Mercator.point($0), cam, size) }
+        var mePoint = me.map { screen(Mercator.point($0), cam, size) }
+        // In the same city as the server there would be no line to see: the
+        // device moves a little aside as it connects.
+        var aside = false
+        if let m = mePoint, let b = tgt?.1, phase != .idle, let start = arcStart {
+            let dx = m.x - b.x, dy = m.y - b.y, far = hypot(dx, dy), apart: CGFloat = 72
+            if far < apart {
+                let way = far < 2 ? CGPoint(x: -0.9, y: 0.436) : CGPoint(x: dx / far, y: dy / far)
+                let part = min(1, max(0, date.timeIntervalSince(start) / arcTime * 2))
+                let r = far + (apart - far) * CGFloat(1 - pow(1 - part, 3))
+                mePoint = CGPoint(x: b.x + way.x * r, y: b.y + way.y * r)
+                aside = true
+            }
+        }
 
         // The exit, on the copy of the map nearest to the server so the
         // line between them is the short one.
@@ -499,7 +512,7 @@ struct FlatMapView: View {
         let area = visible(size).insetBy(dx: 4, dy: 4)
         if let tgt { label(ctx, area, &taken, tgt.1, tgt.0.label, strong: true, force: true, col) }
         if let e = exitPoint, let ex = exit, exitShown { label(ctx, area, &taken, e, ex.label, strong: true, force: true, col) }
-        if let m = mePoint, !on { label(ctx, area, &taken, m, L("你的位置"), strong: false, force: tgt == nil, col) }
+        if let m = mePoint, !on || aside { label(ctx, area, &taken, m, L("你的位置"), strong: false, force: tgt == nil, col) }
         if pinPoints.count <= 8 {
             for (p, o) in pinPoints where p.id != selected { label(ctx, area, &taken, o, p.label, strong: false, force: false, col) }
         }
