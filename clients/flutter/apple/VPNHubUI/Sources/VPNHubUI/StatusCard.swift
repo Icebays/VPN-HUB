@@ -11,27 +11,27 @@ struct MapChips: View {
     @Binding var sheet: PanelSheet?
     var margins: EdgeInsets
     @Binding var open: Bool
-    /// The width of the row and of the line button.
-    @State private var row: CGFloat = 0
-    @State private var line: CGFloat = 0
+    /// The size of the row and of the line button.
+    @State private var row = CGSize.zero
+    @State private var line = CGSize.zero
 
     /// Closed at first, unless a screenshot run asks (`-statusCard YES`).
     static var openAtStart: Bool { UserDefaults.standard.bool(forKey: "statusCard") }
 
     var body: some View {
         HStack(alignment: .top, spacing: 8) {
-            StatusCard(open: open, room: row == 0 ? .infinity : row - line - 8) { toggleStatus($open) }
+            StatusCard(open: open, room: row.width == 0 ? .infinity : row.width - line.width - 8, height: max(line.height, 44)) { toggleStatus($open) }
                 // From 0, so that the button never makes the row wider.
                 .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
             if !open {
                 // Its room first; the state shortens itself to fit.
                 LineChip { sheet = .lines }
                     .fixedSize()
-                    .readWidth($line)
+                    .readSize($line)
                     .transition(.opacity)
             }
         }
-        .readWidth($row)
+        .readSize($row)
         .padding(margins)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
     }
@@ -43,11 +43,11 @@ private func toggleStatus(_ open: Binding<Bool>) {
 }
 
 private extension View {
-    func readWidth(_ width: Binding<CGFloat>) -> some View {
+    func readSize(_ size: Binding<CGSize>) -> some View {
         background(GeometryReader { g in
             Color.clear
-                .onAppear { width.wrappedValue = g.size.width }
-                .onChange(of: g.size.width) { width.wrappedValue = $0 }
+                .onAppear { size.wrappedValue = g.size }
+                .onChange(of: g.size) { size.wrappedValue = $0 }
         })
     }
 }
@@ -126,8 +126,10 @@ struct ConnectionInfo: Equatable {
 struct StatusCard: View {
     @EnvironmentObject var model: AppModel
     let open: Bool
-    /// The width the closed button may take.
+    /// The width the closed button may take, and its height: the line
+    /// button's, so that the two match.
     let room: CGFloat
+    let height: CGFloat
     let toggle: () -> Void
     @State private var info = ConnectionInfo()
 
@@ -155,8 +157,9 @@ struct StatusCard: View {
                 }
                 .font(.subheadline.weight(.semibold))
                 .padding(.horizontal, open ? 18 : 14)
-                .padding(.top, open ? 16 : 9)
-                .padding(.bottom, open ? 8 : 9)
+                .padding(.top, open ? 16 : 0)
+                .padding(.bottom, open ? 8 : 0)
+                .frame(minHeight: open ? 0 : height)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -171,8 +174,8 @@ struct StatusCard: View {
         }
         .frame(maxWidth: open ? 300 : nil, alignment: .leading)
         .fixedSize(horizontal: false, vertical: true)
-        .clipShape(RoundedRectangle(cornerRadius: open ? 28 : 20, style: .continuous))
-        .glassBackground(RoundedRectangle(cornerRadius: open ? 28 : 20, style: .continuous))
+        .clipShape(RoundedRectangle(cornerRadius: open ? 28 : height / 2, style: .continuous))
+        .glassBackground(RoundedRectangle(cornerRadius: open ? 28 : height / 2, style: .continuous))
         .task(id: open) {
             while open, !Task.isCancelled {
                 let new = await model.connectionInfo()

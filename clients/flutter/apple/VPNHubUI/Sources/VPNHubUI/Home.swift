@@ -90,7 +90,8 @@ struct LineChip: View {
             }
             .padding(.leading, 13)
             .padding(.trailing, 12)
-            .padding(.vertical, 6)
+            .padding(.vertical, 5)
+            .frame(minHeight: 44)
             .glassBackground(Capsule())
         }
         .buttonStyle(.plain)
@@ -240,7 +241,7 @@ struct PhoneHome: View {
             ZStack(alignment: .bottom) {
                 MapLayer(
                     insets: EdgeInsets(
-                        top: geo.safeAreaInsets.top + 60,
+                        top: geo.safeAreaInsets.top + (geo.safeAreaInsets.top > 0 ? 60 : 70),
                         leading: geo.safeAreaInsets.leading,
                         bottom: min(height(detent, heights), heights.medium) + geo.safeAreaInsets.bottom + 10,
                         trailing: geo.safeAreaInsets.trailing
@@ -273,7 +274,10 @@ struct PhoneHome: View {
             // Above the panel: on a small iPhone the open state card needs
             // its room. Closed, the chips make way for a panel pulled up.
             .overlay {
-                let y = geo.clear(of: CGRect(x: 0, y: 0, width: geo.size.width, height: 56), below: 6)
+                // Close under a status bar; without one above (iPhone Duo
+                // closed, its status bar is at the side) as far from the
+                // top edge as from the sides.
+                let y = geo.clear(of: CGRect(x: 0, y: 0, width: geo.size.width, height: 56), below: geo.safeAreaInsets.top > 0 ? 6 : 16)
                 let free = panelTop == 0 || details ? 1 : min(max((panelTop - geo.frame(in: .global).minY - y - 44) / 24, 0), 1)
                 MapChips(sheet: $sheet, margins: EdgeInsets(top: y, leading: 16, bottom: 0, trailing: 16), open: $details)
                     .opacity(free)

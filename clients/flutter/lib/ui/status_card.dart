@@ -49,7 +49,7 @@ class StatusCard extends StatelessWidget {
       clipBehavior: Clip.antiAlias,
       decoration: BoxDecoration(
         color: Hue.card.withValues(alpha: open ? 1 : .9),
-        borderRadius: BorderRadius.circular(open ? 20 : 12),
+        borderRadius: BorderRadius.circular(open ? 20 : 22),
         border: Border.all(color: Hue.line),
         boxShadow: [if (open) BoxShadow(color: Colors.black.withValues(alpha: .16), blurRadius: 24, offset: const Offset(0, 8))],
       ),
@@ -71,12 +71,14 @@ class StatusCard extends StatelessWidget {
                   hint: open ? tr('收起') : tr('顯示連接資料'),
                   child: InkWell(
                     onTap: onToggle,
-                    child: Padding(
-                      padding: open ? const EdgeInsets.fromLTRB(16, 14, 12, 10) : const EdgeInsets.fromLTRB(10, 7, 8, 7),
+                    child: Container(
+                      // As tall as the line button.
+                      constraints: BoxConstraints(minHeight: open ? 0 : 42),
+                      padding: open ? const EdgeInsets.fromLTRB(16, 14, 12, 10) : const EdgeInsets.fromLTRB(12, 4, 8, 4),
                       child: Row(
                         mainAxisSize: open ? MainAxisSize.max : MainAxisSize.min,
                         children: [
-                          Icon(icon, size: open ? 18 : 15, color: tone),
+                          Icon(icon, size: 18, color: tone),
                           const SizedBox(width: 6),
                           if (open) Expanded(child: title) else title,
                           const SizedBox(width: 2),

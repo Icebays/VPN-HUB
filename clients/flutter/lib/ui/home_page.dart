@@ -395,7 +395,7 @@ class _MapState extends State<_Map> {
           phase: phase,
           semanticLabel: '${_title(widget.state)}${where == null ? '' : '，$where'}',
           // The caption sits at the top of the free part.
-          insets: ins.copyWith(top: ins.top + 48),
+          insets: ins.copyWith(top: ins.top + 56),
           onPinTap: (id) {
             final group = members[id] ?? const [];
             HapticFeedback.selectionClick();
