@@ -45,6 +45,7 @@ class AppController extends ChangeNotifier {
   bool _evaluating = false;
   bool get evaluating => _evaluating;
   final Map<String, int> _findingRounds = {};
+  bool _exitDown = false; // the Multi Hop exit did not answer last time
 
   /// Latest network diagnosis (null until the first evaluation).
   Diagnosis? diagnosis;
@@ -300,6 +301,12 @@ class AppController extends ChangeNotifier {
 
   // ---- connection ----
 
+  /// What hops for [p]: nothing until an exit is picked. Being allowed to
+  /// hop is not enough: the hub has nowhere to send that traffic, so the
+  /// device was connected without internet.
+  @visibleForTesting
+  HopMode hopModeFor(Profile p) => p.hopEnabled && p.hopExit != null ? settings.hopMode : HopMode.off;
+
   Future<String> _fetchConfig(Profile p) async {
     final hub = _hub(p);
     final cfg = await hub.fetchConfig(
@@ -313,7 +320,7 @@ class AppController extends ChangeNotifier {
       await hub.refreshInfo();
       await _save();
     } catch (_) {}
-    return withNode(applyHop(directToHub(fixProfile(cfg), p.subUrl), p.hopEnabled ? settings.hopMode : HopMode.off, settings.hopDomains), p);
+    return withNode(applyHop(directToHub(fixProfile(cfg), p.subUrl), hopModeFor(p), settings.hopDomains), p);
   }
 
   /// Lines the running profile's "proxy" selector offers.
@@ -569,6 +576,8 @@ class AppController extends ChangeNotifier {
       final cfg = await _fetchConfig(p);
       _runningConfig = cfg;
       delays.clear();
+      diagnosis = null; // the last connection's; this one is not tested yet
+      _exitDown = false;
       await core.start(cfg);
     });
   }
@@ -963,7 +972,7 @@ class AppController extends ChangeNotifier {
     if (!due) return;
     try {
       final cfg = await _fetchConfig(p);
-      if (cfg != _runningConfig) {
+      if (!sameProfile(cfg, _runningConfig)) {
         _log('伺服器端口已更新，已重新載入設定');
         _runningConfig = cfg;
         // Stop the old tunnel fully before the new one starts.
@@ -972,6 +981,26 @@ class AppController extends ChangeNotifier {
       }
     } catch (e) {
       debugPrint('refresh failed: $e');
+    }
+  }
+
+  /// Whether [a] and [b] differ at most in which line is tried first: the
+  /// running core moves between lines by itself, no reason to restart it.
+  @visibleForTesting
+  static bool sameProfile(String a, String? b) {
+    if (a == b || b == null) return a == b;
+    String plain(String cfg) {
+      final j = jsonDecode(cfg) as Map<String, dynamic>;
+      for (final o in (j['outbounds'] as List? ?? const [])) {
+        if (o is Map && o['tag'] == _pick) o['outbounds'] = [...o['outbounds'] as List]..sort();
+      }
+      return jsonEncode(j);
+    }
+
+    try {
+      return plain(a) == plain(b);
+    } catch (_) {
+      return false;
     }
   }
 
@@ -1101,6 +1130,13 @@ class AppController extends ChangeNotifier {
         await clash.select('proxy', 'auto');
         selectedNode = 'auto';
       }
+
+      // The lines above only show that the hub answers; with Multi Hop the
+      // traffic also needs the exit.
+      final exitOk = !hopping || d.condition == NetCondition.offline || await clash.delay('hop') != null;
+      if (!exitOk && !_exitDown) _log('多跳出口 ${hopExitLabel(p.hopExit)} 連不上，請換另一個國家或取消多跳', warn: true);
+      if (exitOk && _exitDown) _log('多跳出口已恢復');
+      _exitDown = !exitOk;
 
       await _handleFindings(p, d);
       if (d.condition == NetCondition.normal || d.condition == NetCondition.udpRestricted) {

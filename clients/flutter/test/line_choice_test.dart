@@ -121,6 +121,28 @@ void main() {
     expect(_pick(cfg).first, 'VLESS-Reality');
   });
 
+  test('without an exit picked nothing hops, though Multi Hop is allowed', () {
+    final c = make(CountingCore());
+    final p = c.active!..hopEnabled = true;
+    expect(c.settings.hopMode, HopMode.all);
+    expect(c.hopModeFor(p), HopMode.off);
+    p.hopExit = HopExit.fromJson({'id': 'surfshark:jp-tok', 'provider': 'surfshark', 'country': 'JP', 'ready': false});
+    expect(c.hopModeFor(p), HopMode.all, reason: 'an exit that is not ready must not leave from the hub');
+    p.hopEnabled = false;
+    expect(c.hopModeFor(p), HopMode.off);
+  });
+
+  test('another line first is the same profile, another port is not', () {
+    final c = make(CountingCore());
+    final a = c.withNode(jsonEncode(_cfg), c.active!);
+    c.selectedNode = 'Shadowsocks';
+    final b = c.withNode(jsonEncode(_cfg), c.active!);
+    expect(a, isNot(b));
+    expect(AppController.sameProfile(a, b), isTrue);
+    expect(AppController.sameProfile(a, b.replaceAll('Shadowsocks', 'Shadowsocks 2')), isFalse);
+    expect(AppController.sameProfile(a, null), isFalse);
+  });
+
   test('picking a line before connecting is kept for the connection', () async {
     final core = CountingCore();
     final c = make(core);

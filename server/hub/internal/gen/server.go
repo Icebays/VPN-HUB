@@ -225,6 +225,13 @@ func ServerConfig(s *core.Settings, st *core.State, now time.Time) ([]byte, erro
 	}
 	dnsRules := []M{}
 	for _, h := range hops {
+		if h.user.HopExit == "" {
+			// No exit picked (or it was cancelled): from the hub, as the
+			// user asked. Apps and routers with a profile from before
+			// still use this identity; refused, they had no internet.
+			rules = append(rules, M{"auth_user": []string{h.id.Name}, "action": "route", "outbound": UserOutbound(h.user)})
+			continue
+		}
 		if h.exit == "" {
 			// The exit is not ready (account removed, no server):
 			// refuse rather than leave from the hub unnoticed.
