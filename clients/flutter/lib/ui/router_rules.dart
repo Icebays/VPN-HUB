@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../router_client.dart';
+import 'settings_kit.dart';
 import 'theme.dart';
 
 /// Colour of a device's mode tag.
@@ -17,29 +18,38 @@ const hopColour = Color(0xFF7C6CF2);
 /// Where a domain rule sends traffic.
 enum DomainTarget { proxy, hop, direct }
 
-/// Picks how the router treats one device, and its name. Returns the new
-/// mode and name, or null when cancelled.
-Future<(DeviceMode, String)?> showDeviceSheet(BuildContext context, LanDevice d, {required bool bypassCn, bool mine = false, bool multiHop = false}) {
-  return showModalBottomSheet<(DeviceMode, String)>(
-    context: context,
-    isScrollControlled: true,
-    showDragHandle: true,
-    builder: (_) => _DeviceSheet(device: d, bypassCn: bypassCn, mine: mine, multiHop: multiHop),
-  );
-}
+/// What was changed about a device; [net] is for the router's `device_net`
+/// (pause, schedule), null when that stays.
+typedef DeviceEdit = ({DeviceMode mode, String name, Map<String, Object?>? net});
 
-class _DeviceSheet extends StatefulWidget {
-  const _DeviceSheet({required this.device, required this.bypassCn, required this.mine, required this.multiHop});
+/// How the router treats one device: its name, its way out, a pause and a
+/// daily time without internet. Null when cancelled.
+Future<DeviceEdit?> showDeviceSheet(BuildContext context, LanDevice d, {required bool bypassCn, bool mine = false, bool multiHop = false, bool net = true}) =>
+    Navigator.of(context).push<DeviceEdit>(
+      MaterialPageRoute(
+        builder: (_) => _DevicePage(device: d, bypassCn: bypassCn, mine: mine, multiHop: multiHop, net: net),
+      ),
+    );
+
+class _DevicePage extends StatefulWidget {
+  const _DevicePage({required this.device, required this.bypassCn, required this.mine, required this.multiHop, required this.net});
   final LanDevice device;
-  final bool bypassCn, mine, multiHop;
+  final bool bypassCn, mine, multiHop, net;
 
   @override
-  State<_DeviceSheet> createState() => _DeviceSheetState();
+  State<_DevicePage> createState() => _DevicePageState();
 }
 
-class _DeviceSheetState extends State<_DeviceSheet> {
-  late DeviceMode _mode = widget.device.mode;
-  late final _name = TextEditingController(text: widget.device.name.isNotEmpty ? widget.device.name : widget.device.hostname);
+class _DevicePageState extends RouterFormState<_DevicePage> {
+  LanDevice get d => widget.device;
+  late DeviceMode _mode = d.mode;
+  late final _name = TextEditingController(text: d.name.isNotEmpty ? d.name : d.hostname);
+  late bool _timed = d.schedule?['enabled'] == true;
+  late String _from = d.schedule?['from'] as String? ?? '23:00', _to = d.schedule?['to'] as String? ?? '07:00';
+  late final Set<int> _days = {
+    for (final v in (d.schedule?['days'] as List?) ?? const [0, 1, 2, 3, 4, 5, 6]) (v as num).toInt(),
+  };
+  bool _timeChanged = false;
 
   @override
   void dispose() {
@@ -48,98 +58,161 @@ class _DeviceSheetState extends State<_DeviceSheet> {
   }
 
   String _help(DeviceMode m) => switch (m) {
-    DeviceMode.split when !widget.bypassCn => '跟路由器的分流規則。「國內網站直連」已關閉，目前等同全局',
-    DeviceMode.split => '國內網站直連，其他經 VPN（跟路由器設定）',
-    DeviceMode.hop when !widget.multiHop => '管理員未為這部路由器的訂閱開啟多跳，暫時等同全局',
-    _ => m.help,
+    DeviceMode.split when !widget.bypassCn => '「國內網站直連」已關閉，目前等同全局',
+    DeviceMode.split => '國內網站直連，其他經 VPN',
+    DeviceMode.hop when !widget.multiHop => '管理員未開啟多跳，暫時等同全局',
+    DeviceMode.hop => '經主機再到出口國家',
+    DeviceMode.global => '全部經 VPN',
+    DeviceMode.direct => '不經 VPN',
   };
+
+  void _close(Map<String, Object?>? net) => Navigator.of(context).pop((mode: _mode, name: _name.text.trim(), net: net));
+
+  void _save() {
+    if (_timed && _days.isEmpty) return setState(() => error = '請最少選一日');
+    if (_timed && _from == _to) return setState(() => error = '開始和結束時間相同');
+    _close(
+      _timeChanged
+          ? {
+              'schedule': {
+                'enabled': _timed,
+                'from': _from,
+                'to': _to,
+                'days': [..._days]..sort(),
+              },
+            }
+          : null,
+    );
+  }
+
+  Future<void> _pick(bool from) async {
+    final v = (from ? _from : _to).split(':');
+    final t = await showTimePicker(
+      context: context,
+      initialTime: TimeOfDay(hour: int.parse(v[0]), minute: int.parse(v[1])),
+    );
+    if (t == null || !mounted) return;
+    final s = '${t.hour.toString().padLeft(2, '0')}:${t.minute.toString().padLeft(2, '0')}';
+    setState(() {
+      from ? _from = s : _to = s;
+      _timeChanged = true;
+    });
+  }
 
   @override
   Widget build(BuildContext context) {
-    final t = Theme.of(context).textTheme;
-    final d = widget.device;
-    return Padding(
-      padding: EdgeInsets.fromLTRB(20, 0, 20, 20 + MediaQuery.viewInsetsOf(context).bottom),
-      child: SafeArea(
-        top: false,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
+    final (up, down) = d.usage('today');
+    final (upMonth, downMonth) = d.usage('month');
+    final until = (d.raw['paused_until'] as num? ?? 0).toInt();
+    return page(
+      d.label,
+      [
+        Group(
           children: [
-            Text(d.label, style: t.titleLarge),
-            const SizedBox(height: 4),
-            Text([if (widget.mine) '這部裝置', if (d.ip.isNotEmpty) d.ip, d.mac.toUpperCase()].join('　'), style: t.bodySmall?.copyWith(color: Hue.muted)),
-            const SizedBox(height: 16),
-            TextField(
-              controller: _name,
-              maxLength: 40,
-              decoration: const InputDecoration(labelText: '名稱', counterText: ''),
-            ),
-            const SizedBox(height: 16),
-            for (final m in DeviceMode.values)
-              if (m != DeviceMode.hop || widget.multiHop || widget.device.mode == DeviceMode.hop) ...[
-                _ModeOption(mode: m, help: _help(m), selected: _mode == m, onTap: () => setState(() => _mode = m)),
-                const SizedBox(height: 8),
-              ],
-            const SizedBox(height: 8),
-            SizedBox(
-              width: double.infinity,
-              child: FilledButton(onPressed: () => Navigator.of(context).pop((_mode, _name.text.trim())), child: const Text('儲存')),
-            ),
+            FieldRow('名稱', _name, maxLength: 40),
+            SetRow('IP', value: d.online ? d.ip : '離線'),
+            SetRow('MAC 地址', value: d.mac.toUpperCase()),
           ],
         ),
-      ),
+        Group(
+          title: '上網方式',
+          children: [
+            for (final m in DeviceMode.values)
+              if (m != DeviceMode.hop || widget.multiHop || d.mode == DeviceMode.hop)
+                SetRow(
+                  m.label,
+                  detail: _help(m),
+                  chevron: false,
+                  trailing: Icon(Icons.check, color: _mode == m ? Hue.accent : Colors.transparent),
+                  onTap: () => setState(() => _mode = m),
+                ),
+          ],
+        ),
+        if (widget.net) ...[
+          Group(
+            footer: d.paused && until > 0 ? '${clock(DateTime.fromMillisecondsSinceEpoch(until * 1000))} 恢復' : null,
+            children: [
+              if (d.paused)
+                SetRow('恢復上網', chevron: false, onTap: () => _close({'paused': false}))
+              else
+                PickRow(
+                  '暫停上網',
+                  options: const {30: '30 分鐘', 60: '1 小時', 120: '2 小時', 0: '直到我恢復', -1: '沒有暫停'},
+                  value: -1,
+                  onChanged: (m) => m < 0 ? null : _close({'paused': true, 'minutes': m}),
+                ),
+            ],
+          ),
+          Group(
+            children: [
+              SwitchRow(
+                '定時斷網',
+                value: _timed,
+                onChanged: (v) => setState(() {
+                  _timed = v;
+                  _timeChanged = true;
+                }),
+              ),
+              if (_timed) ...[
+                SetRow('開始', value: _from, onTap: () => _pick(true)),
+                SetRow('結束', value: _to, onTap: () => _pick(false)),
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      for (final (i, n) in const ['日', '一', '二', '三', '四', '五', '六'].indexed)
+                        _Day(
+                          n,
+                          on: _days.contains(i),
+                          onTap: () => setState(() {
+                            _days.contains(i) ? _days.remove(i) : _days.add(i);
+                            _timeChanged = true;
+                          }),
+                        ),
+                    ],
+                  ),
+                ),
+              ],
+            ],
+          ),
+          Group(
+            title: '用量',
+            children: [
+              SetRow('今日', value: '↓ ${bytesText(down)}  ↑ ${bytesText(up)}'),
+              SetRow('本月', value: '↓ ${bytesText(downMonth)}  ↑ ${bytesText(upMonth)}'),
+            ],
+          ),
+        ],
+      ],
+      action: '儲存',
+      onAction: _save,
     );
   }
 }
 
-class _ModeOption extends StatelessWidget {
-  const _ModeOption({required this.mode, required this.help, required this.selected, required this.onTap});
-  final DeviceMode mode;
-  final String help;
-  final bool selected;
+class _Day extends StatelessWidget {
+  const _Day(this.name, {required this.on, required this.onTap});
+  final String name;
+  final bool on;
   final VoidCallback onTap;
 
   @override
-  Widget build(BuildContext context) {
-    final t = Theme.of(context).textTheme;
-    return Material(
-      color: selected ? Hue.fill.withValues(alpha: Hue.p.dark ? .35 : .08) : Hue.raised,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(14),
-        side: BorderSide(color: selected ? Hue.fill : Colors.transparent, width: 1.5),
+  Widget build(BuildContext context) => Semantics(
+    button: true,
+    selected: on,
+    child: InkWell(
+      borderRadius: BorderRadius.circular(20),
+      onTap: onTap,
+      child: Container(
+        width: 40,
+        height: 40,
+        alignment: Alignment.center,
+        decoration: BoxDecoration(shape: BoxShape.circle, color: on ? Hue.fill : Hue.raised),
+        child: Text(name, style: TextStyle(color: on ? Hue.onFill : Hue.text)),
       ),
-      child: InkWell(
-        borderRadius: BorderRadius.circular(14),
-        onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-          child: Row(
-            children: [
-              Icon(switch (mode) {
-                DeviceMode.global => Icons.public,
-                DeviceMode.split => Icons.call_split,
-                DeviceMode.direct => Icons.wifi,
-                DeviceMode.hop => Icons.alt_route,
-              }, color: selected ? Hue.accent : Hue.muted),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(mode.label, style: t.titleSmall),
-                    const SizedBox(height: 2),
-                    Text(help, style: t.bodySmall?.copyWith(color: Hue.muted, height: 1.4)),
-                  ],
-                ),
-              ),
-              Icon(selected ? Icons.radio_button_checked : Icons.radio_button_off, color: selected ? Hue.accent : Hue.muted),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
+    ),
+  );
 }
 
 final _domainRe = RegExp(r'^([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)+[a-z0-9]([a-z0-9-]*[a-z0-9])?$');

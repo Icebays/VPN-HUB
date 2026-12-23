@@ -288,7 +288,7 @@ def schedule():
     eq(online(), True, 'another day')
     good('device_net', {'mac': pc_mac(), 'schedule': {'enabled': True, 'days': [0, 1, 2, 3, 4, 5, 6], 'from': hm(m + 60), 'to': hm(m + 120)}})
     eq(online(), True, 'later today')
-    refused('device_net', {'mac': pc_mac(), 'schedule': {'enabled': True, 'days': [], 'from': '22:00', 'to': '07:00'}}, '請最少揀一日')
+    refused('device_net', {'mac': pc_mac(), 'schedule': {'enabled': True, 'days': [], 'from': '22:00', 'to': '07:00'}}, '請最少選一日')
     refused('device_net', {'mac': pc_mac(), 'schedule': {'enabled': True, 'days': [1], 'from': '25:00', 'to': '07:00'}}, '時間無效')
     good('device_net', {'mac': pc_mac(), 'schedule': None})
     eq(good('lan')['devices'][0]['schedule'], None, 'schedule removed')
@@ -326,6 +326,28 @@ def ports():
 
 
 @test
+def broadband():
+    w = good('wan')
+    eq((w['proto'], w['ipaddr'], w['gateway'], w['vlan'], w['status']['up']), ('static', '203.0.113.2', '203.0.113.9', 0, True), 'WAN')
+    refused('wan', {'proto': 'pppoe', 'username': 'me'}, '寬頻用戶名和密碼')
+    refused('wan', {'proto': 'static', 'gateway': 'x'}, '閘道')
+    refused('wan', {'dns': 'dns.google'}, 'DNS')
+    refused('wan', {'vlan': 5000}, 'VLAN')
+    refused('wan', {'mac': '01:00:00:00:00:01'}, 'MAC')
+    refused('wan', {'mtu': 100}, 'MTU')
+    eq(uci('network.wan.proto'), 'static', 'nothing changed by refused calls')
+    j = good('wan', {'proto': 'pppoe', 'username': 'me@isp', 'password': "s'ecret", 'vlan': 35, 'dns': '1.1.1.1, 8.8.8.8', 'mtu': 1480})
+    eq((j['proto'], j['username'], j['has_password'], j['vlan'], j['dns'], j['mtu'], j['ipaddr'], "s'ecret" in json.dumps(j)),
+       ('pppoe', 'me@isp', True, 35, ['1.1.1.1', '8.8.8.8'], 1480, '', False), 'PPPoE')
+    eq((uci('network.wan.device'), uci('network.wan.password')), ('eth1.35', "s'ecret"), 'written')
+    good('wan', {'username': 'me@isp', 'password': '', 'vlan': 0})
+    eq((uci('network.wan.device'), uci('network.wan.password')), ('eth1', "s'ecret"), 'an empty box keeps the password')
+    good('wan', {'proto': 'static', 'ipaddr': '203.0.113.2', 'netmask': '255.255.255.0', 'gateway': '203.0.113.9', 'dns': '', 'mtu': 0})
+    eq((uci('network.wan.username'), uci('network.wan.mtu')), ('', ''), 'PPPoE leftovers gone')
+    wait(online, 20, 'internet back')
+
+
+@test
 def wifi():
     w = good('wifi')
     eq([(r['id'], r['band'], r['ssid'], r['key'], r['encryption'], r['enabled']) for r in w['radios']],
@@ -346,6 +368,12 @@ def wifi():
     good('confirm', {'id': p['id']})
     eq(good('wifi')['pending'], None, 'confirmed')
     assert 'wifi reload' in rt('cat /tmp/wifi.log')
+    # Each band on its own: name, channel and width.
+    p = good('wifi', {'radios': [{'id': 'radio1', 'ssid': 'Only 5G', 'channel': '44', 'htmode': 'HE40'}]})['pending']
+    eq((uci('wireless.default_radio0.ssid'), uci('wireless.default_radio1.ssid'), uci('wireless.radio0.channel'), uci('wireless.radio1.channel'), uci('wireless.radio1.htmode')),
+       ('新屋企 $(reboot)', 'Only 5G', 'auto', '44', 'HE40'), 'one band')
+    time.sleep(8)
+    good('confirm', {'id': p['id']})
     # Not confirmed: the old settings come back.
     p = good('wifi', {'radios': [{'id': 'radio0', 'ssid': 'Lost'}]})['pending']
     eq(uci('wireless.default_radio0.ssid'), 'Lost', 'changed')
@@ -468,7 +496,7 @@ def import_goes_back():
     good('import', {'link': 'http://203.0.113.9/s/NOPE'})
     wait(lambda: good('import')['state'] != 'running', 40, 'import')
     j = good('import')
-    eq((j['state'], '已用返舊訂閱' in j['error'], uci('vpnhub_client.main.sub_url')), ('failed', True, 'https://old.example/s/TOKEN'), 'import')
+    eq((j['state'], '已還原舊訂閱' in j['error'], uci('vpnhub_client.main.sub_url')), ('failed', True, 'https://old.example/s/TOKEN'), 'import')
 
 
 @test

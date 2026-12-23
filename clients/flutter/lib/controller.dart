@@ -674,7 +674,7 @@ class AppController extends ChangeNotifier {
     _scanning = true;
     try {
       final r = await RouterClient.discover(paired: routers);
-      final changed = r?.id != lanRouter?.id;
+      final changed = r?.id != lanRouter?.id || r?.setup != lanRouter?.setup;
       lanRouter = r;
       if (r != null) {
         final known = routers.where((p) => p.id == r.id).firstOrNull;
@@ -688,7 +688,7 @@ class AppController extends ChangeNotifier {
         if (r != null) _log('偵測到 VPN-HUB 路由器「${r.name}」');
         notifyListeners();
       }
-      if (r != null && connected && settings.autoPauseOnRouter && !_userOverride && !busy) {
+      if (r != null && !r.setup && connected && settings.autoPauseOnRouter && !_userOverride && !busy) {
         autoPaused = true;
         pausedUntil = null;
         _pauseTimer?.cancel();
@@ -725,8 +725,9 @@ class AppController extends ChangeNotifier {
   }
 
   /// Pairs with a router once, by its admin password or a QR code.
-  Future<PairedRouter> pairRouter(String host, {String? password, String? code}) async {
-    final r = await RouterClient.pair(host, password: password, code: code, device: deviceName());
+  /// [claim]: a router in its first-time setup needs neither.
+  Future<PairedRouter> pairRouter(String host, {String? password, String? code, String? pin, bool claim = false}) async {
+    final r = await RouterClient.pair(host, password: password, code: code, pin: pin, claim: claim, device: deviceName());
     routers
       ..removeWhere((e) => e.id == r.id)
       ..add(r);
@@ -741,12 +742,39 @@ class AppController extends ChangeNotifier {
   Future<PairedRouter> pairRouterLink(String link) async {
     final l = RouterPairLink.parse(link);
     if (l == null) throw const RouterException('這不是路由器配對二維碼');
-    return pairRouter(l.host, code: l.code);
+    return pairRouter(l.host, code: l.code, pin: l.pin);
+  }
+
+  RouterClient routerClient(PairedRouter r) => RouterClient(r, onPin: () => unawaited(_saveRouters()));
+
+  final routerBackups = RouterBackups();
+
+  /// Saves the router's settings on this device.
+  Future<void> backupRouter(PairedRouter r) async => routerBackups.add(r.id, await routerClient(r).get('backup'));
+
+  /// Puts a saved copy back on [r] (it may come from another router).
+  Future<Map<String, dynamic>> restoreRouter(PairedRouter r, String backup) async =>
+      routerClient(r).post('restore', {'backup': await routerBackups.read(backup)});
+
+  /// The link that gives a router one of this device's subscriptions.
+  Future<String> linkOf(Profile p) async => profileLink(p, await HubClient(p, proxyPort: _proxy).publicKeyPin());
+
+  static String profileLink(Profile p, String? pin) => Uri(
+    scheme: 'vpnhub',
+    host: 'import',
+    queryParameters: {'url': p.subUrl, 'fp': ?p.certSha256, 'pin': ?pin, 'name': p.name},
+  ).toString().replaceAll('+', '%20');
+
+  /// Forgets a router that has been reset: its token is gone already.
+  Future<void> dropRouter(PairedRouter r) async {
+    routers.removeWhere((e) => e.id == r.id);
+    await _saveRouters();
+    notifyListeners();
   }
 
   Future<void> forgetRouter(PairedRouter r) async {
     try {
-      await RouterClient(r).unpair();
+      await routerClient(r).unpair();
     } catch (_) {}
     routers.removeWhere((e) => e.id == r.id);
     await _saveRouters();

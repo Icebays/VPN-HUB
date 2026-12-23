@@ -16,6 +16,7 @@ import 'ui/intro.dart';
 import 'ui/nav.dart';
 import 'ui/passkey_flow.dart';
 import 'ui/profiles_page.dart';
+import 'ui/router_page.dart';
 import 'ui/settings_page.dart';
 import 'ui/theme.dart';
 
@@ -135,6 +136,11 @@ class _VpnHubAppState extends State<VpnHubApp> with WidgetsBindingObserver {
       try {
         final r = await widget.controller.pairRouterLink(uri.toString());
         _messenger.currentState?.showSnackBar(SnackBar(content: Text('已和路由器「${r.name}」配對')));
+        // From the router's first-time setup page: go on with it here.
+        await widget.controller.scanRouter();
+        if (widget.controller.lanRouter?.setup ?? false) {
+          await _nav.currentState?.push(MaterialPageRoute<void>(builder: (_) => routerPage(widget.controller, r)));
+        }
       } catch (e) {
         _messenger.currentState?.showSnackBar(SnackBar(content: Text('配對失敗：$e')));
       }

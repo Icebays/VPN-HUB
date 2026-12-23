@@ -165,6 +165,73 @@ function wan_info() {
 	};
 }
 
+// How the router reaches the internet provider.
+function wan_json() {
+	const w = wan_info(), s = ctx.get_all('network', w.name) ?? {};
+	const vlan = match(s.device ?? '', /^(.+)\.([0-9]+)$/);
+	return {
+		proto: s.proto ?? '', username: s.username ?? '', has_password: !!s.password,
+		ipaddr: as_list(s.ipaddr)[0] ?? '', netmask: s.netmask ?? '', gateway: s.gateway ?? '',
+		dns: s.peerdns == '0' || s.proto == 'static' ? as_list(s.dns) : [], vlan: vlan ? int(vlan[2]) : 0,
+		mtu: int(s.mtu ?? 0), mac: s.macaddr ?? '', ipv6: ctx.get('network', 'wan6') != null && !flag(ctx.get('network', 'wan6', 'disabled')),
+		has_ipv6: ctx.get('network', 'wan6') != null, status: w
+	};
+}
+
+// All of it is checked before anything changes: what is not given is kept,
+// except what belongs to another way of connecting.
+function set_wan(a) {
+	const w = wan_name(), old = ctx.get_all('network', w), dev = old?.device;
+	if (!dev) bad('這部路由器沒有 WAN 插口');
+	const clean = (v) => trim('' + (v ?? ''));
+	const proto = a.proto ?? old.proto;
+	let o = { proto };
+	switch (proto) {
+	case 'dhcp': break;
+	case 'pppoe':
+		o.username = clean(a.username ?? old.username);
+		// Left empty: the saved one stays.
+		o.password = clean(a.password) || (o.username == old.username ? old.password : null);
+		if (!o.username || !o.password) bad('請填寫寬頻用戶名和密碼');
+		break;
+	case 'static':
+		for (let k in ['ipaddr', 'netmask', 'gateway']) o[k] = clean(a[k] ?? as_list(old[k])[0]);
+		if (ip4(o.ipaddr) == null || ip4(o.netmask) == null || ip4(o.gateway) == null) bad('請填寫正確的 IP、子網掩碼和閘道');
+		break;
+	default: bad('上網方式無效');
+	}
+	if (a.dns != null) {
+		const dns = filter(type(a.dns) == 'array' ? map(a.dns, clean) : split(clean(a.dns), /[ ,]+/), (d) => d);
+		for (let d in dns) if (ip4(d) == null && !match(d, /^[0-9a-fA-F:]+:[0-9a-fA-F:]*$/)) bad('DNS 要填 IP 地址');
+		if (length(dns)) { o.dns = dns; o.peerdns = '0'; }
+	} else if (old.dns) { o.dns = as_list(old.dns); o.peerdns = old.peerdns; }
+	if (proto == 'static' && !o.dns) o.dns = ['223.5.5.5', '1.1.1.1'];
+	const mtu = a.mtu != null ? int(a.mtu) : int(old.mtu ?? 0);
+	if (mtu && (mtu < 1200 || mtu > 9000)) bad('MTU 要在 1200 至 9000 之間');
+	o.mtu = mtu || null;
+	const mac = lc(replace(clean(a.mac ?? old.macaddr), /-/g, ':'));
+	if (mac && (!match(mac, mac_re) || int(substr(mac, 1, 1), 16) % 2)) bad('MAC 地址無效');
+	o.macaddr = mac || null;
+	const base = replace(dev, /\.[0-9]+$/, ''), was = dev != base ? int(substr(dev, length(base) + 1)) : 0;
+	const vlan = a.vlan != null ? int(a.vlan) : was;
+	if (vlan < 0 || vlan > 4094) bad('VLAN 要在 1 至 4094 之間');
+	o.device = vlan ? base + '.' + vlan : base;
+
+	for (let k in ['username', 'password', 'ipaddr', 'netmask', 'gateway', 'dns', 'peerdns']) ctx.delete('network', w, k);
+	for (let k in o) set_or_delete('network', w, k, o[k]);
+	if (ctx.get('network', 'wan6') != null) {
+		if (ctx.get('network', 'wan6', 'device') == dev) ctx.set('network', 'wan6', 'device', o.device);
+		if (a.ipv6 != null) set_or_delete('network', 'wan6', 'disabled', flag(a.ipv6) ? null : '1');
+	}
+	ctx.commit('network');
+	bg('/etc/init.d/network reload; ifup ' + q(w));
+}
+
+function op_wan(method, a) {
+	if (method == 'POST') set_wan(a);
+	reply('200 OK', wan_json());
+}
+
 // ---- notices (kept here, and pushed when a service is set up) ----
 
 const NOTICE_KINDS = ['wan', 'vpn', 'device', 'router'];
@@ -218,7 +285,7 @@ function apply_configs(files) {
 }
 
 function begin_change(kind, files) {
-	if (pending()) fail('409 Conflict', '上一次更改仲未確認，請等一陣');
+	if (pending()) fail('409 Conflict', '上一次更改還未確認，請稍等');
 	system(`rm -rf ${PENDING}; mkdir -p ${PENDING}`);
 	for (let f in files) system(`cp /etc/config/${f} ${PENDING}/${f}`);
 	return { id: random_hex(6), kind, files };
@@ -239,7 +306,7 @@ function rollback(id, why) {
 	for (let f in p.files) system(`cp ${PENDING}/${f} /etc/config/${f}`);
 	system('rm -rf ' + PENDING);
 	system('( ' + apply_configs(p.files) + ' ) >/dev/null 2>&1');
-	notice('router', '設定已還原', why ?? '新設定未有人確認，路由器已用返舊設定');
+	notice('router', '設定已還原', why ?? '新設定未有人確認，路由器已還原舊設定');
 	return true;
 }
 
@@ -414,12 +481,12 @@ function op_confirm(a) {
 	if (!p || (a.id && a.id != p.id)) fail('410 Gone', '路由器已還原舊設定');
 	const age = time() - p.applied;
 	// The old Wi-Fi may still be up right after the change.
-	if (age < 8) fail('425 Too Early', '新設定仲套用緊');
+	if (age < 8) fail('425 Too Early', '新設定還在套用');
 	for (let r in (p.radios ?? [])) {
 		if (radio_up(r) !== false) continue;
-		if (age < 45) fail('425 Too Early', 'Wi-Fi 仲啟動緊');
-		rollback(p.id, 'Wi-Fi 用新設定啟動不到，路由器已用返舊設定');
-		fail('410 Gone', 'Wi-Fi 用新設定啟動不到，路由器已用返舊設定');
+		if (age < 45) fail('425 Too Early', 'Wi-Fi 還在啟動');
+		rollback(p.id, 'Wi-Fi 用新設定啟動不到，路由器已還原舊設定');
+		fail('410 Gone', 'Wi-Fi 用新設定啟動不到，路由器已還原舊設定');
 	}
 	system('rm -rf ' + PENDING);
 	reply('200 OK', { ok: true });
@@ -503,7 +570,7 @@ function guest_save(a) {
 
 function op_guest(a) {
 	if (!has_wifi()) bad('這部路由器沒有 Wi-Fi');
-	if (pending()) fail('409 Conflict', '上一次更改仲未確認，請等一陣');
+	if (pending()) fail('409 Conflict', '上一次更改還未確認，請稍等');
 	guest_save(a);
 	bg(`sleep 1; ${apply_configs(['network', 'wireless', 'dhcp', 'firewall'])}; ${CLIENT} apply`);
 	reply('200 OK', { ok: true });
@@ -729,7 +796,7 @@ function op_device_net(a) {
 		else {
 			if (minutes(c.from) == null || minutes(c.to) == null || c.from == c.to) bad('時間無效');
 			const days = filter(map(c.days ?? [], (d) => int(d)), (d) => d >= 0 && d < 7);
-			if (flag(c.enabled) && !length(days)) bad('請最少揀一日');
+			if (flag(c.enabled) && !length(days)) bad('請最少選一日');
 			ctx.set('vpnhub_client', s, 'schedule', flag(c.enabled) ? '1' : '0');
 			ctx.set('vpnhub_client', s, 'sched_from', c.from);
 			ctx.set('vpnhub_client', s, 'sched_to', c.to);
@@ -825,7 +892,7 @@ function op_ports(method, a) {
 		const forward = a.kind == 'forward';
 		if (!forward && a.kind != 'open') bad('類型無效');
 		const p = port_range(a.port), pr = protos(a.proto);
-		if (!p) bad('端口要係 1 至 65535，或者一個範圍，例如 5000-5010');
+		if (!p) bad('端口要在 1 至 65535 之間，或者一個範圍，例如 5000-5010');
 		if (!length(pr)) bad('請揀 TCP 或 UDP');
 		let id = a.id;
 		if (id && index(id, PORT_PREFIX) != 0) bad('找不到這條規則');
@@ -838,7 +905,7 @@ function op_ports(method, a) {
 		let to = null;
 		if (forward) {
 			const lan = lan_info();
-			if (ip4(a.ip) == null || net_of(a.ip, lan.mask) != net_of(lan.ip, lan.mask) || a.ip == lan.ip) bad(`裝置 IP 要係 ${lan.ip}/${lan.mask} 入面的一部裝置`);
+			if (ip4(a.ip) == null || net_of(a.ip, lan.mask) != net_of(lan.ip, lan.mask) || a.ip == lan.ip) bad(`裝置 IP 要是 ${lan.ip}/${lan.mask} 內的一部裝置`);
 			to = a.to_port ? port_range(a.to_port) : p;
 			if (!to || to[1] - to[0] != p[1] - p[0]) bad('內部端口無效，範圍要同外部端口一樣長');
 		}
@@ -918,7 +985,7 @@ function diagnose_run() {
 
 	const w = wan_info();
 	if (!step('link', '寬頻接駁', w.present && w.link && w.up, !w.present ? '沒有設定 WAN' : !w.link ? '網線沒有訊號' : !w.up ? `未取得地址（${uc(w.proto)}）` : `${uc(w.proto)} ${w.ip}`)) {
-		if (w.present && !w.link) return done('cable', '寬頻線未接好', '路由器的 WAN 插口沒有訊號。檢查網線有冇插好、寬頻機有冇開著。', ['wan']);
+		if (w.present && !w.link) return done('cable', '寬頻線未接好', '路由器的 WAN 插口沒有訊號。檢查網線是否插好、寬頻機是否開著。', ['wan']);
 		if (w.proto == 'pppoe') return done('pppoe', '寬頻登入失敗', '路由器撥號未成功。檢查寬頻用戶名和密碼，或者重新啟動寬頻機。', ['wan', 'reboot']);
 		return done('wan', '寬頻未連接', '路由器向寬頻機拿不到地址。重新啟動寬頻機，等兩分鐘再試。', ['wan', 'reboot']);
 	}
@@ -953,7 +1020,7 @@ function diagnose_run() {
 	const via = ok('curl -fsS -m 10 -o /dev/null https://www.gstatic.com/generate_204');
 	if (!step('via', '經 VPN 上網', via, via ? '正常' : '打不開網站'))
 		return done('via', '經 VPN 上不到網', '線路連得到，但經它打不開網站。可以換一條線路，或者重新啟動 VPN。', ['service', 'update', 'vpn_off']);
-	return done('ok', '一切正常', '寬頻、DNS、主機和線路都正常。如果只是某一部裝置有問題，試下重新連接它的 Wi-Fi。', []);
+	return done('ok', '一切正常', '寬頻、DNS、主機和線路都正常。如果只是某一部裝置有問題，可以重新連接它的 Wi-Fi。', []);
 }
 
 function op_fix(a) {
@@ -1001,7 +1068,7 @@ function backup_json() {
 function op_restore(a) {
 	const b = a.backup;
 	if (type(b) != 'object' || b.vpnhub_router_backup != 1 || type(b.client) != 'object') bad('這不是路由器備份');
-	if (pending()) fail('409 Conflict', '上一次更改仲未確認，請等一陣');
+	if (pending()) fail('409 Conflict', '上一次更改還未確認，請稍等');
 	const p = has_wifi() && length(b.wifi ?? []) ? begin_change('restore', ['wireless']) : null;
 	if (p) {
 		let used = {};
@@ -1205,29 +1272,7 @@ function setup_cancel() {
 
 function op_setup_wan(a) {
 	if (!setup_state()) fail('409 Conflict', '不在首次設定模式');
-	const w = wan_name(), dev = ctx.get('network', w, 'device');
-	if (!dev) bad('這部路由器沒有 WAN 插口');
-	const clean = (v) => trim('' + (v ?? ''));
-	for (let k in ['username', 'password', 'ipaddr', 'netmask', 'gateway', 'dns', 'peerdns']) ctx.delete('network', w, k);
-	switch (a.proto) {
-	case 'dhcp': break;
-	case 'pppoe':
-		if (!clean(a.username) || !clean(a.password)) bad('請填寫寬頻用戶名和密碼');
-		ctx.set('network', w, 'username', clean(a.username));
-		ctx.set('network', w, 'password', clean(a.password));
-		break;
-	case 'static':
-		if (ip4(a.ipaddr) == null || ip4(a.netmask) == null || ip4(a.gateway) == null) bad('請填寫正確的 IP、子網掩碼和閘道');
-		ctx.set('network', w, 'ipaddr', a.ipaddr);
-		ctx.set('network', w, 'netmask', a.netmask);
-		ctx.set('network', w, 'gateway', a.gateway);
-		ctx.set('network', w, 'dns', ip4(a.dns) != null ? [a.dns] : ['223.5.5.5', '1.1.1.1']);
-		break;
-	default: bad('上網方式無效');
-	}
-	ctx.set('network', w, 'proto', a.proto);
-	ctx.commit('network');
-	bg('/etc/init.d/network reload; ifup ' + q(w));
+	set_wan(a);
 	reply('202 Accepted', { ok: true });
 }
 
@@ -1242,7 +1287,7 @@ function op_setup_finish(a) {
 		check_key(a.key, enc);
 	}
 	const link = trim(a.link ?? '');
-	if (link && !match(link, /^(vpnhub:\/\/import\?|https?:\/\/[^ ]+\/s\/)/)) bad('連結無效：要係 vpnhub:// 或者 https://…/s/… 開頭');
+	if (link && !match(link, /^(vpnhub:\/\/import\?|https?:\/\/[^ ]+\/s\/)/)) bad('連結無效，要以 vpnhub:// 開頭');
 	if (a.default_mode != null && index(['global', 'split', 'direct'], a.default_mode) < 0) bad('上網方式無效');
 	if (a.country && !match(a.country, /^[A-Z]{2}$/)) bad('國家代碼無效');
 	if (a.password) { if (!set_root_password(a.password)) bad('改不到路由器密碼'); }
@@ -1359,7 +1404,7 @@ function boot() {
 	system('mkdir -p ' + RUN);
 	// Restarted with a change nobody confirmed: the old files come back.
 	const p = pending();
-	if (p) rollback(p.id, '路由器重新啟動時，新設定仲未確認，已用返舊設定');
+	if (p) rollback(p.id, '路由器重新啟動時，新設定還未確認，已還原舊設定');
 	unlink(RUN + '/paused');
 	nft_table();
 }
@@ -1396,6 +1441,7 @@ function post_only() { if (method != 'POST') fail('405 Method Not Allowed', 'use
 switch (op) {
 case 'system': op_system();
 case 'lan': reply('200 OK', lan_json());
+case 'wan': op_wan(method, a);
 case 'wifi': op_wifi(method, a);
 case 'guest': post_only(); op_guest(a);
 case 'confirm': post_only(); op_confirm(a);

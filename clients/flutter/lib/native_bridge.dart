@@ -153,7 +153,9 @@ class NativeBridge {
       'servers': [
         for (final s in c.servers) {'id': s.id, 'name': s.name, 'url': s.url, 'username': s.username, 'signedIn': s.token.isNotEmpty && !s.expired},
       ],
-      'lanRouter': lan == null ? null : {'id': lan.id, 'name': lan.name, 'host': lan.host, 'paired': c.currentRouter != null},
+      'lanRouter': lan == null
+          ? null
+          : {'id': lan.id, 'name': lan.name, 'host': lan.host, 'paired': c.currentRouter != null, 'setup': lan.setup, 'model': lan.model},
       'events': [
         for (final e in c.events.take(20)) {'time': _ms(e.time), 'text': e.text, 'warn': e.warn},
       ],
@@ -268,7 +270,7 @@ class NativeBridge {
           ..autoPauseOnRouter = next.autoPauseOnRouter;
         await (onlySelection ? c.saveSelectionSettings() : c.saveSettings());
       case 'pairRouter':
-        final r = await c.pairRouter(a['host'] as String, password: a['password'] as String?);
+        final r = await c.pairRouter(a['host'] as String, password: a['password'] as String?, claim: a['claim'] == true);
         return {'id': r.id, 'name': r.name};
       case 'pairRouterLink':
         final r = await c.pairRouterLink(a['link'] as String);
@@ -320,26 +322,53 @@ class NativeBridge {
           throw PlatformException(code: e.code ?? 'failed', message: e.message, details: e.details);
         }
       case 'router':
-        return _routerOp(RouterClient(_router(a['id'])), a['op'] as String, (a['args'] as Map?)?.cast<String, Object?>() ?? const {});
+        final r = _router(a['id']);
+        final op = a['op'] as String, args = (a['args'] as Map?)?.cast<String, Object?>() ?? const <String, Object?>{};
+        return _routerOp(r, c.routerClient(r), op, args);
       default:
         throw MissingPluginException(method);
     }
     return null;
   }
 
-  Future<Object?> _routerOp(RouterClient r, String op, Map<String, Object?> a) async {
+  static String _op(Map<String, Object?> a) {
+    final op = a['name'];
+    return RouterClient.ops.contains(op) ? op! as String : throw MissingPluginException('router.$op');
+  }
+
+  Future<Object?> _routerOp(PairedRouter paired, RouterClient r, String op, Map<String, Object?> a) async {
     switch (op) {
       case 'status':
         return await r.status();
       case 'lan':
-        final (devices, rules) = await r.lan();
+        final (devices, rules, mode) = await r.lan();
         return {
           'devices': [
-            for (final d in devices)
-              {'mac': d.mac, 'ip': d.ip, 'name': d.name, 'hostname': d.hostname, 'label': d.label, 'mode': d.mode.name, 'online': d.online},
+            for (final d in devices) {...d.raw, 'label': d.label, 'mode': d.mode.name},
           ],
           'rules': rules.toJson(),
+          'default_mode': mode?.name,
         };
+      case 'get':
+        return r.get(_op(a));
+      case 'post':
+        return r.post(_op(a), (a['body'] as Map?)?.cast<String, Object?>() ?? const {});
+      case 'backups':
+        return c.routerBackups.list();
+      case 'backupNow':
+        await c.backupRouter(paired);
+        return c.routerBackups.list();
+      case 'restoreBackup':
+        return c.restoreRouter(paired, a['backup'] as String);
+      case 'deleteBackup':
+        await c.routerBackups.remove(a['backup'] as String);
+        return c.routerBackups.list();
+      case 'reset':
+        final j = await r.post('reset', {'password': a['password']});
+        await c.dropRouter(paired);
+        return j;
+      case 'importProfile':
+        return r.post('import', {'link': await c.linkOf(_profile(a['profile']))});
       case 'check':
         await r.check();
       case 'update':

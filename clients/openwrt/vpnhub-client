@@ -201,9 +201,9 @@ cmd_import_safe() {
 		cfg_set sub_url "$old_url"; cfg_set pin "$old_pin"; uci -q commit vpnhub_client
 		load_config
 		[ -f "$keep" ] && mv "$keep" "$PROFILE"
-		event warn "導入失敗（$err），已用返舊訂閱"
+		event warn "導入失敗（$err），已還原舊訂閱"
 		/etc/init.d/vpnhub-client restart
-		import_state failed "$err，已用返舊訂閱"
+		import_state failed "$err，已還原舊訂閱"
 		cmd_check >/dev/null 2>&1
 	else
 		import_state failed "$err"
@@ -1192,7 +1192,7 @@ setup_start() { # <network|all>: resets, prints how to connect, restarts the rou
 		echo "  這部路由器沒有 Wi-Fi：用網線連接 LAN 插口，再用瀏覽器打開 http://$ip"
 	fi
 	echo
-	echo "想取消並用返舊網絡設定：vpnhub-client setup cancel"
+	echo "想取消並還原舊網絡設定：vpnhub-client setup cancel"
 	( trap '' HUP; sleep 3; sync; reboot ) </dev/null >/dev/null 2>&1 &
 }
 
@@ -1217,7 +1217,7 @@ cmd_setup() {
 			fi ;;
 		cancel)
 			ucode "$ROUTER_UC" setup-cancel || { echo "不在首次設定模式"; return 1; }
-			echo "已取消，路由器用返舊網絡設定重新啟動。"
+			echo "已取消，路由器會以舊網絡設定重新啟動。"
 			( trap '' HUP; sleep 2; sync; reboot ) </dev/null >/dev/null 2>&1 & ;;
 		*) echo "usage: vpnhub-client setup [ask|start|status|cancel]"; return 1 ;;
 	esac

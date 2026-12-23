@@ -73,6 +73,35 @@ class HubClient {
     throw HubException('無法連接訂閱伺服器：$lastError');
   }
 
+  /// The hub's public key as a router pins it (curl's `sha256//…`), read
+  /// from the certificate this profile pins; null without one.
+  Future<String?> publicKeyPin() async {
+    final want = profile.certSha256;
+    if (want == null) return null;
+    Object? lastError;
+    for (final viaProxy in [if (proxyPort != null) true, false]) {
+      String? pin;
+      final client = _client(viaProxy: viaProxy)
+        ..badCertificateCallback = (cert, _, _) {
+          if (sha256.convert(cert.der).toString() != want) return false;
+          pin = spkiPin(cert.der);
+          return true;
+        };
+      try {
+        final req = await client.openUrl('GET', Uri.parse('${profile.subUrl}/info')).timeout(const Duration(seconds: 15));
+        final resp = await req.close().timeout(const Duration(seconds: 15));
+        await resp.drain<void>();
+        // Null: a certificate this device trusts by itself has taken over.
+        return pin;
+      } catch (e) {
+        lastError = e;
+      } finally {
+        client.close(force: true);
+      }
+    }
+    throw HubException('無法連接訂閱伺服器：$lastError');
+  }
+
   /// Downloads a full sing-box profile for this device.
   Future<String> fetchConfig({required String platform, required String mode, required bool bypassCN, required int mixedPort, required String apiSecret}) {
     final uri = Uri.parse(profile.subUrl).replace(
@@ -148,4 +177,30 @@ class HubException implements Exception {
   final String message;
   @override
   String toString() => message;
+}
+
+/// base64(SHA-256(SubjectPublicKeyInfo)) of a DER certificate.
+String spkiPin(List<int> der) {
+  // One element: (where its content starts, where it ends).
+  (int, int) element(int at) {
+    var len = der[at + 1], start = at + 2;
+    if (len & 0x80 != 0) {
+      final n = len & 0x7f;
+      len = 0;
+      for (var i = 0; i < n; i++) {
+        len = len << 8 | der[start + i];
+      }
+      start += n;
+    }
+    return (start, start + len);
+  }
+
+  // Certificate > TBSCertificate > [version], serial, signature, issuer,
+  // validity, subject, subjectPublicKeyInfo.
+  var at = element(element(0).$1).$1;
+  if (der[at] == 0xa0) at = element(at).$2;
+  for (var i = 0; i < 5; i++) {
+    at = element(at).$2;
+  }
+  return base64.encode(sha256.convert(der.sublist(at, element(at).$2)).bytes);
 }

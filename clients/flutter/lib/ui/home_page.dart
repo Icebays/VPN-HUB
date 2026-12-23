@@ -1189,11 +1189,7 @@ class _RouterCard extends StatelessWidget {
       var p = paired;
       p ??= await showPairDialog(context, c, r);
       if (p == null || !context.mounted) return;
-      await Navigator.of(context).push(
-        MaterialPageRoute<void>(
-          builder: (_) => RouterPage(controller: c, router: p!),
-        ),
-      );
+      await Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => routerPage(c, p!)));
     }
 
     return Card(
@@ -1216,13 +1212,27 @@ class _RouterCard extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text('VPN-HUB 路由器「${r.name}」', style: t.titleSmall),
+                    Text(r.setup ? '找到新路由器' : 'VPN-HUB 路由器「${r.name}」', style: t.titleSmall),
                     const SizedBox(height: 2),
-                    Text(paired != null ? '已配對 · 按此查看線路和修改設定' : '配對後可在 App 控制路由器（只需一次）', style: t.bodySmall?.copyWith(color: Hue.muted)),
+                    Text(
+                      r.setup
+                          ? (r.model.isEmpty ? r.host : r.model)
+                          : paired != null
+                          ? '已配對'
+                          : '配對後可在 App 控制路由器',
+                      style: t.bodySmall?.copyWith(color: Hue.muted),
+                    ),
                   ],
                 ),
               ),
-              Text(paired != null ? '管理' : '配對', style: t.labelLarge?.copyWith(color: Hue.accent)),
+              Text(
+                r.setup
+                    ? '開始設定'
+                    : paired != null
+                    ? '管理'
+                    : '配對',
+                style: t.labelLarge?.copyWith(color: Hue.accent),
+              ),
               Icon(Icons.chevron_right, color: Hue.muted),
             ],
           ),

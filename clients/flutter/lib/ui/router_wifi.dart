@@ -1,0 +1,436 @@
+import 'dart:async';
+import 'dart:math' as math;
+
+import 'package:flutter/services.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:qr/qr.dart';
+
+import '../router_client.dart';
+import 'settings_kit.dart';
+import 'theme.dart';
+
+typedef Json = Map<String, dynamic>;
+
+List<Json> jsonList(Object? v) => [for (final e in (v as List?) ?? const []) (e as Map).cast<String, dynamic>()];
+
+const encryptionNames = {'psk2': 'WPA2', 'sae-mixed': 'WPA2 / WPA3', 'sae': 'WPA3', 'none': '不加密'};
+const bandNames = {'2g': '2.4 GHz', '5g': '5 GHz', '6g': '6 GHz'};
+
+/// "HE80" → "80 MHz".
+String widthName(String m) => '${m.replaceAll(RegExp('[^0-9]'), '')} MHz';
+
+/// Keeps a change: the router goes back to the old settings unless this
+/// device reaches it again on the new ones.
+Future<bool> keepChange(BuildContext context, RouterClient api, Json pending, {String? ssid, String? key}) async =>
+    await showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => _KeepChange(api: api, pending: pending, ssid: ssid, wifiKey: key),
+    ) ??
+    false;
+
+class _KeepChange extends StatefulWidget {
+  const _KeepChange({required this.api, required this.pending, this.ssid, this.wifiKey});
+  final RouterClient api;
+  final Json pending;
+  final String? ssid, wifiKey;
+
+  @override
+  State<_KeepChange> createState() => _KeepChangeState();
+}
+
+class _KeepChangeState extends State<_KeepChange> {
+  late final _end = DateTime.now().add(Duration(seconds: (widget.pending['seconds'] as num?)?.toInt() ?? 300));
+  Timer? _tick;
+  bool _asking = false;
+  String? _failed;
+
+  @override
+  void initState() {
+    super.initState();
+    _tick = Timer.periodic(const Duration(seconds: 1), (t) {
+      if (t.tick % 3 == 0) unawaited(_ask());
+      setState(() {});
+    });
+  }
+
+  @override
+  void dispose() {
+    _tick?.cancel();
+    super.dispose();
+  }
+
+  Future<void> _ask() async {
+    if (_asking || _failed != null) return;
+    _asking = true;
+    try {
+      await widget.api.post('confirm', {'id': widget.pending['id']});
+      if (mounted) Navigator.pop(context, true);
+    } on RouterException catch (e) {
+      if (e.status == 410 && mounted) setState(() => _failed = e.message);
+    } catch (_) {
+      // Not on the new Wi-Fi yet.
+    } finally {
+      _asking = false;
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final left = math.max(0, _end.difference(DateTime.now()).inSeconds);
+    final over = _failed != null || left == 0;
+    return AlertDialog(
+      title: Text(over ? '已還原舊設定' : '重新連接 Wi-Fi'),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (over)
+            Text(_failed ?? '沒有裝置用新設定連回來，路由器已還原。')
+          else ...[
+            Text(widget.ssid == null ? '連回路由器後，新設定會自動保留。' : '到系統設定連接「${widget.ssid}」。連上後，新設定會自動保留。'),
+            if (widget.wifiKey?.isNotEmpty ?? false)
+              TextButton.icon(
+                onPressed: () => Clipboard.setData(ClipboardData(text: widget.wifiKey!)),
+                icon: const Icon(Icons.copy, size: 18),
+                label: const Text('複製密碼'),
+              ),
+            const SizedBox(height: 12),
+            Text('${left ~/ 60}:${(left % 60).toString().padLeft(2, '0')} 後還原', style: TextStyle(color: Hue.muted)),
+          ],
+        ],
+      ),
+      actions: [TextButton(onPressed: () => Navigator.pop(context, false), child: Text(over ? '好' : '關閉'))],
+    );
+  }
+}
+
+class _Band {
+  _Band(this.j)
+    : ssid = TextEditingController(text: j['ssid'] as String? ?? ''),
+      key = TextEditingController(text: j['key'] as String? ?? ''),
+      encryption = j['encryption'] as String? ?? 'psk2',
+      enabled = j['enabled'] == true,
+      hidden = j['hidden'] == true,
+      channel = '${j['channel'] ?? 'auto'}',
+      htmode = j['htmode'] as String? ?? '';
+  final Json j;
+  final TextEditingController ssid, key;
+  String encryption, channel, htmode;
+  bool enabled, hidden;
+
+  String get id => j['id'] as String;
+  String get name => bandNames[j['band']] ?? j['band'] as String? ?? id;
+  bool sameName(_Band o) => ssid.text == o.ssid.text && key.text == o.key.text && encryption == o.encryption && hidden == o.hidden;
+
+  void dispose() {
+    ssid.dispose();
+    key.dispose();
+  }
+}
+
+/// Wi-Fi: one name for all bands or one for each; channel and width are
+/// each band's own.
+class WifiPage extends StatefulWidget {
+  const WifiPage({super.key, required this.api});
+  final RouterClient api;
+
+  @override
+  State<WifiPage> createState() => _WifiPageState();
+}
+
+class _WifiPageState extends RouterFormState<WifiPage> {
+  List<_Band>? _bands;
+  bool _together = true;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _load());
+  }
+
+  @override
+  void dispose() {
+    _bands?.forEach((b) => b.dispose());
+    super.dispose();
+  }
+
+  Future<void> _load() => run(() async {
+    final w = await widget.api.get('wifi');
+    final bands = [for (final r in jsonList(w['radios'])) _Band(r)];
+    if (!mounted) return;
+    setState(() {
+      _bands = bands;
+      _together = bands.length > 1 && bands.every((b) => b.sameName(bands.first));
+    });
+    if (w['pending'] is Map) await keepChange(context, widget.api, (w['pending'] as Map).cast());
+  });
+
+  Future<void> _save() async {
+    final bands = _bands!, first = bands.first;
+    if (!await confirm(context, '更改 Wi-Fi？', '所有裝置會斷開，要用新設定重新連接。', '更改')) return;
+    Json? pending;
+    final ok = await run(() async {
+      final r = await widget.api.post('wifi', {
+        'radios': [
+          for (final b in bands)
+            {
+              'id': b.id,
+              'enabled': b.enabled,
+              'ssid': (_together ? first : b).ssid.text.trim(),
+              if ((_together ? first : b).encryption != 'none') 'key': (_together ? first : b).key.text,
+              // 6 GHz has WPA3 only.
+              'encryption': b.j['band'] == '6g' ? 'sae' : (_together ? first : b).encryption,
+              'hidden': (_together ? first : b).hidden,
+              'channel': b.channel,
+              if (b.htmode.isNotEmpty) 'htmode': b.htmode,
+            },
+        ],
+      });
+      pending = (r['pending'] as Map?)?.cast();
+    });
+    if (!ok || !mounted) return;
+    if (pending != null) {
+      final kept = await keepChange(context, widget.api, pending!, ssid: first.ssid.text.trim(), key: first.encryption == 'none' ? null : first.key.text);
+      if (!mounted) return;
+      if (!kept) return _load();
+      say('Wi-Fi 已更改');
+    }
+    Navigator.pop(context, true);
+  }
+
+  List<Widget> _identity(_Band b) => [
+    FieldRow('名稱', b.ssid, maxLength: 32),
+    if (b.encryption != 'none') FieldRow('密碼', b.key, maxLength: 63),
+    PickRow(
+      '加密',
+      options: {
+        for (final e in (b.j['encryptions'] as List? ?? const ['psk2'])) e as String: encryptionNames[e] ?? e,
+      },
+      value: b.encryption,
+      onChanged: (v) => setState(() => b.encryption = v),
+    ),
+    SwitchRow('隱藏名稱', value: b.hidden, onChanged: (v) => setState(() => b.hidden = v)),
+  ];
+
+  List<Widget> _radio(_Band b) => [
+    PickRow(
+      '頻道',
+      options: {'auto': '自動', for (final c in (b.j['channels'] as List? ?? const [])) '$c': '$c', if (b.channel != 'auto') b.channel: b.channel},
+      value: b.channel,
+      onChanged: (v) => setState(() => b.channel = v),
+    ),
+    if ((b.j['htmodes'] as List? ?? const []).isNotEmpty)
+      PickRow(
+        '頻道闊度',
+        options: {for (final m in b.j['htmodes'] as List) m as String: widthName(m), if (b.htmode.isNotEmpty) b.htmode: widthName(b.htmode)},
+        value: b.htmode,
+        onChanged: (v) => setState(() => b.htmode = v),
+      ),
+  ];
+
+  @override
+  Widget build(BuildContext context) {
+    final bands = _bands;
+    return page(
+      'Wi-Fi',
+      [
+        if (bands != null && bands.length > 1)
+          Group(
+            children: [SwitchRow('所有頻段共用名稱', value: _together, onChanged: (v) => setState(() => _together = v))],
+          ),
+        if (bands != null && _together) Group(children: _identity(bands.first)),
+        for (final b in bands ?? const <_Band>[])
+          Group(
+            title: b.name,
+            children: [
+              SwitchRow('開啟', value: b.enabled, onChanged: (v) => setState(() => b.enabled = v)),
+              if (b.enabled) ...[if (!_together) ..._identity(b), ..._radio(b)],
+            ],
+          ),
+      ],
+      action: '儲存',
+      onAction: _save,
+      loading: bands == null,
+    );
+  }
+}
+
+/// Guest Wi-Fi: its own network, with no way to the devices at home.
+class GuestPage extends StatefulWidget {
+  const GuestPage({super.key, required this.api});
+  final RouterClient api;
+
+  @override
+  State<GuestPage> createState() => _GuestPageState();
+}
+
+class _GuestPageState extends RouterFormState<GuestPage> {
+  final _ssid = TextEditingController(), _key = TextEditingController();
+  bool _on = false, _ready = false;
+  String _encryption = 'psk2', _mode = 'direct';
+  List<String> _encryptions = const ['psk2'];
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback(
+      (_) => run(() async {
+        final w = await widget.api.get('wifi');
+        final g = (w['guest'] as Map).cast<String, dynamic>();
+        _ssid.text = g['ssid'] as String? ?? '';
+        _key.text = g['key'] as String? ?? '';
+        if (!mounted) return;
+        setState(() {
+          _on = g['enabled'] == true;
+          _encryption = g['encryption'] as String? ?? 'psk2';
+          _mode = g['mode'] as String? ?? 'direct';
+          _encryptions = [
+            for (final e in (jsonList(w['radios']).firstOrNull?['encryptions'] as List?) ?? const ['psk2']) e as String,
+          ];
+          _ready = true;
+        });
+      }),
+    );
+  }
+
+  @override
+  void dispose() {
+    _ssid.dispose();
+    _key.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => page(
+    '訪客 Wi-Fi',
+    [
+      Group(
+        footer: '訪客上得到網，但見不到家中的裝置。更改時 Wi-Fi 會短暫中斷。',
+        children: [SwitchRow('開啟', value: _on, onChanged: (v) => setState(() => _on = v))],
+      ),
+      if (_on)
+        Group(
+          children: [
+            FieldRow('名稱', _ssid, maxLength: 32),
+            if (_encryption != 'none') FieldRow('密碼', _key, maxLength: 63),
+            PickRow(
+              '加密',
+              options: {for (final e in _encryptions) e: encryptionNames[e] ?? e},
+              value: _encryption,
+              onChanged: (v) => setState(() => _encryption = v),
+            ),
+            PickRow('上網方式', options: const {'direct': '直連', 'split': '分流', 'vpn': '全局'}, value: _mode, onChanged: (v) => setState(() => _mode = v)),
+          ],
+        ),
+    ],
+    loading: !_ready,
+    action: '儲存',
+    onAction: () => run(
+      () => widget.api.post('guest', {'enabled': _on, 'ssid': _ssid.text.trim(), 'key': _key.text, 'encryption': _encryption, 'mode': _mode}),
+      done: _on ? '訪客 Wi-Fi 已開啟' : '訪客 Wi-Fi 已關閉',
+      close: true,
+    ),
+  );
+}
+
+/// The text of a QR code that joins a phone to a Wi-Fi.
+String wifiQrText(String ssid, String key, String encryption, {bool hidden = false}) {
+  String esc(String s) => s.replaceAllMapped(RegExp(r'[\\;,:"]'), (m) => '\\${m[0]}');
+  final open = encryption == 'none';
+  return 'WIFI:T:${open ? 'nopass' : 'WPA'};S:${esc(ssid)};${open ? '' : 'P:${esc(key)};'}${hidden ? 'H:true;' : ''};';
+}
+
+/// Lets visitors join by scanning.
+class WifiQrPage extends StatefulWidget {
+  const WifiQrPage({super.key, required this.api});
+  final RouterClient api;
+
+  @override
+  State<WifiQrPage> createState() => _WifiQrPageState();
+}
+
+class _WifiQrPageState extends RouterFormState<WifiQrPage> {
+  List<Json>? _nets;
+  int _i = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback(
+      (_) => run(() async {
+        final w = await widget.api.get('wifi');
+        final g = (w['guest'] as Map).cast<String, dynamic>();
+        final nets = <Json>[];
+        for (final r in jsonList(w['radios'])) {
+          if (r['enabled'] == true && !nets.any((n) => n['ssid'] == r['ssid'])) nets.add(r);
+        }
+        if (mounted) setState(() => _nets = [...nets, if (g['enabled'] == true) g]);
+      }),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final nets = _nets ?? const [];
+    final n = nets.elementAtOrNull(_i);
+    final t = Theme.of(context).textTheme;
+    return page('Wi-Fi 二維碼', [
+      if (nets.length > 1)
+        Group(
+          children: [
+            PickRow('Wi-Fi', options: {for (final (i, x) in nets.indexed) i: x['ssid'] as String}, value: _i, onChanged: (v) => setState(() => _i = v)),
+          ],
+        ),
+      if (n == null)
+        const Padding(
+          padding: EdgeInsets.all(40),
+          child: Center(child: Text('Wi-Fi 已關閉')),
+        )
+      else ...[
+        const SizedBox(height: 28),
+        Center(
+          child: Container(
+            padding: const EdgeInsets.all(18),
+            decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(14)),
+            child: CustomPaint(
+              size: const Size.square(230),
+              painter: _QrPainter(wifiQrText(n['ssid'] as String, n['key'] as String? ?? '', n['encryption'] as String, hidden: n['hidden'] == true)),
+            ),
+          ),
+        ),
+        const SizedBox(height: 20),
+        Text(n['ssid'] as String, textAlign: TextAlign.center, style: t.titleLarge),
+        const SizedBox(height: 4),
+        if (n['encryption'] != 'none')
+          SelectableText(
+            n['key'] as String? ?? '',
+            textAlign: TextAlign.center,
+            style: t.bodyLarge?.copyWith(color: Hue.muted),
+          ),
+      ],
+    ], loading: _nets == null);
+  }
+}
+
+class _QrPainter extends CustomPainter {
+  _QrPainter(this.text) : _image = QrImage(QrCode(payload: QrPayload.fromString(text)));
+  final String text;
+  final QrImage _image;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final n = _image.moduleCount, m = size.width / n;
+    final p = Paint()
+      ..color = Colors.black
+      ..isAntiAlias = false;
+    for (var y = 0; y < n; y++) {
+      for (var x = 0; x < n; x++) {
+        if (_image.isDark(y, x)) canvas.drawRect(Rect.fromLTWH(x * m, y * m, m + .4, m + .4), p);
+      }
+    }
+  }
+
+  @override
+  bool shouldRepaint(_QrPainter old) => old.text != text;
+}

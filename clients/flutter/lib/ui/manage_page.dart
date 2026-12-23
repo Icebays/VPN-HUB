@@ -72,11 +72,7 @@ class ManagePage extends StatelessWidget {
                       title: Text(r.name),
                       subtitle: Text('${r.host} · 已配對'),
                       trailing: const Icon(Icons.chevron_right),
-                      onTap: () => Navigator.of(context).push(
-                        MaterialPageRoute<void>(
-                          builder: (_) => RouterPage(controller: controller, router: r),
-                        ),
-                      ),
+                      onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => routerPage(controller, r))),
                     ),
                   if (controller.routers.isEmpty)
                     ListTile(
@@ -88,9 +84,14 @@ class ManagePage extends StatelessWidget {
                   if (unpaired)
                     ListTile(
                       leading: Icon(Icons.link, color: Hue.accent),
-                      title: Text('配對「${lan.name}」'),
-                      subtitle: Text('已在這個網絡找到（${lan.host}），用路由器管理密碼配對'),
-                      onTap: () => showPairDialog(context, controller, lan),
+                      title: Text(lan.setup ? '設定新路由器' : '配對「${lan.name}」'),
+                      subtitle: Text(lan.setup ? (lan.model.isEmpty ? lan.host : lan.model) : '已在這個網絡找到（${lan.host}），用路由器管理密碼配對'),
+                      onTap: () async {
+                        final r = await showPairDialog(context, controller, lan);
+                        if (r != null && lan.setup && context.mounted) {
+                          await Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => routerPage(controller, r)));
+                        }
+                      },
                     )
                   else if (controller.routers.isEmpty)
                     ListTile(

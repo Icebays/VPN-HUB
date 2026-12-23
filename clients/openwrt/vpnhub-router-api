@@ -291,14 +291,14 @@ import)
 	need_auth
 	if [ "$REQUEST_METHOD" = POST ]; then
 		json_get_var link link
-		case "$link" in vpnhub://import\?*|http*://*/s/*) ;; *) fail "400 Bad Request" "連結無效：要係 vpnhub:// 或者 https://…/s/… 開頭" ;; esac
-		[ "$(jsonfilter -i "$RUN/import.json" -e '@.state' 2>/dev/null)" = running ] && pidof vpnhub-client >/dev/null && fail "409 Conflict" "上一次導入仲進行緊"
+		case "$link" in vpnhub://import\?*|http*://*/s/*) ;; *) fail "400 Bad Request" "連結無效，要以 vpnhub:// 開頭" ;; esac
+		[ "$(jsonfilter -i "$RUN/import.json" -e '@.state' 2>/dev/null)" = running ] && pidof vpnhub-client >/dev/null && fail "409 Conflict" "上一次導入還未完成"
 		printf '{"state":"running","error":""}\n' > "$RUN/import.json"
 		( $CLIENT import-safe "$link" </dev/null >/dev/null 2>&1 & )
 	fi
 	reply "200 OK" "$(cat "$RUN/import.json" 2>/dev/null || echo '{"state":"none","error":""}')"
 	;;
-system|wifi|guest|confirm|device_net|default_mode|services|ports|ddns|diagnose|fix|reboot|backup|restore|notices)
+system|wan|wifi|guest|confirm|device_net|default_mode|services|ports|ddns|diagnose|fix|reboot|backup|restore|notices)
 	need_auth
 	router "$op"
 	;;
