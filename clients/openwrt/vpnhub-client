@@ -102,16 +102,23 @@ secret() {
 	cat "$CONF_DIR/api_secret"
 }
 
-pin_opts() { [ -n "$PIN" ] && echo "-k --pinnedpubkey sha256//$PIN"; }
+# hub_curl: curl to the hub with its pinned certificate. A hub that got a
+# certificate of its own since (exit 90: another key) must pass the
+# ordinary check instead.
+hub_curl() {
+	[ -n "$PIN" ] || { curl "$@"; return; }
+	hc=$(curl -k --pinnedpubkey "sha256//$PIN" "$@"); rc=$?
+	if [ $rc = 90 ]; then hc=$(curl "$@"); rc=$?; fi
+	[ -z "$hc" ] || printf '%s\n' "$hc"
+	return $rc
+}
 
 fetch() { # fetch <url> <out>
-	# shellcheck disable=SC2046
-	curl -fsS --max-time 20 $(pin_opts) -A "vpnhub-openwrt" -o "$2" "$1"
+	hub_curl -fsS --max-time 20 -A "vpnhub-openwrt" -o "$2" "$1"
 }
 
 hub_post() { # hub_post <path> <json>: prints the response
-	# shellcheck disable=SC2046
-	curl -fsS --max-time 15 $(pin_opts) -A "vpnhub-openwrt" -H 'Content-Type: application/json' -d "$2" "$SUB_URL/$1"
+	hub_curl -fsS --max-time 15 -A "vpnhub-openwrt" -H 'Content-Type: application/json' -d "$2" "$SUB_URL/$1"
 }
 
 api() { # api <method> <path> [json]
@@ -955,12 +962,10 @@ hub_req() { # hub_req <GET|PUT> <path> [json]: prints the body; the hub's error 
 	mkdir -p "$RUN"
 	out=$RUN/hub.$$
 	if [ -n "$3" ]; then
-		# shellcheck disable=SC2046
-		code=$(curl -sS --max-time 45 $(pin_opts) -A vpnhub-openwrt -X "$1" -H 'Content-Type: application/json' \
+		code=$(hub_curl -sS --max-time 45 -A vpnhub-openwrt -X "$1" -H 'Content-Type: application/json' \
 			--data "$3" -o "$out" -w '%{http_code}' "$SUB_URL/$2" 2>/dev/null)
 	else
-		# shellcheck disable=SC2046
-		code=$(curl -sS --max-time 45 $(pin_opts) -A vpnhub-openwrt -X "$1" -o "$out" -w '%{http_code}' "$SUB_URL/$2" 2>/dev/null)
+		code=$(hub_curl -sS --max-time 45 -A vpnhub-openwrt -X "$1" -o "$out" -w '%{http_code}' "$SUB_URL/$2" 2>/dev/null)
 	fi
 	if [ "${code:-000}" -lt 200 ] 2>/dev/null || [ "${code:-000}" -ge 300 ] 2>/dev/null || [ "${code:-000}" = 000 ]; then
 		msg=$(jsonfilter -i "$out" -e '@.error' 2>/dev/null)

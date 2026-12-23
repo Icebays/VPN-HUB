@@ -19,6 +19,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"golang.org/x/crypto/acme/autocert"
@@ -46,6 +47,11 @@ type Server struct {
 	limMu sync.Mutex
 	fails map[string]*failure
 	pend  pendingStore
+
+	started  atomic.Pointer[core.PanelSettings] // what the listener started with
+	selfMu   sync.Mutex
+	selfPEM  string
+	selfCert *tls.Certificate
 }
 
 type failure struct {
@@ -115,6 +121,9 @@ func (s *Server) registerAPI(api *http.ServeMux, wrap func(http.HandlerFunc) htt
 	api.HandleFunc("POST /api/rotate", wrap(s.handleRotate))
 	api.HandleFunc("GET /api/settings", wrap(s.handleSettingsGet))
 	api.HandleFunc("PUT /api/settings", wrap(s.handleSettingsPut))
+	api.HandleFunc("GET /api/tls", wrap(s.handleTLSGet))
+	api.HandleFunc("PUT /api/tls", wrap(s.handleTLSPut))
+	api.HandleFunc("DELETE /api/tls", wrap(s.handleTLSDelete))
 	api.HandleFunc("POST /api/password", wrap(s.handlePassword))
 	api.HandleFunc("POST /api/admin-password", wrap(s.handleAdminPasswordReset))
 	api.HandleFunc("GET /api/reports", wrap(s.handleReports))
@@ -186,6 +195,8 @@ func securityHeaders(h http.Handler) http.Handler {
 // ListenAndServe serves until ctx is cancelled.
 func (s *Server) ListenAndServe(ctx context.Context) error {
 	set := s.settings()
+	started := set.Panel
+	s.started.Store(&started)
 	srv := &http.Server{
 		Addr:              set.Panel.Listen,
 		Handler:           s.Handler(),
@@ -202,7 +213,7 @@ func (s *Server) ListenAndServe(ctx context.Context) error {
 
 	// TLS modes share the port with plain HTTP from trusted proxies
 	// (Cloudflare "Flexible", nginx proxy_pass http://...).
-	serveTLS := func(certFile, keyFile string) error {
+	serveTLS := func() error {
 		ln, err := net.Listen("tcp", srv.Addr)
 		if err != nil {
 			return err
@@ -220,7 +231,7 @@ func (s *Server) ListenAndServe(ctx context.Context) error {
 			_ = plain.Close()
 			_ = split.Close()
 		}()
-		return srv.ServeTLS(split.tls, certFile, keyFile)
+		return srv.ServeTLS(split.tls, "", "")
 	}
 
 	var err error
@@ -228,9 +239,6 @@ func (s *Server) ListenAndServe(ctx context.Context) error {
 	case "off", "none", "":
 		log.Printf("panel: http://%s%s/", hostForLog(set), set.Panel.Path)
 		err = srv.ListenAndServe()
-	case "file":
-		log.Printf("panel: https://%s%s/", hostForLog(set), set.Panel.Path)
-		err = serveTLS(set.Panel.CertFile, set.Panel.KeyFile)
 	case "acme":
 		if set.Panel.Domain == "" {
 			return errors.New("panel.tls=acme requires panel.domain")
@@ -248,18 +256,27 @@ func (s *Server) ListenAndServe(ctx context.Context) error {
 			}
 		}()
 		srv.TLSConfig = m.TLSConfig()
+		srv.TLSConfig.GetCertificate = func(h *tls.ClientHelloInfo) (*tls.Certificate, error) {
+			if s.settings().Panel.TLS != "acme" { // changed in the panel since
+				return s.panelCertificate(h)
+			}
+			return m.GetCertificate(h)
+		}
 		log.Printf("panel: https://%s%s/", set.Panel.Domain, set.Panel.Path)
-		err = serveTLS("", "")
-	default: // self-signed
+		err = serveTLS()
+	default: // "self-signed" or "file": switched while running
+		srv.TLSConfig = &tls.Config{GetCertificate: s.panelCertificate, MinVersion: tls.VersionTLS12}
 		var keys core.ServerKeys
 		s.Hub.Store.Read(func(_ *core.Settings, st *core.State) { keys = st.Keys })
-		cert, cerr := tls.X509KeyPair([]byte(keys.PanelCertPEM), []byte(keys.PanelKeyPEM))
-		if cerr != nil {
-			return cerr
-		}
-		srv.TLSConfig = &tls.Config{Certificates: []tls.Certificate{cert}, MinVersion: tls.VersionTLS12}
 		log.Printf("panel: https://%s%s/ (self-signed, sha256 %s)", hostForLog(set), set.Panel.Path, keys.PanelCertSHA256)
-		err = serveTLS("", "")
+		if set.Panel.TLS == "file" {
+			if c, cerr := loadOwnCert(set); cerr != nil {
+				log.Printf("panel: own certificate not used: %v", cerr)
+			} else {
+				log.Printf("panel: own certificate for %s, valid until %s", strings.Join(certNames(c.leaf), ", "), c.leaf.NotAfter.Format("2006-01-02"))
+			}
+		}
+		err = serveTLS()
 	}
 	if errors.Is(err, http.ErrServerClosed) {
 		return nil

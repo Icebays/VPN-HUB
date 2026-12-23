@@ -14,7 +14,7 @@
 
 1. 新增 DNS 記錄 `vpn.example.com`，指向伺服器 IP，並開啟代理（橙色雲）。
 2. 面板端口要用 Cloudflare 支援的端口：HTTPS 可用 443、2053、2083、2087、2096、**8443**（預設值）。
-3. SSL/TLS 模式選 **Full**。自簽證書也可以；不要選 Full (strict)，除非面板使用 `acme` 或自己的證書。
+3. SSL/TLS 模式選 **Full**。自簽證書也可以；不要選 Full (strict)，除非面板使用 `acme` 或自己的證書（在「設定 → TLS / SSL 證書」貼上或上載，Cloudflare Origin 證書也可以）。
 4. 在面板設定「對外訂閱網址」填 `https://vpn.example.com:8443`，訂閱鏈接和二維碼就會用這個網址。
 5. 如有開啟 Rocket Loader，面板的腳本已標示略過，無需理會。
 
