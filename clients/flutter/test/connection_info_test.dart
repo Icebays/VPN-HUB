@@ -56,6 +56,8 @@ Future<ConnectionInfo> settled(ConnectionWatch w) async {
   return w.info;
 }
 
+String way(ConnectionWatch w) => [for (final s in w.path) '${s.kind}${s.leg == null ? '' : ' ${s.leg!.name}'}'].join(' > ');
+
 void main() {
   test('the trace gives the address and the country', () {
     final s = parseTrace(answer)!;
@@ -74,6 +76,7 @@ void main() {
     expect(i.lan, '192.168.1.20'); // Not the tunnel's or the SIM's.
     expect((i.up, i.down), (null, null));
     expect(asked, [null]); // Asked once, not on every poll.
+    expect(way(w), 'device plain > network plain > web > host'); // Nothing goes to the host.
   });
 
   test('on: the exit is asked through the VPN', () async {
@@ -84,6 +87,14 @@ void main() {
     expect(i.exit, (ip: '192.0.2.77', country: 'KR'));
     expect(i.own.ip, '198.51.100.24');
     expect(asked.toSet(), {null, c.settings.mixedPort});
+    c.autoNode = 'hy2';
+    expect(way(w), 'device sealed > network sealed > host plain > exit plain > web');
+    expect(w.path[1].note, 'Hysteria2');
+
+    // Through Multi Hop, then with the host itself as the way out.
+    expect([for (final s in i.path(on: true, hopping: true)) s.leg?.name], ['sealed', 'sealed', 'hop', 'plain', null]);
+    i.exit = i.host;
+    expect(way(w), 'device sealed > network sealed > host plain > web');
   });
 
   test("iPhone: never shows the VPN's address as this network's", () async {

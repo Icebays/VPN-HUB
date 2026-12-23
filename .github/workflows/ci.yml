@@ -210,6 +210,7 @@ jobs:
       # stops, which stalls the upload.
       - name: Stop the simulators
         if: always()
+        continue-on-error: true
         timeout-minutes: 3
         run: |
           xcrun simctl shutdown all || true

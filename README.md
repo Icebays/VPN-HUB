@@ -202,7 +202,7 @@
 <table>
 <tr>
 <td align="center"><img src="docs/screenshots/app/android-home.png" width="260"><br>已受保護（深色模式）</td>
-<td align="center"><img src="docs/screenshots/app/android-status.png" width="260"><br>按左上角的狀態：原地放大，顯示 IP、地區和速度</td>
+<td align="center"><img src="docs/screenshots/app/android-status.png" width="260"><br>按左上角的狀態：原地放大，用一條線顯示流量經過哪裏</td>
 <td align="center"><img src="docs/screenshots/app/android-settings.png" width="260"><br>設定</td>
 </tr>
 </table>

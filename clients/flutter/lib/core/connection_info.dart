@@ -3,6 +3,7 @@ import 'dart:io';
 
 import '../controller.dart';
 import '../geo.dart';
+import '../i18n.dart';
 import '../models.dart';
 import 'diagnosis.dart';
 import 'vpn_core.dart';
@@ -12,6 +13,27 @@ final tunnelName = RegExp(r'^(tun|utun|sing|wg|ppp-vpn|vpnhub)');
 
 /// An address and where it is: a country (ISO 3166), if known.
 typedef Address = ({String? ip, String? country});
+
+/// How traffic goes on from a stop of the path: inside the VPN's
+/// encryption, on through Multi Hop, or as it is.
+enum Leg { sealed, hop, plain }
+
+/// One stop on the way of this device's traffic, first to last.
+class Stop {
+  const Stop(this.kind, this.title, {this.address, this.leg, this.note});
+
+  /// `device`, `network`, `host`, `exit` or `web`.
+  final String kind;
+  final String title;
+
+  /// Null where there is none to show (the internet).
+  final Address? address;
+
+  /// The way to the next stop, and what to write beside it; null at the
+  /// end, and for a host traffic does not go through now.
+  final Leg? leg;
+  final String? note;
+}
 
 /// What the card behind the state chip on the map shows.
 class ConnectionInfo {
@@ -30,12 +52,54 @@ class ConnectionInfo {
   /// Still looking addresses up.
   bool loading = false;
 
-  Map<String, Object?> toJson() {
-    Map<String, Object?>? address(Address? a) =>
-        a == null ? null : {'ip': a.ip, 'country': a.country, 'place': a.country == null ? null : World.loaded?.countryName(Spot(country: a.country))};
-    return {'host': address(host), 'exit': address(exit), 'own': address(own), 'lan': lan, 'up': up, 'down': down, 'loading': loading};
+  /// The way the traffic goes now. While off, the host comes last, by
+  /// itself: nothing goes there.
+  List<Stop> path({required bool on, bool hopping = false, String? line}) {
+    final device = (ip: lan, country: null);
+    if (!on) {
+      return [
+        Stop('device', tr('這部裝置'), address: device, leg: Leg.plain),
+        Stop('network', tr('本機網絡 IP'), address: own, leg: Leg.plain, note: tr('直連')),
+        Stop('web', tr('互聯網')),
+        Stop('host', tr('主機 IP'), address: host),
+      ];
+    }
+    // Without an exit elsewhere, the host is where traffic comes out.
+    final same = !hopping && exit?.ip != null && exit?.ip == host.ip;
+    return [
+      Stop('device', tr('這部裝置'), address: device, leg: Leg.sealed),
+      Stop('network', tr('本機網絡 IP'), address: own, leg: Leg.sealed, note: line),
+      if (same)
+        Stop('host', tr('主機和出口 IP'), address: host, leg: Leg.plain)
+      else ...[
+        Stop('host', tr('主機 IP'), address: host, leg: hopping ? Leg.hop : Leg.plain, note: hopping ? tr('多跳') : null),
+        Stop('exit', tr('出口 IP'), address: exit, leg: Leg.plain),
+      ],
+      Stop('web', tr('互聯網')),
+    ];
   }
+
+  Map<String, Object?> toJson(List<Stop> path) => {
+    'path': [
+      for (final s in path)
+        {
+          'kind': s.kind,
+          'title': s.title,
+          'ip': s.address?.ip,
+          'country': s.address?.country,
+          'place': placeName(s.address?.country),
+          'leg': s.leg?.name,
+          'note': s.note,
+        },
+    ],
+    'up': up,
+    'down': down,
+    'loading': loading,
+  };
 }
+
+/// The country's name in the language in use, once the map is loaded.
+String? placeName(String? country) => country == null ? null : World.loaded?.countryName(Spot(country: country)) ?? country;
 
 /// Keeps a [ConnectionInfo] while something asks for it: call [poll] about
 /// every second; it stops by itself a few seconds after the last call.
@@ -66,6 +130,18 @@ class ConnectionWatch {
     _watchTraffic();
     unawaited(_refresh());
     return info;
+  }
+
+  /// The way traffic goes now, for the card.
+  List<Stop> get path {
+    final line = _node;
+    return info.path(on: c.connected, hopping: c.hopping, line: line == null ? null : NodeInfo.protoLabel(line.proto));
+  }
+
+  /// The line in use.
+  NodeInfo? get _node {
+    final tag = c.selectedNode == null || c.selectedNode == 'auto' ? c.autoNode : c.selectedNode;
+    return c.active?.nodes.where((n) => n.tag == tag).firstOrNull;
   }
 
   void stop() {
@@ -125,8 +201,7 @@ class ConnectionWatch {
   /// The address of the line in use: servers may be behind a name.
   Future<void> _host() async {
     final p = c.active;
-    final tag = c.selectedNode == null || c.selectedNode == 'auto' ? c.autoNode : c.selectedNode;
-    final node = p?.nodes.where((n) => n.tag == tag).firstOrNull ?? p?.nodes.firstOrNull;
+    final node = _node ?? p?.nodes.firstOrNull;
     final name = node?.host ?? (p == null ? null : Uri.tryParse(p.subUrl)?.host);
     final country = p?.location?.country;
     if (name == _hostName) {

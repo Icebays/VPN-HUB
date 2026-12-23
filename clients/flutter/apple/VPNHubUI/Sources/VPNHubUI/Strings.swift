@@ -1157,9 +1157,9 @@ App 會顯示「找到新路由器」，按「開始設定」。	App 会显示�
 主機 IP	主机 IP	主機 IP	Host IP
 出口 IP	出口 IP	出口 IP	Exit IP
 本機網絡 IP	本机网络 IP	本機網絡 IP	This network's IP
-內網 IP	内网 IP	內網 IP	Local IP
 查詢中…	查询中…	查緊…	Looking up…
 查不到	查不到	查唔到	Not found
 收起	收起	收起	Close
 顯示連接資料	显示连接信息	睇連線資料	Show connection details
+主機和出口 IP	主机和出口 IP	主機和出口 IP	Host and exit IP
 """#

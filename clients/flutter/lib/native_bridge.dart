@@ -243,7 +243,7 @@ class NativeBridge {
         final p = await c.importLink(link);
         return tr('已導入：{}', [p.name]);
       case 'connectionInfo':
-        return c.watch.poll().toJson();
+        return c.watch.poll().toJson(c.watch.path);
       case 'selectNode':
         await c.selectNode(a['tag'] as String);
       case 'hopExits':

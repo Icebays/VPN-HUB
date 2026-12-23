@@ -323,12 +323,33 @@ public final class DemoBackend: Backend {
             push()
         case "connectionInfo":
             let on = status == "connected", away = hop && !hopExit.isEmpty
-            let host: [String: Any] = ["ip": "203.0.113.10", "country": "HK", "place": "香港"]
-            var r: [String: Any] = [
-                "host": host, "own": ["ip": "198.51.100.24", "country": "GB", "place": "英國"], "lan": "192.168.1.20", "loading": false,
+            func stop(_ kind: String, _ title: String, _ ip: String? = nil, _ country: String? = nil, _ place: String? = nil, leg: String? = nil, note: String? = nil) -> [String: Any] {
+                var r: [String: Any] = ["kind": kind, "title": title]
+                r["ip"] = ip
+                r["country"] = country
+                r["place"] = place
+                r["leg"] = leg
+                r["note"] = note
+                return r
+            }
+            let first = on ? "sealed" : "plain"
+            var path = [
+                stop("device", L("這部裝置"), "192.168.1.20", leg: first),
+                stop("network", L("本機網絡 IP"), "198.51.100.24", "GB", "英國", leg: first, note: on ? "VLESS-Reality" : L("直連")),
             ]
+            let web = stop("web", L("互聯網"))
+            if !on {
+                path += [web, stop("host", L("主機 IP"), "203.0.113.10", "HK", "香港")]
+            } else if away {
+                path += [
+                    stop("host", L("主機 IP"), "203.0.113.10", "HK", "香港", leg: "hop", note: L("多跳")),
+                    stop("exit", L("出口 IP"), "192.0.2.77", "KR", "南韓", leg: "plain"), web,
+                ]
+            } else {
+                path += [stop("host", L("主機和出口 IP"), "203.0.113.10", "HK", "香港", leg: "plain"), web]
+            }
+            var r: [String: Any] = ["path": path, "loading": false]
             if on {
-                r["exit"] = away ? ["ip": "192.0.2.77", "country": "KR", "place": "南韓"] : host
                 r["down"] = 2_411_724 + Int.random(in: 0...200_000)
                 r["up"] = 222_208 + Int.random(in: 0...20_000)
             }

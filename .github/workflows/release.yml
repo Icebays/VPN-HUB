@@ -221,6 +221,11 @@ jobs:
           mkdir -p out/Payload
           cp -R build/ios/iphoneos/Runner.app out/Payload/
           (cd out && zip -qry VPN-HUB-Client-iOS-unsigned.ipa Payload)
+      # Before the simulator: a slow one must not cost the release its IPA.
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ios
+          path: clients/flutter/out/*.ipa
       # The SwiftUI screens get their state from the Dart side: check that
       # the real app shows it (simulator, debug build; no VPN there).
       - name: Smoke test in the simulator
@@ -246,6 +251,7 @@ jobs:
       # it (artifact upload, the Flutter cache) can stall for hours.
       - name: Stop the simulator
         if: always()
+        continue-on-error: true
         timeout-minutes: 3
         run: |
           xcrun simctl shutdown all || true
@@ -256,10 +262,6 @@ jobs:
           name: smoke-ios
           path: clients/flutter/smoke/
           if-no-files-found: ignore
-      - uses: actions/upload-artifact@v4
-        with:
-          name: ios
-          path: clients/flutter/out/*.ipa
 
   macos:
     name: macOS app

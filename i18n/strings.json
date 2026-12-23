@@ -5779,11 +5779,6 @@
 "本機網絡 IP",
 "This network's IP"
 ],
-"內網 IP": [
-"内网 IP",
-"",
-"Local IP"
-],
 "查詢中…": [
 "查询中…",
 "查緊…",
@@ -5803,5 +5798,10 @@
 "显示连接信息",
 "睇連線資料",
 "Show connection details"
+],
+"主機和出口 IP": [
+"主机和出口 IP",
+"",
+"Host and exit IP"
 ]
 }

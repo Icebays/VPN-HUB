@@ -5,55 +5,74 @@ import SwiftUI
 struct MapChips: View {
     @Binding var sheet: PanelSheet?
     var margins: EdgeInsets
-    /// Closed, unless a screenshot run asks (`-statusCard YES`).
-    @State private var open = UserDefaults.standard.bool(forKey: "statusCard")
+    @Binding var open: Bool
+
+    /// Closed at first, unless a screenshot run asks (`-statusCard YES`).
+    static var openAtStart: Bool { UserDefaults.standard.bool(forKey: "statusCard") }
 
     var body: some View {
-        ZStack(alignment: .top) {
-            if open {
-                // A tap anywhere else closes it.
-                Color.clear
-                    .contentShape(Rectangle())
-                    .onTapGesture { toggle() }
-                    .accessibilityHidden(true)
+        HStack(alignment: .top, spacing: 8) {
+            StatusCard(open: open) { toggleStatus($open) }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            if !open {
+                // Its room first; the state shortens itself to fit.
+                LineChip { sheet = .lines }
+                    .layoutPriority(1)
+                    .transition(.opacity)
             }
-            HStack(alignment: .top, spacing: 8) {
-                StatusCard(open: open, toggle: toggle)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                if !open {
-                    // Its room first; the state shortens itself to fit.
-                    LineChip { sheet = .lines }
-                        .layoutPriority(1)
-                        .transition(.opacity)
-                }
-            }
-            .padding(margins)
         }
+        .padding(margins)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-    }
-
-    private func toggle() {
-        tapFeedback()
-        withAnimation(.spring(response: 0.38, dampingFraction: 0.84)) { open.toggle() }
     }
 }
 
-/// An address and where it is.
-struct AddressInfo: Equatable {
-    var ip, country, place: String?
+private func toggleStatus(_ open: Binding<Bool>) {
+    tapFeedback()
+    withAnimation(.spring(response: 0.38, dampingFraction: 0.84)) { open.wrappedValue.toggle() }
+}
+
+extension View {
+    /// While the state card is open, a tap on this (the map) closes it.
+    func closesStatusCard(_ open: Binding<Bool>) -> some View {
+        overlay {
+            if open.wrappedValue {
+                Color.clear
+                    .contentShape(Rectangle())
+                    .onTapGesture { toggleStatus(open) }
+                    .accessibilityHidden(true)
+            }
+        }
+    }
+}
+
+/// One stop on the way of this device's traffic, as the Dart side has it.
+struct PathStop: Equatable, Identifiable {
+    /// How traffic goes on to the next stop: inside the VPN's encryption,
+    /// on through Multi Hop, or as it is.
+    enum Leg: String { case sealed, hop, plain }
+
+    /// `device`, `network`, `host`, `exit` or `web`.
+    var kind: String
+    var title: String
+    var ip, country, place, note: String?
+    var leg: Leg?
+    var id: String { kind }
 
     init?(_ v: Any?) {
-        guard let d = v as? [String: Any] else { return nil }
+        guard let d = v as? [String: Any], let kind = d["kind"] as? String else { return nil }
+        self.kind = kind
+        title = d["title"] as? String ?? ""
         ip = d["ip"] as? String
         country = d["country"] as? String
         place = d["place"] as? String
+        note = d["note"] as? String
+        leg = (d["leg"] as? String).flatMap(Leg.init(rawValue:))
     }
 }
 
 /// What the open card shows; asked for every second while it is open.
 struct ConnectionInfo: Equatable {
-    var host, exit, own: AddressInfo?
-    var lan: String?
+    var path: [PathStop] = []
     var up, down: Int?
     var loading = true
 
@@ -61,10 +80,7 @@ struct ConnectionInfo: Equatable {
 
     init(_ v: Any?) {
         let d = v as? [String: Any] ?? [:]
-        host = AddressInfo(d["host"])
-        exit = AddressInfo(d["exit"])
-        own = AddressInfo(d["own"])
-        lan = d["lan"] as? String
+        path = (d["path"] as? [Any] ?? []).compactMap { PathStop($0) }
         up = (d["up"] as? NSNumber)?.intValue
         down = (d["down"] as? NSNumber)?.intValue
         loading = d["loading"] as? Bool ?? false
@@ -72,7 +88,8 @@ struct ConnectionInfo: Equatable {
 }
 
 /// Where traffic is seen from: the device's country while off, the host's
-/// once connected. Open, also the addresses and the speed.
+/// once connected. Open, also a line through every stop of the traffic, as
+/// Tor Browser shows its circuit, and the speed.
 struct StatusCard: View {
     @EnvironmentObject var model: AppModel
     let open: Bool
@@ -127,58 +144,25 @@ struct StatusCard: View {
         .glassBackground(RoundedRectangle(cornerRadius: open ? 28 : 20, style: .continuous))
         .task(id: open) {
             while open, !Task.isCancelled {
-                info = await model.connectionInfo()
+                let new = await model.connectionInfo()
+                // Stops come and go as the VPN does.
+                withAnimation(info.path.isEmpty ? nil : .easeOut(duration: 0.25)) { info = new }
                 try? await Task.sleep(nanoseconds: 1_000_000_000)
             }
         }
     }
 
     private var details: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            line(L("主機 IP"), info.host)
-            line(L("出口 IP"), info.exit, none: model.state.phase == .on ? nil : L("未連接"))
-            line(L("本機網絡 IP"), info.own)
-            if let lan = info.lan {
-                row(L("內網 IP"), lan, nil) {
-                    Image(systemName: "house").foregroundStyle(.secondary).frame(width: 28)
-                }
+        VStack(alignment: .leading, spacing: 0) {
+            ForEach(info.path) { stop in
+                StopRow(stop: stop, loading: info.loading).transition(.opacity)
             }
-            Divider()
+            Divider().padding(.vertical, 10)
             HStack {
                 speed("arrow.down", L("下載"), info.down)
                 speed("arrow.up", L("上載"), info.up)
             }
         }
-    }
-
-    private func line(_ title: String, _ a: AddressInfo?, none: String? = nil) -> some View {
-        row(title, a?.ip, a?.place ?? a?.country, none: none ?? (info.loading ? L("查詢中…") : L("查不到"))) {
-            FlagView(code: a?.country)
-        }
-    }
-
-    private func row(_ title: String, _ ip: String?, _ place: String?, none: String = "", @ViewBuilder icon: () -> some View) -> some View {
-        HStack(spacing: 12) {
-            icon()
-            VStack(alignment: .leading, spacing: 1) {
-                HStack {
-                    Text(title).foregroundStyle(.secondary)
-                    Spacer(minLength: 8)
-                    if let place { Text(place).lineLimit(1) }
-                }
-                .font(.caption)
-                if let ip {
-                    Text(ip)
-                        .font(.subheadline.weight(.semibold).monospacedDigit())
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.55)
-                        .textSelection(.enabled)
-                } else {
-                    Text(none).font(.subheadline).foregroundStyle(.secondary)
-                }
-            }
-        }
-        .accessibilityElement(children: .combine)
     }
 
     private func speed(_ symbol: String, _ title: String, _ n: Int?) -> some View {
@@ -191,5 +175,125 @@ struct StatusCard: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .combine)
+    }
+}
+
+/// One stop, with the line down to the next one.
+private struct StopRow: View {
+    let stop: PathStop
+    let loading: Bool
+
+    private static let rail: CGFloat = 28
+    private var small: Bool { stop.kind == "device" || stop.kind == "web" }
+    /// A host that nothing goes through now stands apart from the path.
+    private var aside: Bool { stop.kind == "host" && stop.leg == nil }
+    private var colour: Color {
+        switch stop.leg {
+        case .sealed: return .green
+        case .hop: return Color(red: 0.49, green: 0.42, blue: 0.95)
+        default: return .secondary
+        }
+    }
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 12) {
+            VStack(spacing: 3) {
+                icon
+                    .frame(width: Self.rail, height: 21)
+                    .padding(.top, small ? 0 : 7)
+                    .opacity(aside ? 0.55 : 1)
+                if let leg = stop.leg {
+                    LegLine(colour: colour, dashed: leg == .plain)
+                        .frame(width: Self.rail)
+                        .frame(maxHeight: .infinity)
+                        .padding(.bottom, 3)
+                }
+            }
+            VStack(alignment: .leading, spacing: 0) {
+                if small {
+                    HStack {
+                        Text(stop.title).font(.subheadline)
+                        Spacer(minLength: 8)
+                        if let ip = stop.ip {
+                            Text(ip).font(.footnote.monospacedDigit()).lineLimit(1).textSelection(.enabled)
+                        }
+                    }
+                    .frame(minHeight: 21)
+                } else {
+                    HStack {
+                        Text(stop.title).foregroundStyle(.secondary)
+                        Spacer(minLength: 8)
+                        if let place = stop.place { Text(place).lineLimit(1).foregroundStyle(aside ? .secondary : .primary) }
+                    }
+                    .font(.caption)
+                    if let ip = stop.ip {
+                        Text(ip)
+                            .font(.subheadline.weight(.semibold).monospacedDigit())
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.55)
+                            .foregroundStyle(aside ? .secondary : .primary)
+                            .textSelection(.enabled)
+                    } else {
+                        Text(loading ? L("查詢中…") : L("查不到")).font(.subheadline).foregroundStyle(.secondary)
+                    }
+                }
+                if let note = stop.note, stop.leg != nil {
+                    Text(note)
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(colour)
+                        .padding(.vertical, 6)
+                } else if stop.leg != nil {
+                    Color.clear.frame(height: 14)
+                }
+            }
+        }
+        .fixedSize(horizontal: false, vertical: true)
+        .padding(.top, aside ? 14 : 0)
+        .accessibilityElement(children: .combine)
+    }
+
+    @ViewBuilder private var icon: some View {
+        switch stop.kind {
+        case "device":
+            #if os(macOS)
+            Image(systemName: "laptopcomputer")
+            #else
+            Image(systemName: UIDevice.current.userInterfaceIdiom == .pad ? "ipad" : "iphone")
+            #endif
+        case "web": Image(systemName: "globe")
+        default: FlagView(code: stop.country)
+        }
+    }
+}
+
+/// The line from one stop to the next, with a light running down it: whole
+/// inside the VPN, dashed where traffic goes as it is.
+private struct LegLine: View {
+    let colour: Color
+    let dashed: Bool
+    @Environment(\.accessibilityReduceMotion) private var still
+
+    var body: some View {
+        TimelineView(.animation(minimumInterval: 1.0 / 30, paused: still)) { tl in
+            Canvas { ctx, size in
+                let x = size.width / 2
+                var line = Path()
+                line.move(to: CGPoint(x: x, y: 1.5))
+                line.addLine(to: CGPoint(x: x, y: max(1.5, size.height - 1.5)))
+                ctx.stroke(
+                    line, with: .color(colour.opacity(dashed ? 0.6 : 1)),
+                    style: StrokeStyle(lineWidth: 2.2, lineCap: .round, dash: dashed ? [0.5, 5] : [])
+                )
+                if still { return }
+                // The same pace on every leg, so that it reads as one stream.
+                let v = tl.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 1.5) / 1.5
+                let y = size.height * v, fade = sin(Double.pi * v)
+                ctx.fill(Path(ellipseIn: CGRect(x: x - 5, y: y - 5, width: 10, height: 10)), with: .color(colour.opacity(0.28 * fade)))
+                let dot = Path(ellipseIn: CGRect(x: x - 2.6, y: y - 2.6, width: 5.2, height: 5.2))
+                ctx.fill(dot, with: .color(colour.opacity(fade)))
+                ctx.fill(dot, with: .color(.white.opacity(0.5 * fade)))
+            }
+        }
+        .accessibilityHidden(true)
     }
 }

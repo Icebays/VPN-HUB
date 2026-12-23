@@ -1,18 +1,21 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 
 import '../controller.dart';
 import '../core/connection_info.dart';
-import '../geo.dart';
 import '../i18n.dart';
 import 'flag.dart';
+import 'plat.dart';
+import 'router_rules.dart' show hopColour;
 import 'settings_kit.dart' show bytesText;
 import 'theme.dart';
 
 /// The state at the top left of the map. A tap grows it, in place, into a
-/// card with the addresses and the speed; another tap shrinks it back.
+/// card: a line through every stop of the traffic, with their addresses,
+/// and the speed. Another tap shrinks it back.
 class StatusCard extends StatelessWidget {
   const StatusCard({
     super.key,
@@ -45,7 +48,7 @@ class StatusCard extends StatelessWidget {
       curve: Curves.easeOutCubic,
       clipBehavior: Clip.antiAlias,
       decoration: BoxDecoration(
-        color: Hue.card.withValues(alpha: open ? .97 : .9),
+        color: Hue.card.withValues(alpha: open ? 1 : .9),
         borderRadius: BorderRadius.circular(open ? 20 : 12),
         border: Border.all(color: Hue.line),
         boxShadow: [if (open) BoxShadow(color: Colors.black.withValues(alpha: .16), blurRadius: 24, offset: const Offset(0, 8))],
@@ -101,7 +104,8 @@ class _Details extends StatefulWidget {
   State<_Details> createState() => _DetailsState();
 }
 
-class _DetailsState extends State<_Details> {
+class _DetailsState extends State<_Details> with SingleTickerProviderStateMixin {
+  late final _flow = AnimationController(vsync: this, duration: const Duration(milliseconds: 1500));
   late ConnectionInfo _info = widget.controller.watch.poll();
   Timer? _timer;
 
@@ -112,8 +116,19 @@ class _DetailsState extends State<_Details> {
   }
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (MediaQuery.disableAnimationsOf(context)) {
+      _flow.stop();
+    } else if (!_flow.isAnimating) {
+      _flow.repeat();
+    }
+  }
+
+  @override
   void dispose() {
     _timer?.cancel();
+    _flow.dispose();
     widget.controller.watch.stop();
     super.dispose();
   }
@@ -143,35 +158,66 @@ class _DetailsState extends State<_Details> {
         ],
       ),
     );
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 0, 16, 14),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          _Line(label: tr('主機 IP'), address: i.host, none: none),
-          _Line(label: tr('出口 IP'), address: i.exit, none: i.exit == null ? tr('未連接') : none),
-          _Line(label: tr('本機網絡 IP'), address: i.own, none: none),
-          if (i.lan != null) _Line(label: tr('內網 IP'), address: (ip: i.lan, country: null), none: '', local: true),
-          Divider(height: 20, color: Hue.line),
-          Row(children: [speed(Icons.south_rounded, tr('下載'), i.down), speed(Icons.north_rounded, tr('上載'), i.up)]),
-        ],
+    final path = widget.controller.watch.path;
+    return Flexible(
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.fromLTRB(16, 2, 16, 14),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            for (final s in path) _StopRow(key: ValueKey(s.kind), stop: s, none: none, flow: _flow),
+            Divider(height: 18, color: Hue.line),
+            Row(children: [speed(Icons.south_rounded, tr('下載'), i.down), speed(Icons.north_rounded, tr('上載'), i.up)]),
+          ],
+        ),
       ),
     );
   }
 }
 
-/// One address, with its flag and country; holding it copies it.
-class _Line extends StatelessWidget {
-  const _Line({required this.label, required this.address, required this.none, this.local = false});
-  final String label, none;
-  final Address? address;
-  final bool local;
+/// One stop of the path, with the line down to the next one; holding it
+/// copies its address.
+class _StopRow extends StatelessWidget {
+  const _StopRow({super.key, required this.stop, required this.none, required this.flow});
+  final Stop stop;
+  final String none;
+  final Animation<double> flow;
+
+  static const _rail = 28.0;
 
   @override
   Widget build(BuildContext context) {
     final t = Theme.of(context).textTheme;
-    final ip = address?.ip, country = address?.country;
-    final place = country == null ? null : World.loaded?.countryName(Spot(country: country)) ?? country;
+    final a = stop.address, ip = a?.ip, leg = stop.leg;
+    final small = stop.kind == 'device' || stop.kind == 'web';
+    // A host that nothing goes through now stands apart from the path.
+    final aside = stop.kind == 'host' && leg == null;
+    final colour = switch (leg) {
+      Leg.sealed => Hue.ok,
+      Leg.hop => hopColour,
+      _ => Hue.muted,
+    };
+    final value = Text(
+      ip ?? none,
+      maxLines: 1,
+      style: t.titleSmall?.copyWith(
+        color: ip == null || aside ? Hue.muted : Hue.text,
+        fontWeight: ip == null ? FontWeight.w500 : FontWeight.w700,
+        fontFeatures: const [FontFeature.tabularFigures()],
+      ),
+    );
+    final Widget icon = switch (stop.kind) {
+      'device' => Icon(Plat.mobile ? Icons.smartphone_rounded : Icons.computer_rounded, size: 20, color: Hue.text),
+      'web' => Icon(Icons.public, size: 20, color: Hue.text),
+      _ => FlagIcon(a?.country),
+    };
+    final top = small ? 0.0 : 6.0; // The flag sits beside both text lines.
+    final below = switch (stop.kind) {
+      _ when leg == null => 0.0,
+      'device' => 13.0,
+      _ when stop.note != null => 25.0,
+      _ => 13.0,
+    };
     return InkWell(
       onLongPress: ip == null
           ? null
@@ -180,49 +226,131 @@ class _Line extends StatelessWidget {
               HapticFeedback.selectionClick();
             },
       child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 5),
-        child: Row(
+        padding: EdgeInsets.only(top: aside ? 14 : 0),
+        child: Stack(
           children: [
-            if (local) SizedBox(width: 28, child: Icon(Icons.home_outlined, size: 20, color: Hue.muted)) else FlagIcon(country),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      Text(label, style: t.bodySmall),
-                      if (place != null) ...[
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: Text(
-                            place,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            textAlign: TextAlign.end,
-                            style: t.bodySmall?.copyWith(color: Hue.text),
-                          ),
+            if (leg != null)
+              Positioned(
+                left: 0,
+                width: _rail,
+                top: top + 23,
+                bottom: 0,
+                child: CustomPaint(painter: _LegPainter(colour, leg == Leg.plain, flow)),
+              ),
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  crossAxisAlignment: small ? CrossAxisAlignment.center : CrossAxisAlignment.start,
+                  children: [
+                    Padding(
+                      padding: EdgeInsets.only(top: top),
+                      child: Opacity(
+                        opacity: aside ? .55 : 1,
+                        child: SizedBox(
+                          width: _rail,
+                          height: 21,
+                          child: Center(child: icon),
                         ),
-                      ],
-                    ],
-                  ),
-                  FittedBox(
-                    fit: BoxFit.scaleDown,
-                    child: Text(
-                      ip ?? none,
-                      style: t.titleSmall?.copyWith(
-                        color: ip == null ? Hue.muted : Hue.text,
-                        fontWeight: ip == null ? FontWeight.w500 : FontWeight.w700,
-                        fontFeatures: const [FontFeature.tabularFigures()],
                       ),
                     ),
-                  ),
-                ],
-              ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: small
+                          ? Row(
+                              children: [
+                                Text(stop.title, style: t.bodyMedium?.copyWith(color: Hue.text)),
+                                const SizedBox(width: 8),
+                                if (ip != null)
+                                  Expanded(
+                                    child: Text(
+                                      ip,
+                                      maxLines: 1,
+                                      textAlign: TextAlign.end,
+                                      style: t.bodySmall?.copyWith(color: Hue.text),
+                                    ),
+                                  ),
+                              ],
+                            )
+                          : Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Row(
+                                  children: [
+                                    Text(stop.title, style: t.bodySmall),
+                                    const SizedBox(width: 8),
+                                    Expanded(
+                                      child: Text(
+                                        placeName(a?.country) ?? '',
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        textAlign: TextAlign.end,
+                                        style: t.bodySmall?.copyWith(color: aside ? Hue.muted : Hue.text),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                                FittedBox(fit: BoxFit.scaleDown, child: value),
+                              ],
+                            ),
+                    ),
+                  ],
+                ),
+                SizedBox(
+                  height: below,
+                  child: stop.note == null || leg == null
+                      ? null
+                      : Padding(
+                          padding: const EdgeInsets.only(left: _rail + 12),
+                          child: Align(
+                            alignment: Alignment.centerLeft,
+                            child: Text(
+                              stop.note!,
+                              maxLines: 1,
+                              style: t.labelSmall?.copyWith(color: colour, fontWeight: FontWeight.w600),
+                            ),
+                          ),
+                        ),
+                ),
+              ],
             ),
           ],
         ),
       ),
     );
   }
+}
+
+/// The line from one stop to the next, with a light running down it: whole
+/// inside the VPN, dashed where traffic goes as it is.
+class _LegPainter extends CustomPainter {
+  _LegPainter(this.colour, this.dashed, this.flow) : super(repaint: flow);
+  final Color colour;
+  final bool dashed;
+  final Animation<double> flow;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final x = size.width / 2;
+    final line = Paint()
+      ..color = colour.withValues(alpha: dashed ? .6 : 1)
+      ..strokeWidth = 2.2
+      ..strokeCap = StrokeCap.round;
+    if (dashed) {
+      for (var y = 1.0; y < size.height; y += 6) {
+        canvas.drawLine(Offset(x, y), Offset(x, math.min(y + 1.6, size.height)), line);
+      }
+    } else {
+      canvas.drawLine(Offset(x, 1), Offset(x, size.height - 1), line);
+    }
+    if (!flow.isAnimating) return;
+    // The same pace on every leg, so that it reads as one stream.
+    final v = flow.value, at = Offset(x, size.height * v);
+    final fade = math.sin(math.pi * v);
+    canvas.drawCircle(at, 5, Paint()..color = colour.withValues(alpha: .28 * fade));
+    canvas.drawCircle(at, 2.6, Paint()..color = Color.lerp(colour, Colors.white, .5)!.withValues(alpha: fade));
+  }
+
+  @override
+  bool shouldRepaint(_LegPainter old) => old.colour != colour || old.dashed != dashed;
 }

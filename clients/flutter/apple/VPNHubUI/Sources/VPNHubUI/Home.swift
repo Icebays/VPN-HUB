@@ -229,6 +229,7 @@ struct PhoneHome: View {
     @State private var dragMoves: Bool?
     /// The card's top on screen, and whether its list is scrolled to the top.
     @State private var panelTop: CGFloat = 0
+    @State private var details = MapChips.openAtStart
     @State private var listAtTop = true
     @State private var top: CGFloat = 70
     @State private var rows: CGFloat = 130
@@ -253,12 +254,8 @@ struct PhoneHome: View {
                     ),
                     sheet: $sheet
                 )
+                .closesStatusCard($details)
                 .ignoresSafeArea()
-
-                MapChips(sheet: $sheet, margins: EdgeInsets(
-                    top: geo.clear(of: CGRect(x: 0, y: 0, width: geo.size.width, height: 56), below: 6),
-                    leading: 16, bottom: 0, trailing: 16
-                ))
             }
             .frame(width: geo.size.width, height: geo.size.height)
             // An overlay, so the card never sizes the screen: full height,
@@ -279,6 +276,16 @@ struct PhoneHome: View {
                     .padding(.bottom, edge)
                     .offset(y: geo.safeAreaInsets.bottom)
                     .simultaneousGesture(dragGesture(heights))
+            }
+            // Above the panel: on a small iPhone the open state card needs
+            // its room. Closed, the chips make way for a panel pulled up.
+            .overlay {
+                let y = geo.clear(of: CGRect(x: 0, y: 0, width: geo.size.width, height: 56), below: 6)
+                let free = panelTop == 0 || details ? 1 : min(max((panelTop - geo.frame(in: .global).minY - y - 44) / 24, 0), 1)
+                MapChips(sheet: $sheet, margins: EdgeInsets(top: y, leading: 16, bottom: 0, trailing: 16), open: $details)
+                    .opacity(free)
+                    .allowsHitTesting(free > 0.5)
+                    .accessibilityHidden(free < 0.5)
             }
         }
         .onChange(of: model.state.phase) { p in
@@ -473,6 +480,7 @@ struct SideLayout {
 struct SideHome: View {
     @EnvironmentObject var model: AppModel
     @Binding var sheet: PanelSheet?
+    @State private var details = MapChips.openAtStart
     @State private var lastPhase: Phase?
 
     private let gap: CGFloat = 12
@@ -482,6 +490,7 @@ struct SideHome: View {
             let side = SideLayout(geo, gap: gap)
             ZStack(alignment: .topLeading) {
                 MapLayer(insets: side.map, sheet: $sheet)
+                    .closesStatusCard($details)
                     .ignoresSafeArea()
 
                 VStack(spacing: 0) {
@@ -508,7 +517,7 @@ struct SideHome: View {
                 .animation(.spring(response: 0.4, dampingFraction: 0.86), value: side.width)
                 .animation(.spring(response: 0.4, dampingFraction: 0.86), value: side.panelTop)
 
-                MapChips(sheet: $sheet, margins: EdgeInsets(top: side.chipsTop, leading: side.chipsLeading, bottom: 0, trailing: 16))
+                MapChips(sheet: $sheet, margins: EdgeInsets(top: side.chipsTop, leading: side.chipsLeading, bottom: 0, trailing: 16), open: $details)
             }
         }
         .onChange(of: model.state.phase) { p in
@@ -526,12 +535,14 @@ struct SideHome: View {
 struct MacHome: View {
     @EnvironmentObject var model: AppModel
     @Binding var sheet: PanelSheet?
+    @State private var details = MapChips.openAtStart
 
     var body: some View {
         VStack(spacing: 0) {
             MapLayer(insets: EdgeInsets(top: 46, leading: 0, bottom: 6, trailing: 0), sheet: $sheet)
                 .frame(height: 200)
                 .clipped()
+                .closesStatusCard($details)
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
                     PanelTop(sheet: $sheet)
@@ -546,7 +557,7 @@ struct MacHome: View {
                 .padding(.vertical, 12)
         }
         // Over everything: the open card is taller than the map.
-        .overlay { MapChips(sheet: $sheet, margins: EdgeInsets(top: 10, leading: 10, bottom: 0, trailing: 10)) }
+        .overlay { MapChips(sheet: $sheet, margins: EdgeInsets(top: 10, leading: 10, bottom: 0, trailing: 10), open: $details) }
     }
 }
 #endif

@@ -103,6 +103,13 @@ class _Stage extends StatefulWidget {
 
 class _StageState extends State<_Stage> {
   double _top = 120, _bottom = 330;
+  final _details = ValueNotifier(false);
+
+  @override
+  void dispose() {
+    _details.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -121,7 +128,7 @@ class _StageState extends State<_Stage> {
               controller: c,
               state: s,
               insets: EdgeInsets.only(top: _top, bottom: _bottom + bottomGap),
-              side: side,
+              details: _details,
             ),
             // A soft fade under the status bar and the logo.
             Positioned(
@@ -180,6 +187,7 @@ class _StageState extends State<_Stage> {
                 ),
               ),
             ),
+            _Status(controller: c, state: s, left: side, top: _top + 4, open: _details),
           ],
         );
       },
@@ -189,14 +197,27 @@ class _StageState extends State<_Stage> {
 
 /// Wide windows: the map fills the window; the VPN box, network and lines
 /// are in a panel on the left.
-class _WideStage extends StatelessWidget {
+class _WideStage extends StatefulWidget {
   const _WideStage({required this.controller, required this.sidebar});
   final AppController controller;
   final bool sidebar;
 
   @override
+  State<_WideStage> createState() => _WideStageState();
+}
+
+class _WideStageState extends State<_WideStage> {
+  final _details = ValueNotifier(false);
+
+  @override
+  void dispose() {
+    _details.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
-    final c = controller;
+    final c = widget.controller, sidebar = widget.sidebar;
     final pad = MediaQuery.paddingOf(context);
     const gap = 16.0, panel = 430.0;
     return Stack(
@@ -206,7 +227,7 @@ class _WideStage extends StatelessWidget {
           controller: c,
           state: _stateOf(c),
           insets: EdgeInsets.only(left: gap + panel, top: pad.top + gap, bottom: pad.bottom + gap),
-          side: 20,
+          details: _details,
         ),
         Positioned(
           left: gap,
@@ -236,6 +257,7 @@ class _WideStage extends StatelessWidget {
             ),
           ),
         ),
+        _Status(controller: c, state: _stateOf(c), left: gap + panel + 20, top: pad.top + gap + 4, open: _details),
       ],
     );
   }
@@ -296,15 +318,15 @@ class _RenderMeasure extends RenderProxyBox {
 /// host in use. Tapping a host picks it; tapping the one in use opens the
 /// line picker.
 class _Map extends StatefulWidget {
-  const _Map({required this.controller, required this.state, required this.insets, required this.side});
+  const _Map({required this.controller, required this.state, required this.insets, required this.details});
   final AppController controller;
   final _State state;
 
   /// What the header and the box cover.
   final EdgeInsets insets;
 
-  /// Left margin of the caption.
-  final double side;
+  /// Whether the card of [_Status] is open.
+  final ValueNotifier<bool> details;
 
   @override
   State<_Map> createState() => _MapState();
@@ -312,7 +334,6 @@ class _Map extends StatefulWidget {
 
 class _MapState extends State<_Map> {
   World? _world;
-  bool _details = false;
 
   @override
   void initState() {
@@ -361,14 +382,7 @@ class _MapState extends State<_Map> {
       _State.connecting => MapPhase.connecting,
       _ => MapPhase.idle,
     };
-    final active = c.active;
-    final where = w == null
-        ? null
-        : phase == MapPhase.on && active?.location != null
-        ? w.countryName(active!.location!)
-        : c.me == null
-        ? null
-        : w.countryName(c.me!);
+    final where = _seenFrom(w, c, phase == MapPhase.on);
     final ins = widget.insets;
     return Stack(
       fit: StackFit.expand,
@@ -396,32 +410,69 @@ class _MapState extends State<_Map> {
           },
         ),
         // A touch anywhere else on the map closes the card.
-        if (_details)
-          Positioned.fill(
-            child: Listener(behavior: HitTestBehavior.translucent, onPointerDown: (_) => setState(() => _details = false)),
-          ),
-        // Where traffic is seen from: the device's country while off, the
-        // host's once connected.
-        Positioned(
-          left: ins.left + widget.side,
-          top: ins.top + 4,
-          child: StatusCard(
-            controller: c,
-            icon: _icon(widget.state),
-            tone: _tone(widget.state),
-            text: where == null
-                ? _title(widget.state)
-                : phase == MapPhase.on
-                ? tr('經{}連線', [where])
-                : tr('你在{}', [where]),
-            open: _details,
-            onToggle: () {
-              HapticFeedback.selectionClick();
-              setState(() => _details = !_details);
+        ListenableBuilder(
+          listenable: widget.details,
+          builder: (context, _) => widget.details.value
+              ? Listener(behavior: HitTestBehavior.translucent, onPointerDown: (_) => widget.details.value = false)
+              : const SizedBox.shrink(),
+        ),
+      ],
+    );
+  }
+}
+
+/// The name of the country traffic is seen from: the device's while off,
+/// the host's once connected.
+String? _seenFrom(World? w, AppController c, bool on) {
+  final at = on ? c.active?.location ?? c.me : c.me;
+  return w == null || at == null ? null : w.countryName(at);
+}
+
+/// The state at the top left of the map, which grows into a card. Above
+/// everything else on the page: on a small screen the open card needs the
+/// room of the connection box.
+class _Status extends StatelessWidget {
+  const _Status({required this.controller, required this.state, required this.left, required this.top, required this.open});
+  final AppController controller;
+  final _State state;
+  final double left, top;
+  final ValueNotifier<bool> open;
+
+  @override
+  Widget build(BuildContext context) {
+    return Positioned(
+      left: left,
+      top: top,
+      bottom: MediaQuery.paddingOf(context).bottom + 8, // It scrolls if it must.
+      child: Align(
+        alignment: Alignment.topLeft,
+        child: ListenableBuilder(
+          listenable: open,
+          builder: (context, _) => FutureBuilder(
+            future: World.load(),
+            initialData: World.loaded,
+            builder: (context, world) {
+              final on = state == _State.on;
+              final where = _seenFrom(world.data, controller, on);
+              return StatusCard(
+                controller: controller,
+                icon: _icon(state),
+                tone: _tone(state),
+                text: where == null
+                    ? _title(state)
+                    : on
+                    ? tr('經{}連線', [where])
+                    : tr('你在{}', [where]),
+                open: open.value,
+                onToggle: () {
+                  HapticFeedback.selectionClick();
+                  open.value = !open.value;
+                },
+              );
             },
           ),
         ),
-      ],
+      ),
     );
   }
 }
