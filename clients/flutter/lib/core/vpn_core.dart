@@ -43,7 +43,7 @@ class ChannelCore implements VpnCore {
     _events.receiveBroadcastStream().listen((e) {
       final s = e as String;
       if (s.startsWith('error:')) {
-        _lastError = s.substring(6);
+        _lastError = errorText(s.substring(6));
         _set(CoreStatus.error);
       } else {
         _set(CoreStatus.values.firstWhere((v) => v.name == s, orElse: () => CoreStatus.stopped));
@@ -56,6 +56,14 @@ class ChannelCore implements VpnCore {
         })
         .catchError((_) {});
   }
+
+  /// `system:<code>`: iOS ended the tunnel, `start:<code>`: it did not come
+  /// up; iOS does not say why.
+  static String errorText(String e) => switch (e.split(':')) {
+    ['system', final code] => tr('VPN 意外停止（iPhone 系統代號 {}），會自動重新連接。', [code]),
+    ['start', final code] => tr('VPN 啟動失敗（iPhone 系統代號 {}），請再試一次。', [code]),
+    _ => trAny(e),
+  };
 
   static const _method = MethodChannel('vpnhub/core');
   static const _events = EventChannel('vpnhub/core/status');
@@ -75,6 +83,17 @@ class ChannelCore implements VpnCore {
     if (!Platform.isIOS) return null;
     try {
       return await _method.invokeMethod<String>('directTrace').timeout(const Duration(seconds: 12));
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// iPhone: what the tunnel noted about runs that ended on their own,
+  /// told once (JSON; see TunnelDiary in PacketTunnelProvider.swift).
+  static Future<String?> deaths() async {
+    if (!Platform.isIOS) return null;
+    try {
+      return await _method.invokeMethod<String>('deaths');
     } catch (_) {
       return null;
     }

@@ -25,6 +25,19 @@ struct StatusHeader: View {
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
                     .lineLimit(2)
+                // Once connected or behind the router, it worked.
+                if s.restricted, phase != .on, phase != .routerPaused {
+                    HStack(alignment: .firstTextBaseline, spacing: 6) {
+                        CellIcon()
+                            .frame(width: 17, height: 17)
+                            .alignmentGuide(.firstTextBaseline) { $0[.bottom] - 3 }
+                        Text(L("你處於受限制網絡，連線可能受影響"))
+                            .font(.subheadline.weight(.semibold))
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .foregroundStyle(.red)
+                    .padding(.top, 4)
+                }
             }
             Spacer(minLength: 0)
         }
@@ -55,6 +68,29 @@ struct StatusHeader: View {
         case .off where s.profiles.isEmpty: Text(L("先導入管理員給你的二維碼或 vpnhub:// 鏈接"))
         case .off: Text(L("你的網絡流量沒有受到保護"))
         }
+    }
+}
+
+/// Someone behind the bars of a cell: this network blocks VPNs (the same
+/// drawing as _CellPainter in home_page.dart), on a grid of 18.
+struct CellIcon: View {
+    var body: some View {
+        Canvas { g, size in
+            g.scaleBy(x: size.width / 18, y: size.height / 18)
+            var bars = Path(roundedRect: CGRect(x: 1.25, y: 1.25, width: 15.5, height: 15.5), cornerRadius: 3)
+            for x in [5.1, 9.0, 12.9] {
+                bars.move(to: CGPoint(x: x, y: 1.25))
+                bars.addLine(to: CGPoint(x: x, y: 16.75))
+            }
+            g.stroke(bars, with: .foreground, style: StrokeStyle(lineWidth: 1.5, lineCap: .round))
+            var body = Path(ellipseIn: CGRect(x: 6.3, y: 4.2, width: 5.4, height: 5.4))
+            body.move(to: CGPoint(x: 3.6, y: 16))
+            body.addCurve(to: CGPoint(x: 14.4, y: 16), control1: CGPoint(x: 3.6, y: 8.8), control2: CGPoint(x: 14.4, y: 8.8))
+            body.closeSubpath()
+            g.opacity = 0.45
+            g.fill(body, with: .foreground)
+        }
+        .accessibilityHidden(true)
     }
 }
 
@@ -381,18 +417,29 @@ struct NodeRow: View {
         let best = s.connected && s.settings.selection == "smart" && d?.best == node.tag
         let suspect = (d?.suspect.contains(node.tag) ?? false) || (d?.suspectProtos.contains(node.proto) ?? false)
         let udpBlocked = d?.condition == "udpRestricted" && node.isUdp
+        let unfit = node.unfit == true
         HStack(spacing: 12) {
             Image(systemName: inUse ? "checkmark.circle.fill" : "circle")
                 .foregroundStyle(inUse ? Color.brand : Color.secondary)
                 .font(.title3)
             VStack(alignment: .leading, spacing: 3) {
-                Text(node.label).font(.body.weight(.medium))
+                Text(node.label)
+                    .font(.body.weight(.medium))
+                    .foregroundStyle(unfit ? Color.red.opacity(0.7) : Color.primary)
                 HStack(spacing: 6) {
-                    Text("\(node.network.uppercased()) \(node.portLabel)").font(.caption).foregroundStyle(.secondary)
+                    Text("\(node.network.uppercased()) \(node.portLabel)")
+                        .font(.caption)
+                        .foregroundStyle(unfit ? Color.red.opacity(0.7) : Color.secondary)
                     if best { Tag(text: L("最佳"), color: .brand) }
                     if suspect { Tag(text: L("疑似被封"), color: .red) }
                     if udpBlocked { Tag(text: L("UDP 受限"), color: .red) }
-                    if node.tunnel && !suspect { Tag(text: L("易被識別"), color: .secondary) }
+                    if node.tunnel && !suspect && !unfit { Tag(text: L("易被識別"), color: .secondary) }
+                }
+                if unfit {
+                    Text(L("你處於受限制網絡，此線路可能並不適用"))
+                        .font(.caption)
+                        .foregroundStyle(.red)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
             }
             Spacer(minLength: 0)
@@ -500,6 +547,53 @@ struct MessageRow: View {
             }
             .padding(12)
             .background(Color.red.opacity(0.12), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        }
+    }
+}
+
+/// This version of the app is old, or too old to connect.
+struct UpdateRow: View {
+    @EnvironmentObject var model: AppModel
+    @Environment(\.openURL) private var openURL
+
+    var body: some View {
+        if let u = model.state.update {
+            let tint: Color = u.tooOld ? .red : .orange
+            VStack(alignment: .leading, spacing: 8) {
+                Label {
+                    Text(u.tooOld ? L("這個版本太舊，不能連接") : L("有新版本 \(u.wanted)")).font(.subheadline.weight(.semibold))
+                } icon: {
+                    Image(systemName: "arrow.down.circle.fill").foregroundStyle(tint)
+                }
+                Group {
+                    Text(u.tooOld
+                        ? L("管理員要求 \(u.wanted) 或以上，你用的是 \(u.current)。舊版有些功能可能用不到，亦可能有已修正的安全和連線問題。")
+                        : L("你用的是 \(u.current)。舊版有些功能可能用不到，亦可能有已修正的安全和連線問題。"))
+                    if let until = u.until {
+                        let time = date(ms: until).formatted(date: .omitted, time: .shortened)
+                        Text(L("可以用到 \(time)，之後要更新才能連接。"))
+                    }
+                    if u.tooOld, u.until == nil, !u.mayConnect { Text(L("更新用的 30 分鐘今日已用過，明天可以再用。")) }
+                    if u.url == nil { Text(L("請向管理員索取新版本。")) }
+                }
+                .font(.footnote)
+                .fixedSize(horizontal: false, vertical: true)
+                HStack(spacing: 10) {
+                    if let url = u.url.flatMap(URL.init(string:)) {
+                        Button(L("更新")) { openURL(url) }.glassButton(prominent: true)
+                    }
+                    if u.mayConnect {
+                        Button(L("先連 30 分鐘去更新")) { model.connectToUpdate() }.glassButton()
+                    }
+                    if !u.tooOld {
+                        Button(L("稍後")) { model.closeUpdate() }.glassButton()
+                    }
+                }
+                .controlSize(.small)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(12)
+            .background(tint.opacity(0.12), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
         }
     }
 }

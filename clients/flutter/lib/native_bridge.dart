@@ -98,6 +98,10 @@ class NativeBridge {
       'connectedSince': _ms(c.connectedSince),
       'busy': c.busy,
       'message': c.message,
+      'update': switch (c.appUpdate) {
+        null => null,
+        final u => {'current': u.current, 'wanted': u.wanted, 'tooOld': u.tooOld, 'url': u.url, 'until': _ms(u.until), 'mayConnect': u.mayConnect},
+      },
       'activeId': c.activeId,
       'profiles': [
         for (final p in c.profiles)
@@ -108,7 +112,7 @@ class NativeBridge {
             'updatedAt': _ms(p.updatedAt),
             'pinned': p.certSha256 != null,
             'nodes': [
-              for (final n in p.nodes)
+              for (final n in c.listed(p.nodes))
                 {
                   'tag': n.tag,
                   'proto': n.proto,
@@ -118,6 +122,7 @@ class NativeBridge {
                   'portLabel': n.portLabel,
                   'network': n.network,
                   'tunnel': n.isTunnel,
+                  'unfit': c.unfit(n),
                 },
             ],
             'at': _at(p.location),
@@ -149,6 +154,7 @@ class NativeBridge {
       'lastEvaluated': _ms(c.lastEvaluated),
       'evaluating': c.evaluating,
       'networkType': c.networkType,
+      'restricted': c.restricted,
       'routers': [
         for (final r in c.routers) {'id': r.id, 'name': r.name, 'host': r.host},
       ],
@@ -209,6 +215,10 @@ class NativeBridge {
         await c.evaluate();
       case 'linesShown':
         await c.linesShown();
+      case 'closeUpdate':
+        await c.closeUpdate();
+      case 'connectToUpdate':
+        await c.connectToUpdate();
       case 'clearMessage':
         c.clearMessage();
       case 'selectProfile':

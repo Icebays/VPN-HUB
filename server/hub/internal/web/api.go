@@ -18,6 +18,7 @@ import (
 	"github.com/icebays/vpn-hub/server/hub/internal/gen"
 	"github.com/icebays/vpn-hub/server/hub/internal/geo"
 	"github.com/icebays/vpn-hub/server/hub/internal/hub"
+	"github.com/icebays/vpn-hub/server/hub/internal/update"
 )
 
 // ---- status ----
@@ -430,6 +431,14 @@ func (s *Server) handleSettingsPut(w http.ResponseWriter, r *http.Request) {
 	if err := geo.ValidManual(next.Location); err != nil {
 		writeErr(w, http.StatusBadRequest, err)
 		return
+	}
+	for _, v := range []*string{&next.Client.MinAppVersion, &next.Client.MinIOSVersion} {
+		min, err := update.MinVersion(*v, s.newestApp())
+		if err != nil {
+			writeErr(w, http.StatusBadRequest, err)
+			return
+		}
+		*v = min
 	}
 	if err := ddns.Validate(next.DDNS); err != nil {
 		writeErr(w, http.StatusBadRequest, err)

@@ -587,6 +587,42 @@ func parse(v string) ([3]int, bool) {
 	return out, true
 }
 
+// Newest is the newest version known: the last release seen, or this
+// server's own. Empty for a development build that has seen none.
+func (u *Updater) Newest() string {
+	latest := u.Status().Latest
+	if _, ok := parse(latest); !ok || compare(u.Current, latest) > 0 {
+		latest = u.Current
+	}
+	if _, ok := parse(latest); !ok {
+		return ""
+	}
+	return strings.TrimPrefix(latest, "v")
+}
+
+// Older says whether version a comes before b; false if either is none.
+func Older(a, b string) bool {
+	_, x := parse(a)
+	_, y := parse(b)
+	return x && y && compare(a, b) < 0
+}
+
+// MinVersion checks the oldest app version an admin allows, and returns it
+// without the "v". One that is not out yet would lock everyone out.
+func MinVersion(v, newest string) (string, error) {
+	v = strings.TrimPrefix(strings.TrimSpace(v), "v")
+	if v == "" {
+		return "", nil
+	}
+	if _, ok := parse(v); !ok {
+		return "", fmt.Errorf("App 最低版本要寫成 3.6.1 這樣")
+	}
+	if newest != "" && compare(v, newest) > 0 {
+		return "", fmt.Errorf("App 最低版本 %s 還未推出，最新是 %s", v, newest)
+	}
+	return v, nil
+}
+
 func compare(a, b string) int {
 	x, _ := parse(a)
 	y, _ := parse(b)

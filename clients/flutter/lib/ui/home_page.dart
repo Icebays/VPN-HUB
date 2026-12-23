@@ -17,6 +17,9 @@ import 'world_map.dart';
 import 'router_page.dart';
 import 'status_card.dart';
 import 'theme.dart';
+
+import 'package:url_launcher/url_launcher.dart';
+
 import '../i18n.dart';
 
 /// The connect screen: a world map filling the whole screen (the servers,
@@ -43,7 +46,7 @@ class HomePage extends StatelessWidget {
           builder: (context, box) {
             final wide = box.maxWidth >= 860;
             final side = wide ? 36.0 : 16.0;
-            final top = [if (p == null) _Header(sidebar: sidebar && !wide), if (c.message != null) _Message(text: c.message!)];
+            final top = [if (p == null) _Header(sidebar: sidebar && !wide), if (c.message != null) _Message(text: c.message!), _UpdateCard(controller: c)];
             if (p == null) {
               return ListView(padding: EdgeInsets.fromLTRB(side, pad.top + 6, side, pad.bottom + 24), children: [...top, const _Empty()]);
             }
@@ -492,6 +495,7 @@ class _WideStageState extends State<_WideStage> {
                   children: [
                     _Header(sidebar: sidebar),
                     if (c.message != null) _Message(text: c.message!),
+                    _UpdateCard(controller: c),
                     if (c.lanRouter != null) ...[const SizedBox(height: 8), _RouterCard(controller: c)],
                     const SizedBox(height: 10),
                     _VpnBox(controller: c),
@@ -778,6 +782,63 @@ class _Message extends StatelessWidget {
       ],
     ),
   );
+}
+
+/// This version of the app is old, or too old to connect.
+class _UpdateCard extends StatelessWidget {
+  const _UpdateCard({required this.controller});
+  final AppController controller;
+
+  @override
+  Widget build(BuildContext context) {
+    final u = controller.appUpdate;
+    if (u == null) return const SizedBox.shrink();
+    final color = u.tooOld ? Hue.coral : Hue.amber;
+    final until = u.until;
+    String hm(DateTime t) => '${t.hour.toString().padLeft(2, '0')}:${t.minute.toString().padLeft(2, '0')}';
+    return Container(
+      margin: const EdgeInsets.only(top: 6),
+      padding: const EdgeInsets.fromLTRB(14, 12, 14, 10),
+      // Not see-through: on a phone it lies on the map.
+      decoration: BoxDecoration(color: Color.alphaBlend(color.withValues(alpha: .12), Hue.card), borderRadius: BorderRadius.circular(16)),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(Icons.system_update, color: color, size: 20),
+              const SizedBox(width: 10),
+              Expanded(child: Text(u.tooOld ? tr('這個版本太舊，不能連接') : tr('有新版本 {}', [u.wanted]), style: Theme.of(context).textTheme.titleSmall)),
+            ],
+          ),
+          const SizedBox(height: 6),
+          Text(
+            u.tooOld ? tr('管理員要求 {} 或以上，你用的是 {}。舊版有些功能可能用不到，亦可能有已修正的安全和連線問題。', [u.wanted, u.current]) : tr('你用的是 {}。舊版有些功能可能用不到，亦可能有已修正的安全和連線問題。', [u.current]),
+          ),
+          if (until != null) ...[
+            const SizedBox(height: 4),
+            Text(tr('可以用到 {}，之後要更新才能連接。', [hm(until)])),
+          ],
+          if (u.tooOld && until == null && !u.mayConnect) ...[const SizedBox(height: 4), Text(tr('更新用的 30 分鐘今日已用過，明天可以再用。'))],
+          if (u.url == null) ...[const SizedBox(height: 4), Text(tr('請向管理員索取新版本。'))],
+          const SizedBox(height: 4),
+          Wrap(
+            spacing: 8,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              if (u.url != null)
+                FilledButton(
+                  onPressed: () => launchUrl(Uri.parse(u.url!), mode: LaunchMode.externalApplication),
+                  child: Text(tr('更新')),
+                ),
+              if (u.mayConnect) TextButton(onPressed: controller.connectToUpdate, child: Text(tr('先連 30 分鐘去更新'))),
+              if (!u.tooOld) TextButton(onPressed: controller.closeUpdate, child: Text(tr('稍後'))),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
 }
 
 class _Empty extends StatelessWidget {
@@ -1068,12 +1129,73 @@ class _VpnStateState extends State<_VpnState> {
                 overflow: TextOverflow.ellipsis,
                 child: sub,
               ),
+              // Once connected or behind the router, it worked.
+              if (c.restricted && s != _State.on && s != _State.routerPaused) const _RestrictedNote(),
             ],
           ),
         ),
       ],
     );
   }
+}
+
+/// This network blocks VPNs.
+class _RestrictedNote extends StatelessWidget {
+  const _RestrictedNote();
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.only(top: 6),
+    child: Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Padding(
+          padding: const EdgeInsets.only(top: 1),
+          child: CustomPaint(size: const Size(18, 18), painter: _CellPainter(Hue.coral)),
+        ),
+        const SizedBox(width: 7),
+        Expanded(
+          child: Text(
+            tr('你處於受限制網絡，連線可能受影響'),
+            style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: Hue.coral, fontWeight: FontWeight.w600),
+          ),
+        ),
+      ],
+    ),
+  );
+}
+
+/// Someone behind the bars of a cell (the same drawing as CellIcon in
+/// Panel.swift), on a grid of 18.
+class _CellPainter extends CustomPainter {
+  const _CellPainter(this.color);
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    canvas.scale(size.width / 18);
+    final line = Paint()
+      ..color = color
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.5
+      ..strokeCap = StrokeCap.round;
+    canvas.drawRRect(RRect.fromLTRBR(1.25, 1.25, 16.75, 16.75, const Radius.circular(3)), line);
+    for (final x in const [5.1, 9.0, 12.9]) {
+      canvas.drawLine(Offset(x, 1.25), Offset(x, 16.75), line);
+    }
+    final body = Paint()..color = color.withValues(alpha: .45);
+    canvas.drawCircle(const Offset(9, 6.9), 2.7, body);
+    canvas.drawPath(
+      Path()
+        ..moveTo(3.6, 16)
+        ..cubicTo(3.6, 8.8, 14.4, 8.8, 14.4, 16)
+        ..close(),
+      body,
+    );
+  }
+
+  @override
+  bool shouldRepaint(_CellPainter old) => old.color != color;
 }
 
 /// The host in use and, with Multi Hop, the exit country.
@@ -1463,7 +1585,7 @@ class NodeList extends StatelessWidget {
           clipBehavior: Clip.antiAlias,
           child: Column(
             children: [
-              for (final (i, n) in p.nodes.indexed) ...[
+              for (final (i, n) in c.listed(p.nodes).indexed) ...[
                 if (i > 0) const Divider(indent: 16, endIndent: 16),
                 _NodeRow(
                   node: n,
@@ -1475,6 +1597,7 @@ class NodeList extends StatelessWidget {
                   best: c.connected && c.settings.selection == SelectionMode.smart && d?.best == n.tag,
                   suspect: suspect.contains(n.tag) || suspectProto.contains(n.proto),
                   udpBlocked: d?.condition == NetCondition.udpRestricted && n.isUdp,
+                  unfit: c.unfit(n),
                   onTap: () {
                     c.selectNode(n.tag);
                     onPicked?.call();
@@ -1674,11 +1797,12 @@ class _NodeRow extends StatelessWidget {
     required this.best,
     required this.suspect,
     required this.udpBlocked,
+    required this.unfit,
     this.onTap,
   });
   final NodeInfo node;
   final int? delay;
-  final bool measured, connected, inUse, best, suspect, udpBlocked;
+  final bool measured, connected, inUse, best, suspect, udpBlocked, unfit;
   final VoidCallback? onTap;
 
   @override
@@ -1719,20 +1843,31 @@ class _NodeRow extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(NodeInfo.protoLabel(node.proto), style: t.bodyLarge?.copyWith(fontWeight: FontWeight.w500)),
+                  Text(
+                    NodeInfo.protoLabel(node.proto),
+                    style: t.bodyLarge?.copyWith(fontWeight: FontWeight.w500, color: unfit ? Hue.coral.withValues(alpha: .7) : null),
+                  ),
                   const SizedBox(height: 3),
                   Wrap(
                     spacing: 6,
                     runSpacing: 4,
                     crossAxisAlignment: WrapCrossAlignment.center,
                     children: [
-                      Text('${node.network.toUpperCase()} ${node.portLabel}', style: t.bodySmall),
+                      Text(
+                        '${node.network.toUpperCase()} ${node.portLabel}',
+                        style: unfit ? t.bodySmall?.copyWith(color: Hue.coral.withValues(alpha: .7)) : t.bodySmall,
+                      ),
                       if (best) Tag(tr('最佳'), color: Hue.accent),
                       if (suspect) Tag(tr('疑似被封'), color: Hue.coral),
                       if (udpBlocked) Tag(tr('UDP 受限'), color: Hue.coral),
-                      if (node.isTunnel && !suspect) Tag(tr('易被識別')),
+                      if (node.isTunnel && !suspect && !unfit) Tag(tr('易被識別')),
                     ],
                   ),
+                  if (unfit)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 3),
+                      child: Text(tr('你處於受限制網絡，此線路可能並不適用'), style: t.bodySmall?.copyWith(color: Hue.coral)),
+                    ),
                 ],
               ),
             ),

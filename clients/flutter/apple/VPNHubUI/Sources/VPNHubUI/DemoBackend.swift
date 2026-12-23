@@ -20,6 +20,10 @@ public final class DemoBackend: Backend {
     private var lanRouter = true
     /// `-setup YES`: the router is new.
     private let setup = UserDefaults.standard.bool(forKey: "setup")
+    /// `-restricted YES`: a network that blocks VPNs.
+    private let restricted = UserDefaults.standard.bool(forKey: "restricted")
+    /// `-oldApp new` or `tooOld`: the reminder to update.
+    private let oldApp = UserDefaults.standard.string(forKey: "oldApp")
     private var paired = false
     private var serverSignedIn = true
     private var demoSettings: [String: Any] = [
@@ -270,6 +274,27 @@ public final class DemoBackend: Backend {
             // map has to move.
             s["me"] = late ? ["lon": -122.4, "lat": 37.6] : ["lon": 100.5, "lat": 13.75]
             s["mePlace"] = late ? "美國" : "泰國"
+        }
+        if restricted {
+            s["restricted"] = true
+            s["diagnosis"] = nil
+            s["me"] = ["lon": 113.3, "lat": 23.1]
+            s["mePlace"] = "中國"
+            s["profiles"] = profiles.map { p in
+                var p = p
+                let nodes = (p["nodes"] as? [[String: Any]] ?? []).map { n in
+                    n.merging(["unfit": !["vless-reality", "hysteria2", "shadowsocks"].contains(n["proto"] as? String ?? "")]) { $1 }
+                }
+                p["nodes"] = nodes.filter { $0["unfit"] as? Bool != true } + nodes.filter { $0["unfit"] as? Bool == true }
+                return p
+            }
+        }
+        if let oldApp {
+            let tooOld = oldApp == "tooOld"
+            s["update"] = [
+                "current": "3.6.1", "wanted": "3.7.0", "tooOld": tooOld, "mayConnect": tooOld,
+                "url": "https://github.com/icebays/vpn-hub/releases",
+            ] as [String: Any]
         }
         if let connectedSince { s["connectedSince"] = connectedSince }
         if lanRouter { s["lanRouter"] = ["id": "r1", "name": "客廳 OpenWrt", "host": "192.168.1.1", "paired": paired, "setup": setup, "model": "GL.iNet GL-MT6000"] }

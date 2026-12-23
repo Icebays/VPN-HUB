@@ -12,6 +12,7 @@ import (
 	"github.com/icebays/vpn-hub/server/hub/internal/core"
 	"github.com/icebays/vpn-hub/server/hub/internal/gen"
 	"github.com/icebays/vpn-hub/server/hub/internal/geo"
+	"github.com/icebays/vpn-hub/server/hub/internal/update"
 )
 
 // userByToken resolves an active user. Unknown tokens get a plain 404 so
@@ -71,6 +72,10 @@ func (s *Server) handleSub(w http.ResponseWriter, r *http.Request) {
 	}
 	q := r.URL.Query()
 	set := s.settings()
+	if text := s.tooOld(r, set); text != "" {
+		writeErr(w, http.StatusForbidden, errors.New(text))
+		return
+	}
 	var body []byte
 	var ctype, fname string
 	var err error
@@ -118,6 +123,51 @@ func mustDecode(b64 string) string {
 	return string(b)
 }
 
+// appInfo tells the app about its own updates: the newest version, the
+// oldest that may connect, and where to get it. IOS is empty until the
+// admin set the App Store address.
+type appInfo struct {
+	Latest  string `json:"latest,omitempty"`
+	Min     string `json:"min,omitempty"`
+	MinIOS  string `json:"min_ios,omitempty"`
+	IOS     string `json:"ios,omitempty"`
+	Android string `json:"android,omitempty"`
+	Desktop string `json:"desktop,omitempty"`
+}
+
+// oldAppAgent is what the apps up to 3.6.0 call themselves, whatever
+// their version. Later ones say theirs and stop by themselves, with time
+// left to download the update.
+const oldAppAgent = "vpnhub-app/1.0"
+
+// tooOld is what such an old app gets to show instead of a profile, when
+// the admin asks for a newer one. Empty: go on.
+func (s *Server) tooOld(r *http.Request, set core.Settings) string {
+	if r.UserAgent() != oldAppAgent {
+		return ""
+	}
+	min, where := set.Client.MinAppVersion, releasesURL
+	switch r.URL.Query().Get("platform") {
+	case "ios":
+		min, where = set.Client.MinIOSVersion, set.Panel.IOSAppURL
+	case "android":
+		if set.Panel.AndroidAppURL != "" {
+			where = set.Panel.AndroidAppURL
+		}
+	}
+	if !update.Older("3.6.0", min) {
+		return ""
+	}
+	return strings.TrimSpace(fmt.Sprintf("這個 App 版本太舊，不能連接。舊版有些功能可能用不到，亦可能有已修正的安全和連線問題。請更新到 %s 或以上。 %s", min, where))
+}
+
+func (s *Server) newestApp() string {
+	if s.Updater == nil {
+		return ""
+	}
+	return s.Updater.Newest()
+}
+
 // handleSubInfo returns machine-readable state for the VPN-HUB app.
 func (s *Server) handleSubInfo(w http.ResponseWriter, r *http.Request) {
 	u, ok := s.userByToken(w, r)
@@ -142,11 +192,19 @@ func (s *Server) handleSubInfo(w http.ResponseWriter, r *http.Request) {
 		Location *geo.Location `json:"location,omitempty"`
 		// Hop is the user's Multi Hop state, when the admin allows it.
 		Hop *userHop `json:"hop,omitempty"`
+		App appInfo  `json:"app"`
 	}
 	s.Hub.Store.Read(func(set *core.Settings, st *core.State) {
 		out.Name, out.User, out.ExpiresAt = set.Name, u.Name, u.ExpiresAt
 		out.NextRotation, out.ServerTime = st.NextRotation, time.Now()
 		out.UpdateHours = set.Client.UpdateIntervalHours
+		out.App = appInfo{
+			Min: set.Client.MinAppVersion, MinIOS: set.Client.MinIOSVersion,
+			IOS: set.Panel.IOSAppURL, Android: set.Panel.AndroidAppURL, Desktop: releasesURL,
+		}
+		if out.App.Android == "" {
+			out.App.Android = releasesURL
+		}
 		out.WireGuard, out.OpenVPN = set.Protocols.WireGuard.Enabled, set.Protocols.OpenVPN.Enabled
 		for _, n := range gen.Nodes(set, st) {
 			out.Nodes = append(out.Nodes, nodeView{n, n.Tag})
@@ -155,6 +213,7 @@ func (s *Server) handleSubInfo(w http.ResponseWriter, r *http.Request) {
 			out.Location = &geo.Location{Country: l.Country, Colo: l.Colo, Source: l.Source}
 		}
 	})
+	out.App.Latest = s.newestApp()
 	if h := s.userHop(u, false); h.Enabled {
 		out.Hop = &h
 	}

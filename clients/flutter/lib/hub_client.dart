@@ -4,6 +4,7 @@ import 'dart:io';
 
 import 'package:crypto/crypto.dart';
 
+import 'app_version.dart';
 import 'geo.dart';
 import 'models.dart';
 import 'i18n.dart';
@@ -25,7 +26,7 @@ class HubClient {
   HttpClient _client({required bool viaProxy}) {
     final c = HttpClient()
       ..connectionTimeout = const Duration(seconds: 12)
-      ..userAgent = 'vpnhub-app/1.0';
+      ..userAgent = 'vpnhub-app/${appVersion.isEmpty ? 'dev' : appVersion}';
     if (viaProxy && proxyPort != null) {
       c.findProxy = (_) => 'PROXY 127.0.0.1:$proxyPort';
     } else {
@@ -132,6 +133,13 @@ class HubClient {
       ..location = j['location'] is Map<String, dynamic> ? Spot.fromJson(j['location'] as Map<String, dynamic>) : profile.location
       ..updatedAt = DateTime.now();
     _readHop(j['hop']);
+    final a = j['app'] is Map ? j['app'] as Map : const {};
+    String? entry(String key) => a[key] is String && (a[key] as String).isNotEmpty ? a[key] as String : null;
+    final url = entry(Platform.isIOS ? 'ios' : (Platform.isAndroid ? 'android' : 'desktop'));
+    profile
+      ..appLatest = entry('latest')
+      ..appMin = entry(Platform.isIOS ? 'min_ios' : 'min')
+      ..appUrl = url != null && url.startsWith('https://') ? url : null;
   }
 
   void _readHop(Object? h) {

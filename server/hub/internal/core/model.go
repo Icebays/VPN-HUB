@@ -266,6 +266,11 @@ type ClientSettings struct {
 	GeoIPCNURL   string `json:"geoip_cn_url"`
 	// UpdateIntervalHours is advertised to subscription clients.
 	UpdateIntervalHours int `json:"update_interval_hours"`
+	// MinAppVersion and MinIOSVersion are the oldest VPN-HUB apps that may
+	// connect ("3.6.1"; empty: any). iPhone has its own: the App Store
+	// gets a version later than GitHub.
+	MinAppVersion string `json:"min_app_version,omitempty"`
+	MinIOSVersion string `json:"min_ios_version,omitempty"`
 }
 
 // User is a VPN user with credentials for every protocol.
