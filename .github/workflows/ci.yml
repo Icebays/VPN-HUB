@@ -107,8 +107,40 @@ jobs:
         with:
           flutter-version: ${{ env.FLUTTER_VERSION }}
           cache: true
+      - run: python3 ../../i18n/i18n.py check
       - run: flutter pub get
       - run: flutter analyze
+      - run: flutter test
+
+  router:
+    name: Router API on OpenWrt ${{ matrix.openwrt }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        openwrt: ["24.10.4", "23.05.5"]
+    steps:
+      # This repository uses SHA-256 object IDs, which actions/checkout
+      # does not support yet, so check out with plain git.
+      - name: Checkout
+        shell: bash
+        working-directory: .
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          git init -q --object-format=sha256 .
+          git remote add origin "https://github.com/${GITHUB_REPOSITORY}.git"
+          auth="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$TOKEN" | base64 | tr -d '\n')"
+          git -c http.extraheader="$auth" fetch -q --depth 1 origin "${GITHUB_SHA}"
+          git checkout -q --detach FETCH_HEAD
+      - name: Router tests
+        env:
+          OPENWRT: ${{ matrix.openwrt }}
+          SING_BOX_VERSION: "1.14.9"
+        run: |
+          curl -fsSL --retry 3 "https://github.com/SagerNet/sing-box/releases/download/v${SING_BOX_VERSION}/sing-box-${SING_BOX_VERSION}-linux-amd64-musl.tar.gz" | tar xz
+          sudo OPENWRT="$OPENWRT" SING_BOX="$PWD/sing-box-${SING_BOX_VERSION}-linux-amd64-musl/sing-box" clients/openwrt/test/router_test.py
 
   apple:
     name: iPhone / Mac SwiftUI (build + screenshots)

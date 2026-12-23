@@ -702,7 +702,7 @@ Wi-Fi 二維碼	Wi-Fi 二维码	Wi-Fi 二維碼	Wi-Fi QR code
 略過	略过	略過	Skip
 完成設定	完成设置	完成設定	Finish setup
 不肯定的話選自動。寬頻商給了你用戶名和密碼，就選 PPPoE。	不肯定的话选自动。运营商给了你用户名和密码，就选 PPPoE。	唔肯定就揀自動。寬頻商俾咗用戶名同密碼你，就揀 PPPoE。	Not sure? Choose Automatic. If your provider gave you a username and password, choose PPPoE.
-密碼最少 8 個字。頻道和各頻段的名稱之後可以再改。	密码至少 8 个字。信道和各频段的名称之后可以再改。	密碼最少 8 個字。頻道同各頻段嘅名之後可以再改。	The password needs at least 8 characters. Channels and a name for each band can be changed later.
+密碼最少 8 個字。	密码至少 8 个字。	密碼最少 8 個字。	The password needs at least 8 characters.
 加密	加密	加密	Security
 未有連結可以留空，之後再加。	未有链接可以留空，之后再加。	未有連結可以留空，之後再加。	No link yet? Leave it empty and add it later.
 使用	使用	使用	Use
@@ -1152,4 +1152,5 @@ App 會顯示「找到新路由器」，按「開始設定」。	App 会显示�
 回應無效	回应无效	回應無效	Invalid answer
 找不到 WAN 的公網 IPv4	找不到 WAN 的公网 IPv4	搵唔到 WAN 嘅公網 IPv4	No public IPv4 on the WAN
 找不到 WAN 的公網 IPv6	找不到 WAN 的公网 IPv6	搵唔到 WAN 嘅公網 IPv6	No public IPv6 on the WAN
+要最少開啟一個 Wi-Fi 頻段	要至少开启一个 Wi-Fi 频段	最少要開一個 Wi-Fi 頻段	Keep at least one Wi-Fi band on
 """#

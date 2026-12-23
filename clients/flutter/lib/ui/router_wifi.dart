@@ -106,8 +106,9 @@ class _KeepChangeState extends State<_KeepChange> {
   }
 }
 
-class _Band {
-  _Band(this.j)
+/// One radio of the router, as set on screen.
+class WifiBand {
+  WifiBand(this.j)
     : ssid = TextEditingController(text: j['ssid'] as String? ?? ''),
       key = TextEditingController(text: j['key'] as String? ?? ''),
       encryption = j['encryption'] as String? ?? 'psk2',
@@ -122,7 +123,7 @@ class _Band {
 
   String get id => j['id'] as String;
   String get name => bandNames[j['band']] ?? j['band'] as String? ?? id;
-  bool sameName(_Band o) => ssid.text == o.ssid.text && key.text == o.key.text && encryption == o.encryption && hidden == o.hidden;
+  bool sameName(WifiBand o) => ssid.text == o.ssid.text && key.text == o.key.text && encryption == o.encryption && hidden == o.hidden;
 
   void dispose() {
     ssid.dispose();
@@ -130,77 +131,37 @@ class _Band {
   }
 }
 
-/// Wi-Fi: one name for all bands or one for each; channel and width are
-/// each band's own.
-class WifiPage extends StatefulWidget {
-  const WifiPage({super.key, required this.api});
-  final RouterClient api;
+/// One name for all bands or one for each; channel and width are each
+/// band's own.
+class WifiBands extends StatefulWidget {
+  const WifiBands({super.key, required this.bands, required this.together, required this.onTogether, this.footer});
+  final List<WifiBand> bands;
+  final bool together;
+  final ValueChanged<bool> onTogether;
+  final String? footer;
+
+  /// What the router takes.
+  static List<Json> toJson(List<WifiBand> bands, bool together) => [
+    for (final (b, name) in [for (final b in bands) (b, together ? bands.first : b)])
+      {
+        'id': b.id,
+        'enabled': b.enabled,
+        'ssid': name.ssid.text.trim(),
+        if (name.encryption != 'none') 'key': name.key.text,
+        // 6 GHz has WPA3 only.
+        'encryption': b.j['band'] == '6g' ? 'sae' : name.encryption,
+        'hidden': name.hidden,
+        'channel': b.channel,
+        if (b.htmode.isNotEmpty) 'htmode': b.htmode,
+      },
+  ];
 
   @override
-  State<WifiPage> createState() => _WifiPageState();
+  State<WifiBands> createState() => _WifiBandsState();
 }
 
-class _WifiPageState extends RouterFormState<WifiPage> {
-  List<_Band>? _bands;
-  bool _together = true;
-
-  @override
-  void initState() {
-    super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) => _load());
-  }
-
-  @override
-  void dispose() {
-    _bands?.forEach((b) => b.dispose());
-    super.dispose();
-  }
-
-  Future<void> _load() => run(() async {
-    final w = await widget.api.get('wifi');
-    final bands = [for (final r in jsonList(w['radios'])) _Band(r)];
-    if (!mounted) return;
-    setState(() {
-      _bands = bands;
-      _together = bands.length > 1 && bands.every((b) => b.sameName(bands.first));
-    });
-    if (w['pending'] is Map) await keepChange(context, widget.api, (w['pending'] as Map).cast());
-  });
-
-  Future<void> _save() async {
-    final bands = _bands!, first = bands.first;
-    if (!await confirm(context, tr('更改 Wi-Fi？'), tr('所有裝置會斷開，要用新設定重新連接。'), tr('更改'))) return;
-    Json? pending;
-    final ok = await run(() async {
-      final r = await widget.api.post('wifi', {
-        'radios': [
-          for (final b in bands)
-            {
-              'id': b.id,
-              'enabled': b.enabled,
-              'ssid': (_together ? first : b).ssid.text.trim(),
-              if ((_together ? first : b).encryption != 'none') 'key': (_together ? first : b).key.text,
-              // 6 GHz has WPA3 only.
-              'encryption': b.j['band'] == '6g' ? 'sae' : (_together ? first : b).encryption,
-              'hidden': (_together ? first : b).hidden,
-              'channel': b.channel,
-              if (b.htmode.isNotEmpty) 'htmode': b.htmode,
-            },
-        ],
-      });
-      pending = (r['pending'] as Map?)?.cast();
-    });
-    if (!ok || !mounted) return;
-    if (pending != null) {
-      final kept = await keepChange(context, widget.api, pending!, ssid: first.ssid.text.trim(), key: first.encryption == 'none' ? null : first.key.text);
-      if (!mounted) return;
-      if (!kept) return _load();
-      say(tr('Wi-Fi 已更改'));
-    }
-    Navigator.pop(context, true);
-  }
-
-  List<Widget> _identity(_Band b) => [
+class _WifiBandsState extends State<WifiBands> {
+  List<Widget> _identity(WifiBand b) => [
     FieldRow(tr('名稱'), b.ssid, maxLength: 32),
     if (b.encryption != 'none') FieldRow(tr('密碼'), b.key, maxLength: 63),
     PickRow(
@@ -214,7 +175,7 @@ class _WifiPageState extends RouterFormState<WifiPage> {
     SwitchRow(tr('隱藏名稱'), value: b.hidden, onChanged: (v) => setState(() => b.hidden = v)),
   ];
 
-  List<Widget> _radio(_Band b) => [
+  List<Widget> _radio(WifiBand b) => [
     PickRow(
       tr('頻道'),
       options: {'auto': tr('自動'), for (final c in (b.j['channels'] as List? ?? const [])) '$c': '$c', if (b.channel != 'auto') b.channel: b.channel},
@@ -232,24 +193,87 @@ class _WifiPageState extends RouterFormState<WifiPage> {
 
   @override
   Widget build(BuildContext context) {
-    final bands = _bands;
-    return page(
-      'Wi-Fi',
-      [
-        if (bands != null && bands.length > 1)
+    final bands = widget.bands, together = widget.together || bands.length == 1;
+    return Column(
+      children: [
+        if (bands.length > 1)
           Group(
-            children: [SwitchRow(tr('所有頻段共用名稱'), value: _together, onChanged: (v) => setState(() => _together = v))],
+            footer: together ? null : widget.footer,
+            children: [SwitchRow(tr('所有頻段共用名稱'), value: together, onChanged: widget.onTogether)],
           ),
-        if (bands != null && _together) Group(children: _identity(bands.first)),
-        for (final b in bands ?? const <_Band>[])
+        if (together) Group(footer: widget.footer, children: _identity(bands.first)),
+        for (final b in bands)
           Group(
             title: b.name,
             children: [
               SwitchRow(tr('開啟'), value: b.enabled, onChanged: (v) => setState(() => b.enabled = v)),
-              if (b.enabled) ...[if (!_together) ..._identity(b), ..._radio(b)],
+              if (b.enabled) ...[if (!together) ..._identity(b), ..._radio(b)],
             ],
           ),
       ],
+    );
+  }
+}
+
+class WifiPage extends StatefulWidget {
+  const WifiPage({super.key, required this.api});
+  final RouterClient api;
+
+  @override
+  State<WifiPage> createState() => _WifiPageState();
+}
+
+class _WifiPageState extends RouterFormState<WifiPage> {
+  List<WifiBand>? _bands;
+  bool _together = true;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _load());
+  }
+
+  @override
+  void dispose() {
+    _bands?.forEach((b) => b.dispose());
+    super.dispose();
+  }
+
+  Future<void> _load() => run(() async {
+    final w = await widget.api.get('wifi');
+    final bands = [for (final r in jsonList(w['radios'])) WifiBand(r)];
+    if (!mounted) return;
+    setState(() {
+      _bands = bands;
+      _together = bands.every((b) => b.sameName(bands.first));
+    });
+    if (w['pending'] is Map) await keepChange(context, widget.api, (w['pending'] as Map).cast());
+  });
+
+  Future<void> _save() async {
+    final bands = _bands!, first = bands.first;
+    if (!await confirm(context, tr('更改 Wi-Fi？'), tr('所有裝置會斷開，要用新設定重新連接。'), tr('更改'))) return;
+    Json? pending;
+    final ok = await run(() async {
+      final r = await widget.api.post('wifi', {'radios': WifiBands.toJson(bands, _together)});
+      pending = (r['pending'] as Map?)?.cast();
+    });
+    if (!ok || !mounted) return;
+    if (pending != null) {
+      final kept = await keepChange(context, widget.api, pending!, ssid: first.ssid.text.trim(), key: first.encryption == 'none' ? null : first.key.text);
+      if (!mounted) return;
+      if (!kept) return _load();
+      say(tr('Wi-Fi 已更改'));
+    }
+    Navigator.pop(context, true);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final bands = _bands;
+    return page(
+      'Wi-Fi',
+      [if (bands != null && bands.isNotEmpty) WifiBands(bands: bands, together: _together, onTogether: (v) => setState(() => _together = v))],
       action: tr('儲存'),
       onAction: _save,
       loading: bands == null,

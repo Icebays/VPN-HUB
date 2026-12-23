@@ -12,10 +12,12 @@ struct RouterSetupView: View {
 
     @StateObject private var task = RouterTask()
     @State private var info: [String: Any]?
-    @State private var step = Step.wan
+    /// `-setupStep N` in the demo.
+    @State private var step = Step(rawValue: UserDefaults.standard.integer(forKey: "setupStep")) ?? .wan
     @State private var f: [String: String] = ["netmask": "255.255.255.0"]
     @State private var proto = WanMode.dhcp
-    @State private var encryption = "psk2"
+    @State private var bands: [WifiBand] = []
+    @State private var together = true
     @State private var mode = DeviceMode.split
     /// The subscription of this device to give the router; "" for a link.
     @State private var profile = ""
@@ -110,17 +112,21 @@ struct RouterSetupView: View {
     }
 
     private var wifiRows: some View {
-        Section {
-            FieldLine(L("名稱"), field("ssid"))
-            FieldLine(L("密碼"), field("key"))
-            if info?["wpa3"] as? Bool == true {
-                Picker(L("加密"), selection: $encryption) {
-                    ForEach(["psk2", "sae-mixed", "sae"], id: \.self) { Text(encryptionLabel($0)).tag($0) }
-                }
-            }
-        } footer: {
-            Text(L("密碼最少 8 個字。頻道和各頻段的名稱之後可以再改。"))
+        WifiBandRows(bands: $bands, together: $together, note: L("密碼最少 8 個字。"))
+    }
+
+    /// The names the router will show, one for each when they differ.
+    private var names: [WifiBand] { together ? Array(bands.prefix(1)) : bands.filter(\.enabled) }
+
+    private var wifiError: String? {
+        guard bands.contains(where: \.enabled) else { return L("要最少開啟一個 Wi-Fi 頻段") }
+        for b in names {
+            let ssid = b.ssid.trimmingCharacters(in: .whitespaces)
+            if ssid.isEmpty { return L("請輸入 Wi-Fi 名稱") }
+            if ssid.utf8.count > 32 { return L("名稱太長，最多 32 個英文字母或 10 個中文字") }
+            if b.key.range(of: "^[ -~]{8,63}$", options: .regularExpression) == nil { return L("密碼要 8 至 63 個英文字母、數字或符號") }
         }
+        return nil
     }
 
     private var passwordRows: some View {
@@ -167,10 +173,12 @@ struct RouterSetupView: View {
     private var doneRows: some View {
         Section { Text(hasWifi ? L("路由器正在換上新的 Wi-Fi，約 20 秒。到系統設定連接它，再返回這裏。") : L("路由器正在套用設定，約 20 秒。")) }
         if hasWifi {
-            Section {
-                ValueRow(L("名稱"), v("ssid"))
-                ValueRow(L("密碼"), f["key"] ?? "")
-                Button(L("複製密碼")) { copyText(f["key"] ?? "") }
+            ForEach(names) { b in
+                Section(together ? "" : b.name) {
+                    ValueRow(L("名稱"), b.ssid.trimmingCharacters(in: .whitespaces))
+                    ValueRow(L("密碼"), b.key)
+                    Button(L("複製密碼")) { copyText(b.key) }
+                }
             }
         }
     }
@@ -182,10 +190,14 @@ struct RouterSetupView: View {
     private func poll() async {
         if profile.isEmpty { profile = model.state.activeId ?? "" }
         while !Task.isCancelled {
-            if step == .wan, !task.busy {
+            if info == nil || (step == .wan && !task.busy) {
                 do {
                     let j = try await model.routerGet(routerID, "setup")
-                    if j["setup"] as? Bool == true { info = j }
+                    if j["setup"] as? Bool == true {
+                        if bands.isEmpty { bands = (j["radios"] as? [[String: Any]] ?? []).map(WifiBand.init) }
+                        if model.demo { fillDemo() }
+                        info = j
+                    }
                 } catch {
                     if info == nil { task.error = error.localizedDescription }
                 }
@@ -194,6 +206,18 @@ struct RouterSetupView: View {
             }
             try? await Task.sleep(nanoseconds: 3_000_000_000)
         }
+    }
+
+    /// For the screenshots; `-setupEach YES`: a name for each band.
+    private func fillDemo() {
+        guard step != .wan, bands.first?.ssid == "" else { return }
+        together = !UserDefaults.standard.bool(forKey: "setupEach")
+        for i in bands.indices {
+            bands[i].ssid = i == 0 ? "Lok Home" : "Lok Home 5G"
+            bands[i].key = "coffee-2026"
+            if i > 0 { bands[i].channel = "149" }
+        }
+        f["router"] = "router-admin"
     }
 
     private func go(_ by: Int) {
@@ -210,13 +234,7 @@ struct RouterSetupView: View {
         case .wan:
             go(1)
         case .wifi:
-            if v("ssid").isEmpty {
-                task.error = L("請輸入 Wi-Fi 名稱")
-            } else if !matches("key", "^[ -~]{8,63}$") {
-                task.error = L("密碼要 8 至 63 個英文字母、數字或符號")
-            } else {
-                go(1)
-            }
+            if let e = wifiError { task.error = e } else { go(1) }
         case .password:
             let keep = (f["router"] ?? "").isEmpty && info?["password_set"] as? Bool == true
             if keep || matches("router", "^[ -~]{6,100}$") {
@@ -247,7 +265,7 @@ struct RouterSetupView: View {
                 link = profile.isEmpty ? v("link") : try await model.router(routerID, "profileLink", ["profile": profile]) as? String ?? ""
             }
             try await model.routerPost(routerID, "setup_finish", [
-                "ssid": v("ssid"), "key": f["key"] ?? "", "encryption": encryption, "password": f["router"] ?? "",
+                "radios": hasWifi ? WifiBand.json(bands, together: together) : [], "password": f["router"] ?? "",
                 "link": link, "default_mode": mode.rawValue, "tz_offset": TimeZone.current.secondsFromGMT() / 60,
             ])
             step = .done

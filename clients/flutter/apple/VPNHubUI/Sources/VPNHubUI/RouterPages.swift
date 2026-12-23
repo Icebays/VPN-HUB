@@ -186,15 +186,6 @@ func dayTime(_ seconds: Int) -> String {
     return f.string(from: Date(timeIntervalSince1970: Double(seconds)))
 }
 
-func copyText(_ s: String) {
-    #if os(iOS)
-    UIPasteboard.general.string = s
-    #else
-    NSPasteboard.general.clearContents()
-    NSPasteboard.general.setString(s, forType: .string)
-    #endif
-}
-
 func pasteText() -> String? {
     #if os(iOS)
     UIPasteboard.general.string
@@ -333,57 +324,48 @@ struct WifiBand: Identifiable {
     var name: String { ["2g": "2.4 GHz", "5g": "5 GHz", "6g": "6 GHz"][band] ?? band }
 
     func sameName(_ o: WifiBand) -> Bool { ssid == o.ssid && key == o.key && encryption == o.encryption && hidden == o.hidden }
+
+    /// What the router takes.
+    static func json(_ bands: [WifiBand], together: Bool) -> [[String: Any]] {
+        bands.map { b in
+            let n = together ? bands[0] : b
+            var r: [String: Any] = [
+                "id": b.id, "enabled": b.enabled, "ssid": n.ssid.trimmingCharacters(in: .whitespaces),
+                // 6 GHz has WPA3 only.
+                "encryption": b.band == "6g" ? "sae" : n.encryption,
+                "hidden": n.hidden, "channel": b.channel,
+            ]
+            if n.encryption != "none" { r["key"] = n.key }
+            if !b.htmode.isEmpty { r["htmode"] = b.htmode }
+            return r
+        }
+    }
 }
 
 /// One name for all bands or one for each; channel and width are each
 /// band's own.
-struct RouterWifiView: View {
-    @EnvironmentObject var model: AppModel
-    @Environment(\.dismiss) private var dismiss
-    let routerID: String
-    @StateObject private var task = RouterTask()
-    @State private var bands: [WifiBand] = []
-    @State private var ready = false
-    @State private var together = true
-    @State private var asking = false
-    @State private var pending: PendingChange?
+struct WifiBandRows: View {
+    @Binding var bands: [WifiBand]
+    @Binding var together: Bool
+    var note = ""
+
+    private var one: Bool { together || bands.count == 1 }
 
     var body: some View {
-        RouterForm(title: "Wi-Fi", task: task, loading: !ready, action: L("儲存"), onAction: { asking = true }) {
-            if bands.count > 1 {
-                Section { Toggle(L("所有頻段共用名稱"), isOn: $together) }
-            }
-            if together, !bands.isEmpty {
-                Section { identity($bands[0]) }
-            }
-            ForEach($bands) { $b in
-                Section(b.name) {
-                    Toggle(L("開啟"), isOn: $b.enabled)
-                    if b.enabled {
-                        if !together { identity($b) }
-                        radio($b)
-                    }
+        if bands.count > 1 {
+            Section { Toggle(L("所有頻段共用名稱"), isOn: $together) } footer: { if !one, !note.isEmpty { Text(note) } }
+        }
+        if one, !bands.isEmpty {
+            Section { identity($bands[0]) } footer: { if !note.isEmpty { Text(note) } }
+        }
+        ForEach($bands) { $b in
+            Section(b.name) {
+                Toggle(L("開啟"), isOn: $b.enabled)
+                if b.enabled {
+                    if !one { identity($b) }
+                    radio($b)
                 }
             }
-        }
-        .task { if !ready { load() } }
-        .confirmationDialog(L("更改 Wi-Fi？"), isPresented: $asking, titleVisibility: .visible) {
-            Button(L("更改")) { save() }
-            Button(L("取消"), role: .cancel) {}
-        } message: {
-            Text(L("所有裝置會斷開，要用新設定重新連接。"))
-        }
-        .sheet(item: $pending) { p in
-            KeepChangeView(routerID: routerID, change: p) { kept in
-                pending = nil
-                if kept {
-                    model.say(L("Wi-Fi 已更改"))
-                    dismiss()
-                } else {
-                    load()
-                }
-            }
-            .environmentObject(model)
         }
     }
 
@@ -409,6 +391,43 @@ struct RouterWifiView: View {
             }
         }
     }
+}
+
+struct RouterWifiView: View {
+    @EnvironmentObject var model: AppModel
+    @Environment(\.dismiss) private var dismiss
+    let routerID: String
+    @StateObject private var task = RouterTask()
+    @State private var bands: [WifiBand] = []
+    @State private var ready = false
+    @State private var together = true
+    @State private var asking = false
+    @State private var pending: PendingChange?
+
+    var body: some View {
+        RouterForm(title: "Wi-Fi", task: task, loading: !ready, action: L("儲存"), onAction: { asking = true }) {
+            if !bands.isEmpty { WifiBandRows(bands: $bands, together: $together) }
+        }
+        .task { if !ready { load() } }
+        .confirmationDialog(L("更改 Wi-Fi？"), isPresented: $asking, titleVisibility: .visible) {
+            Button(L("更改")) { save() }
+            Button(L("取消"), role: .cancel) {}
+        } message: {
+            Text(L("所有裝置會斷開，要用新設定重新連接。"))
+        }
+        .sheet(item: $pending) { p in
+            KeepChangeView(routerID: routerID, change: p) { kept in
+                pending = nil
+                if kept {
+                    model.say(L("Wi-Fi 已更改"))
+                    dismiss()
+                } else {
+                    load()
+                }
+            }
+            .environmentObject(model)
+        }
+    }
 
     private func load() {
         task.run {
@@ -422,18 +441,7 @@ struct RouterWifiView: View {
 
     private func save() {
         guard let first = bands.first else { return }
-        let radios: [[String: Any]] = bands.map { b in
-            let n = together ? first : b
-            var r: [String: Any] = [
-                "id": b.id, "enabled": b.enabled, "ssid": n.ssid.trimmingCharacters(in: .whitespaces),
-                // 6 GHz has WPA3 only.
-                "encryption": b.band == "6g" ? "sae" : n.encryption,
-                "hidden": n.hidden, "channel": b.channel,
-            ]
-            if n.encryption != "none" { r["key"] = n.key }
-            if !b.htmode.isEmpty { r["htmode"] = b.htmode }
-            return r
-        }
+        let radios = WifiBand.json(bands, together: together)
         task.run {
             let r = try await model.routerPost(routerID, "wifi", ["radios": radios])
             if let p = r["pending"] as? [String: Any] {

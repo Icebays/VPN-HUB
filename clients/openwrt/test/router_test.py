@@ -545,10 +545,18 @@ def first_setup():
     refused('setup_finish', {'ssid': 'Home', 'key': '123', 'password': 'abcdef'}, 'Wi-Fi 密碼')
     refused('setup_finish', {'ssid': 'Home', 'key': 'home-pass-1'}, '請設定路由器密碼')
     refused('setup_finish', {'ssid': 'Home', 'key': 'home-pass-1', 'password': 'abcdef', 'link': 'nope'}, '連結無效')
-    good('setup_finish', {'ssid': 'Home', 'key': 'home-pass-1', 'password': "new 'pass", 'default_mode': 'global', 'tz_offset': 480})
-    wait(lambda: uci('wireless.default_radio1.ssid') == 'Home' and good('setup')['setup'] is False, 20, 'setup to end')
+    eq([(r['id'], r['band'], 'none' in r['encryptions'], len(r['channels']) > 2) for r in s['radios']], [('radio0', '2g', False, True), ('radio1', '5g', False, True)], 'bands to set up')
+    done = {'ssid': 'Home', 'key': 'home-pass-1', 'password': "new 'pass", 'default_mode': 'global', 'tz_offset': 480}
+    refused('setup_finish', {**done, 'radios': [{'id': 'radio0', 'enabled': False}, {'id': 'radio1', 'enabled': False}]}, '最少開啟一個')
+    refused('setup_finish', {**done, 'radios': [{'id': 'radio1', 'channel': '36; reboot'}]}, '頻道無效')
+    refused('setup_finish', {**done, 'radios': [{'id': 'radio1', 'ssid': 'Home 5G', 'key': 'short'}]}, 'Wi-Fi 密碼')
+    good('setup_finish', {**done, 'radios': [{'id': 'radio0', 'channel': '6', 'htmode': 'HE20'},
+                                             {'id': 'radio1', 'ssid': 'Home 5G', 'key': 'other-pass-5', 'channel': '44', 'htmode': 'HE80'}]})
+    wait(lambda: uci('wireless.default_radio1.ssid') == 'Home 5G' and good('setup')['setup'] is False, 20, 'setup to end')
     wait(online, 10, 'internet after the setup')
-    eq((uci('wireless.default_radio1.key'), uci('vpnhub_client.main.default_mode')), ('home-pass-1', 'global'), 'settings saved')
+    eq([uci('wireless.' + k) for k in ('default_radio0.ssid', 'default_radio0.key', 'radio0.channel', 'radio0.htmode', 'default_radio1.key', 'radio1.channel', 'radio1.htmode')],
+       ['Home', 'home-pass-1', '6', 'HE20', 'other-pass-5', '44', 'HE80'], 'each band as chosen')
+    eq(uci('vpnhub_client.main.default_mode'), 'global', 'settings saved')
     eq(api('pair', {'password': "new 'pass", 'device': 'x'}, tok='')[0], 200, 'the new password works')
     eq(api('setup_claim', {}, tok='')[0], 409, 'closed again')
     good('system')

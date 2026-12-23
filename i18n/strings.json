@@ -3504,10 +3504,10 @@
 "唔肯定就揀自動。寬頻商俾咗用戶名同密碼你，就揀 PPPoE。",
 "Not sure? Choose Automatic. If your provider gave you a username and password, choose PPPoE."
 ],
-"密碼最少 8 個字。頻道和各頻段的名稱之後可以再改。": [
-"密码至少 8 个字。信道和各频段的名称之后可以再改。",
-"密碼最少 8 個字。頻道同各頻段嘅名之後可以再改。",
-"The password needs at least 8 characters. Channels and a name for each band can be changed later."
+"密碼最少 8 個字。": [
+"密码至少 8 个字。",
+"密碼最少 8 個字。",
+"The password needs at least 8 characters."
 ],
 "加密": [
 "加密",
@@ -5753,5 +5753,10 @@
 "找不到 WAN 的公网 IPv6",
 "搵唔到 WAN 嘅公網 IPv6",
 "No public IPv6 on the WAN"
+],
+"要最少開啟一個 Wi-Fi 頻段": [
+"要至少开启一个 Wi-Fi 频段",
+"最少要開一個 Wi-Fi 頻段",
+"Keep at least one Wi-Fi band on"
 ]
 }

@@ -215,7 +215,7 @@ Map<String, Object?> demoAnswers({bool setup = false, bool pending = false}) => 
   'notices': {
     'notices': [
       {'id': 2, 'time': 1798000000, 'kind': 'device', 'title': '有新裝置連入', 'text': 'iPad（192.168.1.61）'},
-      {'id': 1, 'time': 1797950000, 'kind': 'wan', 'title': '寬頻已恢復', 'text': '中斷了 3 分鐘'},
+      {'id': 1, 'time': 1797950000, 'kind': 'wan', 'title': '寬頻已恢復', 'text': '斷線約 3 分鐘'},
     ],
     'push': {
       'service': 'ntfy',
@@ -247,6 +247,19 @@ Map<String, Object?> demoAnswers({bool setup = false, bool pending = false}) => 
     'wan': {'present': true, 'up': false, 'link': true, 'proto': 'dhcp', 'ip': '', 'error': ''},
     'wifi': true,
     'wpa3': true,
+    'radios': [
+      for (final (id, band, width) in [('radio0', '2g', 'HE20'), ('radio1', '5g', 'HE80')])
+        {
+          'id': id,
+          'band': band,
+          'enabled': true,
+          'channel': 'auto',
+          'htmode': width,
+          'channels': band == '2g' ? [1, 6, 11] : [36, 40, 44, 48, 149, 153],
+          'htmodes': band == '2g' ? ['HE20', 'HE40'] : ['HE20', 'HE40', 'HE80', 'HE160'],
+          'encryptions': ['psk2', 'sae-mixed', 'sae'],
+        },
+    ],
     'configured': false,
     'password_set': false,
   },

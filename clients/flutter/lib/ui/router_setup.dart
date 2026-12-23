@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:material_ui/material_ui.dart';
 
@@ -29,12 +30,14 @@ class RouterSetupPage extends StatefulWidget {
 class _RouterSetupPageState extends RouterFormState<RouterSetupPage> {
   late final RouterClient _api = widget.controller.routerClient(widget.router);
   final _f = {
-    for (final k in ['username', 'password', 'ipaddr', 'netmask', 'gateway', 'dns', 'ssid', 'key', 'router', 'link']) k: TextEditingController(),
+    for (final k in ['username', 'password', 'ipaddr', 'netmask', 'gateway', 'dns', 'router', 'link']) k: TextEditingController(),
   };
   Json? _j;
   Timer? _poll;
   int _step = 0;
-  String _proto = 'dhcp', _encryption = 'psk2';
+  String _proto = 'dhcp';
+  List<WifiBand> _bands = const [];
+  bool _together = true;
   DeviceMode _mode = DeviceMode.split;
   Profile? _profile;
 
@@ -59,12 +62,17 @@ class _RouterSetupPageState extends RouterFormState<RouterSetupPage> {
     for (final c in _f.values) {
       c.dispose();
     }
+    for (final b in _bands) {
+      b.dispose();
+    }
     super.dispose();
   }
 
   Future<void> _load() async {
     final j = await _api.get('setup');
-    if (mounted && j['setup'] == true) setState(() => _j = j);
+    if (!mounted || j['setup'] != true) return;
+    if (_bands.isEmpty) _bands = [for (final r in jsonList(j['radios'])) WifiBand(r)];
+    setState(() => _j = j);
   }
 
   /// Set up, and this device is on the router's new network.
@@ -82,6 +90,22 @@ class _RouterSetupPageState extends RouterFormState<RouterSetupPage> {
 
   String _v(String k) => _f[k]!.text.trim();
 
+  /// The names the router will show, one for each when they differ.
+  List<WifiBand> get _names {
+    final on = _bands.where((b) => b.enabled).toList();
+    return _together ? _bands.take(1).toList() : on;
+  }
+
+  String? _wifiError() {
+    if (!_bands.any((b) => b.enabled)) return tr('要最少開啟一個 Wi-Fi 頻段');
+    for (final b in _names) {
+      if (b.ssid.text.trim().isEmpty) return tr('請輸入 Wi-Fi 名稱');
+      if (utf8.encode(b.ssid.text.trim()).length > 32) return tr('名稱太長，最多 32 個英文字母或 10 個中文字');
+      if (!RegExp(r'^[ -~]{8,63}$').hasMatch(b.key.text)) return tr('密碼要 8 至 63 個英文字母、數字或符號');
+    }
+    return null;
+  }
+
   void _go(int step) => setState(() {
     error = null;
     _step = step == 1 && !_wifi ? (step > _step ? 2 : 0) : step;
@@ -92,8 +116,7 @@ class _RouterSetupPageState extends RouterFormState<RouterSetupPage> {
       case 0:
         _go(1);
       case 1:
-        if (_v('ssid').isEmpty) return setState(() => error = tr('請輸入 Wi-Fi 名稱'));
-        if (!RegExp(r'^[ -~]{8,63}$').hasMatch(_f['key']!.text)) return setState(() => error = tr('密碼要 8 至 63 個英文字母、數字或符號'));
+        if (_wifiError() case final e?) return setState(() => error = e);
         _go(2);
       case 2:
         final keep = _f['router']!.text.isEmpty && _j?['password_set'] == true;
@@ -103,9 +126,7 @@ class _RouterSetupPageState extends RouterFormState<RouterSetupPage> {
         await run(() async {
           final p = _profile;
           await _api.post('setup_finish', {
-            'ssid': _v('ssid'),
-            'key': _f['key']!.text,
-            'encryption': _encryption,
+            if (_wifi) 'radios': WifiBands.toJson(_bands, _together),
             'password': _f['router']!.text,
             'link': _j?['configured'] == true ? '' : (p != null ? await widget.controller.linkOf(p) : _v('link')),
             'default_mode': _mode.name,
@@ -145,7 +166,7 @@ class _RouterSetupPageState extends RouterFormState<RouterSetupPage> {
         [
           switch (_step) {
             0 => _wan(),
-            1 => _wifiStep(),
+            1 => WifiBands(bands: _bands, together: _together, onTogether: (v) => setState(() => _together = v), footer: tr('密碼最少 8 個字。')),
             2 => Group(
               footer: _j?['password_set'] == true ? tr('已經有密碼。留空就保留現在的密碼。') : tr('用來登入路由器和重設設定，不是 Wi-Fi 密碼。最少 6 個字。'),
               children: [FieldRow(tr('路由器密碼'), _f['router']!)],
@@ -195,21 +216,6 @@ class _RouterSetupPageState extends RouterFormState<RouterSetupPage> {
     );
   }
 
-  Widget _wifiStep() => Group(
-    footer: tr('密碼最少 8 個字。頻道和各頻段的名稱之後可以再改。'),
-    children: [
-      FieldRow(tr('名稱'), _f['ssid']!, maxLength: 32),
-      FieldRow(tr('密碼'), _f['key']!, maxLength: 63),
-      if (_j?['wpa3'] == true)
-        PickRow(
-          tr('加密'),
-          options: const {'psk2': 'WPA2', 'sae-mixed': 'WPA2 / WPA3', 'sae': 'WPA3'},
-          value: _encryption,
-          onChanged: (v) => setState(() => _encryption = v),
-        ),
-    ],
-  );
-
   Widget _vpn() {
     final profiles = widget.controller.profiles;
     return Column(
@@ -252,12 +258,14 @@ class _RouterSetupPageState extends RouterFormState<RouterSetupPage> {
     children: [
       Padding(padding: const EdgeInsets.fromLTRB(16, 20, 16, 0), child: Text(_wifi ? tr('路由器正在換上新的 Wi-Fi，約 20 秒。到系統設定連接它，再返回這裏。') : tr('路由器正在套用設定，約 20 秒。'))),
       if (_wifi)
-        Group(
-          children: [
-            SetRow(tr('名稱'), value: _v('ssid')),
-            SetRow(tr('密碼'), value: _f['key']!.text),
-          ],
-        ),
+        for (final b in _names)
+          Group(
+            title: _together ? null : b.name,
+            children: [
+              SetRow(tr('名稱'), value: b.ssid.text.trim()),
+              SetRow(tr('密碼'), value: b.key.text),
+            ],
+          ),
     ],
   );
 }

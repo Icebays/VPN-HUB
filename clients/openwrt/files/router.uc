@@ -431,11 +431,23 @@ function check_key(key, encryption) {
 	if (type(key) != 'string' || length(key) < 8 || length(key) > 63 || !match(key, /^[ -~]+$/)) bad('Wi-Fi 密碼要 8 至 63 個英文字母、數字或符號');
 }
 
+// What set_radio takes, checked without changing anything.
+function check_radio(v) {
+	const r = v?.id ? ctx.get_all('wireless', v.id) : null;
+	if (r?.['.type'] != 'wifi-device') bad('找不到這個 Wi-Fi 頻段');
+	const i = main_iface(v.id), had = encryption_of(i), enc = v.encryption ?? had;
+	if (v.ssid != null) check_ssid(v.ssid);
+	if (v.encryption != null && index(encryptions(band_of(r)), enc) < 0 && enc != had) bad('這部路由器不支援這種加密方式');
+	if (v.encryption != null || v.key != null) check_key(v.key ?? i?.key, enc);
+	if (v.channel != null && v.channel != 'auto' && !match('' + v.channel, /^[0-9]{1,3}$/)) bad('頻道無效');
+	if (v.htmode && !match(v.htmode, /^(HT|VHT|HE|EHT)[0-9]+[+-]?$/)) bad('頻寬無效');
+	if (v.country && !match(v.country, /^[A-Z]{2}$/)) bad('國家代碼無效');
+}
+
 // Sets one radio from { enabled, ssid, key, encryption, hidden, channel, htmode, country }.
 function set_radio(v) {
-	const id = v.id, r = id ? ctx.get_all('wireless', id) : null;
-	if (r?.['.type'] != 'wifi-device') bad('找不到這個 Wi-Fi 頻段');
-	const band = band_of(r);
+	check_radio(v);
+	const id = v.id;
 	let i = main_iface(id);
 	if (!i) {
 		const s = 'default_' + id;
@@ -450,30 +462,18 @@ function set_radio(v) {
 		set_or_delete('wireless', id, 'disabled', flag(v.enabled) ? null : '1');
 		if (flag(v.enabled)) ctx.delete('wireless', s, 'disabled');
 	}
-	if (v.ssid != null) { check_ssid(v.ssid); ctx.set('wireless', s, 'ssid', v.ssid); }
+	if (v.ssid != null) ctx.set('wireless', s, 'ssid', v.ssid);
 	const enc = v.encryption ?? encryption_of(i);
 	if (v.encryption != null || v.key != null) {
-		if (v.encryption != null && index(encryptions(band), enc) < 0 && enc != encryption_of(i)) bad('這部路由器不支援這種加密方式');
-		check_key(v.key ?? i.key, enc);
 		if (v.encryption != null && enc != encryption_of(i)) ctx.set('wireless', s, 'encryption', enc);
 		// WPA3 needs protected management frames; let the driver scripts choose.
 		if (v.encryption != null && index(enc, 'sae') == 0) ctx.delete('wireless', s, 'ieee80211w');
 		set_or_delete('wireless', s, 'key', enc == 'none' ? null : (v.key ?? i.key));
 	}
 	if (v.hidden != null) set_or_delete('wireless', s, 'hidden', flag(v.hidden) ? '1' : null);
-	if (v.channel != null) {
-		const ch = '' + v.channel;
-		if (ch != 'auto' && !match(ch, /^[0-9]{1,3}$/)) bad('頻道無效');
-		ctx.set('wireless', id, 'channel', ch);
-	}
-	if (v.htmode) {
-		if (!match(v.htmode, /^(HT|VHT|HE|EHT)[0-9]+[+-]?$/)) bad('頻寬無效');
-		ctx.set('wireless', id, 'htmode', v.htmode);
-	}
-	if (v.country != null) {
-		if (v.country && !match(v.country, /^[A-Z]{2}$/)) bad('國家代碼無效');
-		set_or_delete('wireless', id, 'country', v.country);
-	}
+	if (v.channel != null) ctx.set('wireless', id, 'channel', '' + v.channel);
+	if (v.htmode) ctx.set('wireless', id, 'htmode', v.htmode);
+	if (v.country != null) set_or_delete('wireless', id, 'country', v.country);
 }
 
 function op_wifi(method, a) {
@@ -1211,6 +1211,17 @@ function setup_ssid() {
 	return 'VPN-HUB-Setup-' + uc(substr(replace(mac, /:/g, ''), -4));
 }
 
+// The bands to set up (6 GHz needs WPA3).
+function setup_radios() {
+	return map(filter(sections('wireless', 'wifi-device'), (r) => band_of(r) != '6g' || wpa3()), (r) => {
+		const caps = radio_caps(r);
+		return {
+			id: r['.name'], band: band_of(r), enabled: true, channel: '' + (r.channel ?? 'auto'), htmode: r.htmode ?? '',
+			channels: caps.channels, htmodes: caps.htmodes, encryptions: filter(encryptions(band_of(r)), (e) => e != 'none')
+		};
+	});
+}
+
 function setup_json() {
 	const s = setup_state();
 	if (!s) return { setup: false };
@@ -1219,7 +1230,8 @@ function setup_json() {
 		setup: true, scope: s.scope, model: trim(readfile('/tmp/sysinfo/model') ?? ''), id: cfg('router_id', ''),
 		name: ctx.get('system', '@system[0]', 'hostname') ?? 'OpenWrt', lan_ip: lan_info().ip,
 		wan: { present: w.present, up: w.up, link: w.link, proto: w.proto, ip: w.ip, error: w.error },
-		wifi: has_wifi(), wpa3: has_wifi() && wpa3(), configured: !!cfg('sub_url'), password_set: root_password_set()
+		wifi: has_wifi(), wpa3: has_wifi() && wpa3(), radios: has_wifi() ? setup_radios() : [],
+		configured: !!cfg('sub_url'), password_set: root_password_set()
 	};
 }
 
@@ -1300,12 +1312,30 @@ function op_setup_wan(a) {
 function op_setup_finish(a) {
 	const s = setup_state();
 	if (!s) fail('409 Conflict', '不在首次設定模式');
-	const enc = a.encryption ?? 'psk2', wifi = has_wifi();
+	const wifi = has_wifi();
+	let radios = [];
 	if (wifi) {
-		if (index(['psk2', 'sae-mixed', 'sae'], enc) < 0 || (enc != 'psk2' && !wpa3())) bad('這部路由器不支援這種加密方式');
-		check_ssid(a.ssid);
-		check_key(a.key, enc);
+		// The name and password are for every band; one in radios may have its own.
+		const own = type(a.radios) == 'array' ? a.radios : [];
+		radios = map(setup_radios(), (r) => {
+			const v = filter(own, (o) => o?.id == r.id)[0] ?? {};
+			return {
+				id: r.id, enabled: v.enabled == null || flag(v.enabled), ssid: v.ssid ?? a.ssid ?? '', key: v.key ?? a.key ?? '',
+				encryption: r.band == '6g' ? 'sae' : v.encryption ?? a.encryption ?? 'psk2', hidden: flag(v.hidden),
+				channel: v.channel ?? null, htmode: v.htmode ?? null, country: a.country || null
+			};
+		});
+		const on = filter(radios, (r) => r.enabled);
+		if (!length(on)) bad('要最少開啟一個 Wi-Fi 頻段');
+		for (let r in on) {
+			if (r.encryption == 'none') bad('這部路由器不支援這種加密方式');
+			check_radio(r);
+		}
+		// A band that stays off keeps nothing of the setup Wi-Fi either.
+		radios = map(radios, (r) => r.enabled ? r : { id: r.id, enabled: false, ssid: on[0].ssid, key: on[0].key, encryption: r.encryption });
+		for (let r in radios) check_radio(r);
 	}
+	const ssid = filter(radios, (r) => r.enabled)[0]?.ssid ?? '';
 	const link = trim(a.link ?? '');
 	if (link && !match(link, /^(vpnhub:\/\/import\?|https?:\/\/[^ ]+\/s\/)/)) bad('連結無效，要以 vpnhub:// 開頭');
 	if (a.default_mode != null && index(['global', 'split', 'direct'], a.default_mode) < 0) bad('上網方式無效');
@@ -1316,9 +1346,9 @@ function op_setup_finish(a) {
 	if (a.default_mode) ctx.set('vpnhub_client', 'main', 'default_mode', a.default_mode);
 	if (a.bypass_cn != null) ctx.set('vpnhub_client', 'main', 'bypass_cn', flag(a.bypass_cn) ? '1' : '0');
 	ctx.commit('vpnhub_client');
-	write_json(RUN + '/setup-finish.json', { ssid: a.ssid, key: a.key, encryption: enc, country: a.country ?? '', link, wifi });
+	write_json(RUN + '/setup-finish.json', { ssid, radios, link, wifi });
 	bg(`sleep 2; ucode ${SHARE}/router.uc setup-apply`);
-	reply('200 OK', { ok: true, ssid: wifi ? a.ssid : '', lan_ip: lan_info().ip });
+	reply('200 OK', { ok: true, ssid, lan_ip: lan_info().ip });
 }
 
 function setup_apply() {
@@ -1326,11 +1356,7 @@ function setup_apply() {
 	if (!a || !s) return;
 	if (a.wifi) {
 		system(`cp /etc/config/wireless ${RUN}/setup-wireless`);
-		for (let r in sections('wireless', 'wifi-device')) {
-			const six = band_of(r) == '6g';
-			if (six && !wpa3()) continue;
-			set_radio({ id: r['.name'], enabled: true, ssid: a.ssid, key: a.key, encryption: six ? 'sae' : a.encryption, country: a.country || null });
-		}
+		for (let r in a.radios) set_radio(r);
 		ctx.commit('wireless');
 	}
 	system(`mv ${SETUP} ${RUN}/setup.was`);

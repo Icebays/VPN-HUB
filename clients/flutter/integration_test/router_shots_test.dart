@@ -16,7 +16,9 @@ import 'package:vpnhub/ui/router_more.dart';
 import 'package:vpnhub/ui/router_page.dart';
 import 'package:vpnhub/ui/router_setup.dart';
 import 'package:vpnhub/ui/router_wifi.dart';
+import 'package:vpnhub/ui/settings_kit.dart';
 import 'package:vpnhub/ui/theme.dart';
+import 'package:vpnhub/i18n.dart';
 
 import '../test/native_bridge_test.dart' show FakeCore;
 import '../test/router_demo.dart';
@@ -90,7 +92,49 @@ void main() {
         await t.pump(const Duration(milliseconds: 600));
       },
     );
-    await shot('router-setup', RouterSetupPage(controller: c, router: demoRouter), setup: true);
+    Finder field(String label, [int i = 0]) => find.descendant(of: find.widgetWithText(FieldRow, tr(label)).at(i), matching: find.byType(TextField));
+    for (final l in [Lang.yue, Lang.en]) {
+      setLanguage(l.code);
+      for (var step = 0; step < 6; step++) {
+        // 1 to 5, and the Wi-Fi with a name for each band.
+        final each = step == 5, name = 'router-setup-${l.code}-${each ? '2-each' : step + 1}';
+        await shot(
+          name,
+          RouterSetupPage(controller: c, router: demoRouter),
+          setup: true,
+          then: () async {
+            Future<void> tap(String text) async {
+              FocusManager.instance.primaryFocus?.unfocus();
+              await t.pump(const Duration(milliseconds: 300));
+              await t.ensureVisible(find.text(tr(text)));
+              await t.tap(find.text(tr(text)));
+              for (var i = 0; i < 4; i++) {
+                await t.pump(const Duration(milliseconds: 200));
+              }
+            }
+
+            if (step == 0) return;
+            await tap('略過');
+            await t.enterText(field('名稱'), 'Lok Home');
+            await t.enterText(field('密碼'), 'coffee-2026');
+            if (each) {
+              await tap('所有頻段共用名稱');
+              await t.enterText(field('名稱', 1), 'Lok Home 5G');
+              await t.enterText(field('密碼', 1), 'coffee-2026');
+              FocusManager.instance.primaryFocus?.unfocus();
+              await t.pump(const Duration(milliseconds: 300));
+              await t.drag(find.byType(Scrollable).first, const Offset(0, 1200));
+            }
+            if (step == 1 || each) return FocusManager.instance.primaryFocus?.unfocus();
+            await tap('下一步');
+            await t.enterText(field('路由器密碼'), 'router-admin');
+            if (step == 2) return FocusManager.instance.primaryFocus?.unfocus();
+            await tap('下一步');
+            if (step == 4) await tap('完成設定');
+          },
+        );
+      }
+    }
     await t.pumpWidget(const SizedBox());
   });
 }

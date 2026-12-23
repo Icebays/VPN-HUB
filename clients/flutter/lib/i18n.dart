@@ -4,7 +4,7 @@ import 'i18n_data.dart';
 
 /// The languages of the app. The texts in the code are the Traditional
 /// Chinese ones; the others are in i18n/strings.json (at the top of the
-/// repository), which tool/i18n.py turns into i18n_data.dart.
+/// repository), which i18n/i18n.py turns into i18n_data.dart.
 enum Lang {
   zhHant('zh-Hant', '繁體中文', Locale.fromSubtags(languageCode: 'zh', scriptCode: 'Hant', countryCode: 'TW')),
   zhHans('zh-Hans', '简体中文', Locale.fromSubtags(languageCode: 'zh', scriptCode: 'Hans', countryCode: 'CN')),

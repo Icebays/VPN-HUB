@@ -109,11 +109,28 @@ void main() {
     await t.pumpAndSettle();
     await type('名稱', '屋企');
     await type('密碼', 'short');
-    await t.tap(find.text('下一步'));
+    Future<void> next() async {
+      await t.ensureVisible(find.text('下一步'));
+      await t.tap(find.text('下一步'));
+    }
+
+    await next();
     await t.pumpAndSettle();
     expect(find.textContaining('8 至 63'), findsOneWidget);
     await type('密碼', 'long-enough');
-    await t.tap(find.text('下一步'));
+    // A name for each band: the second one is still empty.
+    await t.tap(find.text('所有頻段共用名稱'));
+    await t.pumpAndSettle();
+    await next();
+    await t.pumpAndSettle();
+    expect(find.text('請輸入 Wi-Fi 名稱'), findsOneWidget);
+    Finder in5g(String label) => find.descendant(
+      of: find.descendant(of: find.widgetWithText(Group, '5 GHz'), matching: find.widgetWithText(FieldRow, label)),
+      matching: find.byType(TextField),
+    );
+    await t.enterText(in5g('名稱'), '屋企 5G');
+    await t.enterText(in5g('密碼'), 'also-long-enough');
+    await next();
     await t.pumpAndSettle();
     await type('路由器密碼', 'router-pw');
     await t.tap(find.text('下一步'));
@@ -123,9 +140,15 @@ void main() {
     await t.pumpAndSettle();
     final (op, body) = log.single;
     final b = body! as Map;
-    expect((op, b['ssid'], b['key'], b['password'], b['default_mode'], b['link']), ('setup_finish', '屋企', 'long-enough', 'router-pw', 'global', ''));
+    expect((op, b['password'], b['default_mode'], b['link']), ('setup_finish', 'router-pw', 'global', ''));
+    expect(
+      [for (final r in b['radios'] as List) (r['id'], r['enabled'], r['ssid'], r['key'], r['channel'], r['htmode'])],
+      [('radio0', true, '屋企', 'long-enough', 'auto', 'HE20'), ('radio1', true, '屋企 5G', 'also-long-enough', 'auto', 'HE80')],
+    );
     expect(find.text('設定完成'), findsOneWidget);
     await leave(t);
+    // A search for the router that was under way.
+    await t.pump(const Duration(seconds: 3));
   });
 
   test('Wi-Fi QR text', () {

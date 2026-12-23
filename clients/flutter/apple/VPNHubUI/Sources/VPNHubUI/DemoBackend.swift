@@ -441,7 +441,7 @@ public final class DemoBackend: Backend {
             return [
                 "notices": [
                     ["id": 2, "time": 1_798_000_000, "title": "有新裝置連入", "text": "iPad（192.168.1.61）"],
-                    ["id": 1, "time": 1_797_950_000, "title": "寬頻已恢復", "text": "中斷了 3 分鐘"],
+                    ["id": 1, "time": 1_797_950_000, "title": "寬頻已恢復", "text": "斷線約 3 分鐘"],
                 ] as [[String: Any]],
                 "push": ["service": "ntfy", "set": true, "chat": "", "kinds": ["router", "wan"]] as [String: Any],
             ]
@@ -460,6 +460,12 @@ public final class DemoBackend: Backend {
             return [
                 "setup": true, "model": "GL.iNet GL-MT6000", "wifi": true, "wpa3": true, "configured": false, "password_set": false,
                 "wan": ["present": true, "up": false, "link": true, "proto": "dhcp"] as [String: Any],
+                "radios": [
+                    ["id": "radio0", "band": "2g", "enabled": true, "channel": "auto", "htmode": "HE20", "channels": [1, 6, 11],
+                     "htmodes": ["HE20", "HE40"], "encryptions": ["psk2", "sae-mixed", "sae"]] as [String: Any],
+                    ["id": "radio1", "band": "5g", "enabled": true, "channel": "auto", "htmode": "HE80", "channels": [36, 40, 44, 48, 149, 153],
+                     "htmodes": ["HE20", "HE40", "HE80", "HE160"], "encryptions": ["psk2", "sae-mixed", "sae"]] as [String: Any],
+                ],
             ]
         default:
             return ["ok": true]

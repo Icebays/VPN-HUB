@@ -35,6 +35,8 @@ snap() {
 }
 # Extra simctl screenshot options for the device in use (a display).
 snap_args=()
+# The language of the next shots.
+lang=zh-HK
 step start
 # Trace every command with the time, to see what is slow on CI.
 PS4='+[$(date +%H:%M:%S)] '
@@ -90,7 +92,7 @@ done_with() {
 shoot() { # name appearance status tab detent [extra args]; a failure skips the shot only
   w 300 xcrun simctl ui "$udid" appearance "$2" || true
   w 300 xcrun simctl terminate "$udid" "$id" 2>/dev/null || true
-  if ! w 600 xcrun simctl launch "$udid" "$id" -status "$3" -tab "$4" -VPNHubDetent "$5" "${@:6}" >/dev/null; then
+  if ! w 600 xcrun simctl launch "$udid" "$id" -status "$3" -tab "$4" -VPNHubDetent "$5" -AppleLanguages "($lang)" "${@:6}" >/dev/null; then
     step "launch failed: ios-$1"
     return 0
   fi
@@ -197,7 +199,18 @@ if use "$iphone"; then
   for p in wifi wan ports qr diagnose notices; do
     shoot "router-$p" light stopped manage medium -router r1 -routerPage "$p"
   done
-  shoot router-setup light stopped manage medium -router r1 -setup YES
+  # First-time setup, step by step.
+  for lang in yue-HK en; do
+    for mode in light dark; do
+      if [ "$lang $mode" = "en dark" ]; then continue; fi
+      n="router-setup-${lang%-HK}-$mode"
+      for s in 0 1 2 3 4; do
+        shoot "$n-$((s + 1))" "$mode" stopped manage medium -router r1 -setup YES -setupStep "$s"
+      done
+      shoot "$n-2-each" "$mode" stopped manage medium -router r1 -setup YES -setupStep 1 -setupEach YES
+    done
+  done
+  lang=zh-HK
   # The location arrives after the map is up: the map must move to it.
   shoot late-location light stopped home medium -lateMe YES
   # Multi Hop: the second line from the host on to the exit.
