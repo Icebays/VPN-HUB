@@ -182,7 +182,8 @@ class _DetailsState extends State<_Details> with SingleTickerProviderStateMixin 
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            for (final s in path) _StopRow(key: ValueKey(s.kind), stop: s, none: none, flow: _flow),
+            for (final (i, s) in path.indexed)
+              _StopRow(key: ValueKey(s.kind), stop: s, toFlag: i + 1 < path.length && path[i + 1].kind != 'web', none: none, flow: _flow),
             Divider(height: 18, color: Hue.line),
             Row(children: [speed(Icons.south_rounded, tr('下載'), i.down), speed(Icons.north_rounded, tr('上載'), i.up)]),
           ],
@@ -195,8 +196,12 @@ class _DetailsState extends State<_Details> with SingleTickerProviderStateMixin 
 /// One stop of the path, with the line down to the next one; holding it
 /// copies its address.
 class _StopRow extends StatelessWidget {
-  const _StopRow({super.key, required this.stop, required this.none, required this.flow});
+  const _StopRow({super.key, required this.stop, required this.toFlag, required this.none, required this.flow});
   final Stop stop;
+
+  /// Whether the line ends at a flag, which sits a little lower in its row
+  /// than the plain icons do.
+  final bool toFlag;
   final String none;
   final Animation<double> flow;
 
@@ -231,9 +236,9 @@ class _StopRow extends StatelessWidget {
     final top = small ? 0.0 : 6.0; // The flag sits beside both text lines.
     final below = switch (stop.kind) {
       _ when leg == null => 0.0,
-      'device' => 13.0,
+      'device' => 16.0,
       _ when stop.note != null => 25.0,
-      _ => 13.0,
+      _ => 16.0,
     };
     return InkWell(
       onLongPress: ip == null
@@ -245,13 +250,15 @@ class _StopRow extends StatelessWidget {
       child: Padding(
         padding: EdgeInsets.only(top: aside ? 14 : 0),
         child: Stack(
+          clipBehavior: Clip.none,
           children: [
             if (leg != null)
               Positioned(
                 left: 0,
                 width: _rail,
-                top: top + 23,
-                bottom: 0,
+                top: top + 22,
+                // Down to the next stop's icon: one line all the way.
+                bottom: toFlag ? -5 : 1,
                 child: CustomPaint(painter: _LegPainter(colour, leg == Leg.plain, flow)),
               ),
             Column(

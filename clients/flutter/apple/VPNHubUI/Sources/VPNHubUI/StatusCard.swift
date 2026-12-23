@@ -189,7 +189,7 @@ struct StatusCard: View {
     private var details: some View {
         VStack(alignment: .leading, spacing: 0) {
             ForEach(info.path) { stop in
-                StopRow(stop: stop, loading: info.loading).transition(.opacity)
+                StopRow(stop: stop, toFlag: flag(after: stop), loading: info.loading).transition(.opacity)
             }
             Divider().padding(.vertical, 10)
             HStack {
@@ -197,6 +197,13 @@ struct StatusCard: View {
                 speed("arrow.up", L("上載"), info.up)
             }
         }
+    }
+
+    /// Whether the line from [stop] ends at a flag, which sits a little lower
+    /// in its row than the plain symbols do.
+    private func flag(after stop: PathStop) -> Bool {
+        guard let i = info.path.firstIndex(where: { $0.id == stop.id }), i + 1 < info.path.count else { return false }
+        return info.path[i + 1].kind != "web"
     }
 
     private func speed(_ symbol: String, _ title: String, _ n: Int?) -> some View {
@@ -215,6 +222,7 @@ struct StatusCard: View {
 /// One stop, with the line down to the next one.
 private struct StopRow: View {
     let stop: PathStop
+    let toFlag: Bool
     let loading: Bool
 
     private static let rail: CGFloat = 28
@@ -231,7 +239,7 @@ private struct StopRow: View {
 
     var body: some View {
         HStack(alignment: .top, spacing: 12) {
-            VStack(spacing: 3) {
+            VStack(spacing: 2) {
                 icon
                     .frame(width: Self.rail, height: 21)
                     .padding(.top, small ? 0 : 7)
@@ -240,7 +248,8 @@ private struct StopRow: View {
                     LegLine(colour: colour, dashed: leg == .plain)
                         .frame(width: Self.rail)
                         .frame(maxHeight: .infinity)
-                        .padding(.bottom, 3)
+                        // Down to the next stop's symbol: one line all the way.
+                        .padding(.bottom, toFlag ? -5 : 2)
                 }
             }
             VStack(alignment: .leading, spacing: 0) {
@@ -277,7 +286,7 @@ private struct StopRow: View {
                         .foregroundStyle(colour)
                         .padding(.vertical, 6)
                 } else if stop.leg != nil {
-                    Color.clear.frame(height: 14)
+                    Color.clear.frame(height: 18)
                 }
             }
         }
