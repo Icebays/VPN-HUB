@@ -20,6 +20,7 @@ var (
 	DuckDNSURL    = "https://www.duckdns.org/update"
 	Dynv6URL      = "https://dynv6.com/api/update"
 	DNSPodAPI     = "https://dnsapi.cn"
+	AliyunAPI     = "https://alidns.aliyuncs.com"
 )
 
 // send points set.Domain's record rec ("A" or "AAAA") at ip.
@@ -55,6 +56,8 @@ func send(ctx context.Context, c *http.Client, set core.DDNSSettings, rec, ip st
 		return dyndns2(ctx, c, set, rec, ip)
 	case "dnspod":
 		return dnspod(ctx, c, set, rec, ip)
+	case "aliyun":
+		return aliyun(ctx, c, set, rec, ip)
 	case "custom":
 		r := strings.NewReplacer("{ip}", url.QueryEscape(ip), "{type}", rec, "{domain}", url.QueryEscape(set.Domain))
 		_, err := get(ctx, c, r.Replace(set.URL), set.Username, set.Password)
@@ -194,23 +197,25 @@ func cfCall(ctx context.Context, c *http.Client, token, method, path string, bod
 	return nil
 }
 
-func cloudflare(ctx context.Context, c *http.Client, set core.DDNSSettings, rec, ip string) error {
-	zones := candidates(set)
-	var zoneID string
-	for _, z := range zones {
+func cfZone(ctx context.Context, c *http.Client, set core.DDNSSettings) (string, error) {
+	for _, z := range candidates(set) {
 		var res []struct {
 			ID string `json:"id"`
 		}
 		if err := cfCall(ctx, c, set.Token, http.MethodGet, "/zones?"+url.Values{"name": {z}}.Encode(), nil, &res); err != nil {
-			return err
+			return "", err
 		}
 		if len(res) > 0 {
-			zoneID = res[0].ID
-			break
+			return res[0].ID, nil
 		}
 	}
-	if zoneID == "" {
-		return fmt.Errorf("Cloudflare 帳戶內找不到 %s 的區域（Token 需要 Zone:Read 和 DNS:Edit 權限）", set.Domain)
+	return "", fmt.Errorf("Cloudflare 帳戶內找不到 %s 的區域（Token 需要 Zone:Read 和 DNS:Edit 權限）", set.Domain)
+}
+
+func cloudflare(ctx context.Context, c *http.Client, set core.DDNSSettings, rec, ip string) error {
+	zoneID, err := cfZone(ctx, c, set)
+	if err != nil {
+		return err
 	}
 	var recs []struct {
 		ID      string `json:"id"`
@@ -277,30 +282,40 @@ func dpCall(ctx context.Context, c *http.Client, action string, form url.Values,
 	return head.Status, nil
 }
 
-func dnspod(ctx context.Context, c *http.Client, set core.DDNSSettings, rec, ip string) error {
-	zone := set.Zone
+// dpZone splits Domain into the DNSPod domain and the name below it, and
+// returns what every call about it starts with.
+func dpZone(set core.DDNSSettings) (zone string, form func(kv ...string) url.Values, err error) {
+	zone = set.Zone
 	if zone == "" {
 		labels := strings.Split(set.Domain, ".")
 		if len(labels) < 2 {
-			return errors.New("DNSPod：域名格式不對")
+			return "", nil, errors.New("DNSPod：域名格式不對")
 		}
 		zone = strings.Join(labels[len(labels)-2:], ".")
 	}
-	sub := strings.TrimSuffix(strings.TrimSuffix(set.Domain, zone), ".")
-	if sub == "" {
-		sub = "@"
-	}
-	base := url.Values{"login_token": {set.Token}, "format": {"json"}, "domain": {zone}}
-	form := func(kv ...string) url.Values {
-		f := url.Values{}
-		for k, v := range base {
-			f[k] = v
-		}
+	return zone, func(kv ...string) url.Values {
+		f := url.Values{"login_token": {set.Token}, "format": {"json"}, "domain": {zone}}
 		for i := 0; i+1 < len(kv); i += 2 {
 			f.Set(kv[i], kv[i+1])
 		}
 		return f
+	}, nil
+}
+
+// below is the part of name under zone, "@" for the zone itself.
+func below(name, zone string) string {
+	if sub := strings.TrimSuffix(strings.TrimSuffix(name, zone), "."); sub != "" {
+		return sub
 	}
+	return "@"
+}
+
+func dnspod(ctx context.Context, c *http.Client, set core.DDNSSettings, rec, ip string) error {
+	zone, form, err := dpZone(set)
+	if err != nil {
+		return err
+	}
+	sub := below(set.Domain, zone)
 	var list struct {
 		Records []struct {
 			ID    string `json:"id"`

@@ -16,7 +16,7 @@ const ddnsUsage = `usage:
   vpnhub ddns set --provider P --domain D [--token T] [--zone Z] [--user U --pass W]
                   [--server HOST] [--url URL] [--ipv6] [--interval 5m] [--public-host]
   vpnhub ddns off
-providers: ` + "cloudflare, duckdns, dynv6, noip, dynu, dnspod, dyndns2, custom"
+providers: ` + "cloudflare, duckdns, dynv6, noip, dynu, dnspod, aliyun, dyndns2, custom"
 
 // cmdDDNS shows or changes the dynamic DNS settings of the running server.
 func cmdDDNS(args []string) error {
@@ -25,9 +25,9 @@ func cmdDDNS(args []string) error {
 	provider := fs.String("provider", "", "DNS provider")
 	domain := fs.String("domain", "", "full domain name to keep up to date")
 	token := fs.String("token", "", "API token (DNSPod: ID,Token)")
-	zone := fs.String("zone", "", "DNS zone (Cloudflare/DNSPod, found automatically when empty)")
-	user := fs.String("user", "", "username (No-IP, Dynu, DynDNS2)")
-	pass := fs.String("pass", "", "password (No-IP, Dynu, DynDNS2)")
+	zone := fs.String("zone", "", "DNS zone (Cloudflare/DNSPod/Aliyun, found automatically when empty)")
+	user := fs.String("user", "", "username (No-IP, Dynu, DynDNS2), or the AccessKey ID (Aliyun)")
+	pass := fs.String("pass", "", "password (No-IP, Dynu, DynDNS2), or the AccessKey Secret (Aliyun)")
 	server := fs.String("server", "", "update host of a DynDNS2 service")
 	url := fs.String("url", "", "custom update URL; {ip} {type} {domain} are replaced")
 	v6 := fs.Bool("ipv6", false, "also update the AAAA record")

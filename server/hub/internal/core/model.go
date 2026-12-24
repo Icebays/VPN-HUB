@@ -92,15 +92,17 @@ type Settings struct {
 // connect by name without anyone changing their settings.
 type DDNSSettings struct {
 	Enabled bool `json:"enabled"`
-	// Provider: cloudflare, duckdns, dynv6, noip, dynu, dyndns2, dnspod or custom.
+	// Provider: cloudflare, duckdns, dynv6, noip, dynu, dyndns2, dnspod,
+	// aliyun or custom.
 	Provider string `json:"provider"`
 	// Domain is the full name to update, e.g. "vpn.example.com".
 	Domain string `json:"domain"`
-	// Zone is the DNS zone (e.g. "example.com") for Cloudflare and DNSPod;
+	// Zone is the DNS zone (e.g. "example.com") for Cloudflare, DNSPod and Aliyun;
 	// found automatically when empty.
 	Zone string `json:"zone,omitempty"`
 	// Token: API token (Cloudflare, DuckDNS, dynv6) or "ID,Token" (DNSPod).
-	Token    string `json:"token,omitempty"`
+	Token string `json:"token,omitempty"`
+	// Username and Password; the AccessKey ID and Secret for Aliyun.
 	Username string `json:"username,omitempty"`
 	Password string `json:"password,omitempty"`
 	// Server is the update host of a generic DynDNS2 service.
