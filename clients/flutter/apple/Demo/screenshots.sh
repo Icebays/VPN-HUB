@@ -239,6 +239,7 @@ if use "$iphone"; then
   shoot manage-light light stopped manage medium
   shoot server-light light stopped manage medium -server s1
   shoot user-light light stopped manage medium -server s1 -user u1
+  shoot certificate-light light stopped manage medium -server s1 -certificate YES
   shoot router-light light stopped manage medium -router r1
   shoot router-general light stopped manage medium -router r1 -routerTab 1
   shoot router-advanced dark stopped manage medium -router r1 -routerTab 2

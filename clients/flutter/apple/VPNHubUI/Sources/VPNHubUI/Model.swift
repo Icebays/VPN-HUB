@@ -387,6 +387,14 @@ public final class AppModel: ObservableObject {
         startUser = id
     }
 
+    /// A server's certificate page (for screenshots).
+    @Published var startCertificate = false
+
+    public func show(certificate server: String) {
+        show(server: server)
+        startCertificate = true
+    }
+
     public func show(router id: String) {
         tab = .manage
         startRouter = id

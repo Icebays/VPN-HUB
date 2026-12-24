@@ -467,6 +467,71 @@ def ddns_and_notices():
     eq(good('notices')['notices'][0]['title'], '寬頻已恢復', 'WAN up')
 
 
+ALIDNS = r"""
+import hashlib, hmac, http.server, json, sys, urllib.parse as U
+# A stand-in for Alibaba Cloud DNS with the domain example.com.cn, which
+# checks the signature. /move changes the records behind the router's back.
+recs, last = {}, [0]
+class H(http.server.BaseHTTPRequestHandler):
+    log_message = lambda *a: None
+    def out(self, code, v):
+        b = v.encode() if isinstance(v, str) else json.dumps(v).encode()
+        self.send_response(code); self.send_header('Content-Length', str(len(b))); self.end_headers(); self.wfile.write(b)
+    def do_GET(self):
+        if self.path == '/move':
+            for r in recs.values(): r['Value'] = '203.0.113.50'
+        self.out(200, recs)
+    def do_POST(self):
+        h, q = self.headers, self.path.split('?', 1)[1]
+        names = 'host;x-acs-action;x-acs-content-sha256;x-acs-date;x-acs-signature-nonce;x-acs-version'
+        none = hashlib.sha256(b'').hexdigest()
+        canon = 'POST\n/\n' + '&'.join(sorted(q.split('&'))) + '\n' + ''.join(f'{n}:{h[n]}\n' for n in names.split(';')) + f'\n{names}\n{none}'
+        text = 'ACS3-HMAC-SHA256\n' + hashlib.sha256(canon.encode()).hexdigest()
+        sig = hmac.new(b'aB3-secret/+9', text.encode(), 'sha256').hexdigest()
+        if h['Authorization'] != f'ACS3-HMAC-SHA256 Credential=LTAItest,SignedHeaders={names},Signature={sig}':
+            return self.out(400, {'Code': 'SignatureDoesNotMatch', 'Message': 'x'})
+        q = dict(U.parse_qsl(q, strict_parsing=True)); act = h['x-acs-action']
+        if q.get('DomainName', 'example.com.cn') != 'example.com.cn':
+            return self.out(400, {'Code': 'InvalidDomainName.NoExist', 'Message': 'x'})
+        if act == 'DescribeSubDomainRecords':
+            return self.out(200, {'DomainRecords': {'Record': [r for r in recs.values() if r['RR'] + '.example.com.cn' == q['SubDomain'] and r['Type'] == q['Type']]}})
+        if act == 'AddDomainRecord':
+            last[0] += 1; recs[str(last[0])] = {**q, 'RecordId': str(last[0]), 'Line': 'default', 'TTL': 1200}
+        if act == 'UpdateDomainRecord':
+            recs[q['RecordId']].update(q)
+        self.out(200, {'RecordId': '1'})
+http.server.ThreadingHTTPServer(('0.0.0.0', 8053), H).serve_forever()
+"""
+
+
+@test
+def ddns_aliyun():
+    srv = subprocess.Popen(['nsenter', '-t', pid(WAN), '-n', 'python3', '-c', ALIDNS])
+    try:
+        at = 'http://203.0.113.9:8053'
+        wait(lambda: web(RT, at)[0] == 200, 10, 'the stand-in')
+        recs = lambda path='/': json.loads(web(RT, at + path)[1])
+        run = lambda: rt(f'VPNHUB_ALIYUN_API={at} vpnhub-client ddns update force 2>&1', check=False)
+        refused_now = good('ddns', {'provider': 'aliyun', 'domain': 'home.vpn.example.com.cn', 'username': 'LTAItest', 'password': 'wrong', 'enabled': False})
+        eq((refused_now['provider'], refused_now['has_password'], 'wrong' in json.dumps(refused_now)), ('aliyun', True, False), 'saved')
+        rt('uci set vpnhub_client.ddns.enabled=1; uci commit vpnhub_client')
+        assert 'AccessKey Secret 不對' in run(), 'a wrong secret'
+        rt("uci set vpnhub_client.ddns.password='aB3-secret/+9'; uci commit vpnhub_client")
+        out = run()
+        assert '203.0.113.2 已更新' in out, 'added: ' + out
+        r = recs()['1']
+        eq((r['RR'], r['Type'], r['Value']), ('home.vpn', 'A', '203.0.113.2'), 'the record')
+        run()
+        recs('/move')
+        run()
+        eq([(r['Value'], r['Line'], r['TTL']) for r in recs().values()], [('203.0.113.2', 'default', '1200')], 'one record, its TTL kept')
+        rt('uci set vpnhub_client.ddns.domain=example.org; uci commit vpnhub_client')
+        assert '找不到 example.org' in run(), 'a domain of someone else'
+    finally:
+        srv.kill()
+        rt('uci set vpnhub_client.ddns.enabled=0; uci commit vpnhub_client')
+
+
 @test
 def backup_and_restore():
     good('ports', {'kind': 'forward', 'name': 'cam', 'proto': 'tcp', 'port': '9100', 'ip': '192.168.1.50'})

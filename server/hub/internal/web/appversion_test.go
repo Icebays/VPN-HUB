@@ -67,8 +67,27 @@ func TestOldApps(t *testing.T) {
 	if err := json.Unmarshal([]byte(body), &info); err != nil {
 		t.Fatal(err)
 	}
-	if want := (appInfo{Latest: "3.6.1", Min: "3.6.0", MinIOS: "3.5.0", Android: releasesURL, Desktop: releasesURL, Direct: true}); info.App != want {
+	// Signed with another key: the page tells to remove the old app first.
+	set1 := s.settings()
+	old := ShareURL(set1, token) + "?old=1"
+	if want := (appInfo{Latest: "3.6.1", Min: "3.6.0", MinIOS: "3.5.0", Android: old, Desktop: releasesURL}); info.App != want {
 		t.Errorf("got %+v", info.App)
+	}
+	for _, agent := range []string{"vpnhub-app/3.6.2", "vpnhub-app/dev"} {
+		_, body = get("/info", agent)
+		info.App = appInfo{}
+		_ = json.Unmarshal([]byte(body), &info)
+		if want := (appInfo{Latest: "3.6.1", Min: "3.6.0", MinIOS: "3.5.0", Android: releasesURL, Desktop: releasesURL, Direct: true}); info.App != want {
+			t.Errorf("%s: got %+v", agent, info.App)
+		}
+	}
+	for q, want := range map[string]string{"": "/s/open#", "?old=1": "/s/open?old=1#"} {
+		r := httptest.NewRequest(http.MethodGet, "/s/"+token+"/open"+q, nil)
+		w := httptest.NewRecorder()
+		s.Handler().ServeHTTP(w, r)
+		if l := w.Header().Get("Location"); !strings.HasPrefix(l, want+"vpnhub") {
+			t.Errorf("%q goes to %s", q, l)
+		}
 	}
 }
 

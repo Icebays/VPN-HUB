@@ -21,7 +21,8 @@ import (
 	"github.com/icebays/vpn-hub/server/hub/internal/core"
 )
 
-// The admin's own TLS certificate, pasted or uploaded in the panel.
+// The admin's own TLS certificate, pasted or uploaded in the panel, or
+// fetched from Let's Encrypt (acmecert.go).
 //
 // It is served only to visitors who ask for a name it covers. Everyone
 // else, above all apps and routers that imported a link with the server's
@@ -348,11 +349,12 @@ type tlsView struct {
 	Warning       string    `json:"warning,omitempty"`
 	SelfSHA256    string    `json:"self_sha256"`
 	RestartNeeded bool      `json:"restart_needed"`
+	ACME          acmeView  `json:"acme"`
 }
 
 func (s *Server) tlsView() tlsView {
 	set := s.settings()
-	out := tlsView{Mode: set.Panel.TLS, Domain: set.Panel.Domain, PanelURL: PanelURL(set) + "/", RestartNeeded: s.needsRestart(set.Panel, set.Panel)}
+	out := tlsView{Mode: set.Panel.TLS, Domain: set.Panel.Domain, PanelURL: PanelURL(set) + "/", RestartNeeded: s.needsRestart(set.Panel, set.Panel), ACME: s.acmeView(set)}
 	s.Hub.Store.Read(func(_ *core.Settings, st *core.State) { out.SelfSHA256 = st.Keys.PanelCertSHA256 })
 	if set.Panel.TLS == "file" {
 		if c, err := loadOwnCert(set); err != nil {
@@ -433,14 +435,25 @@ func (s *Server) handleTLSPut(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, tlsView{Mode: set.Panel.TLS, Domain: domain, Cert: c.view(), Warning: domainWarning(r.Context(), domain, set.PublicHost)})
 		return
 	}
-	path := ownCertFile(s.Hub.Store.Dir())
-	before, readErr := os.ReadFile(path)
-	if err := writeSecret(path, append(chain, key...)); err != nil {
-		writeErr(w, http.StatusInternalServerError, err)
+	if err := s.useCert(c, append(chain, key...), domain, nil); err != nil {
+		fail(err)
 		return
 	}
-	err = s.Hub.Store.Update(func(set *core.Settings, _ *core.State) error {
-		set.Panel.TLS, set.Panel.CertFile, set.Panel.KeyFile, set.Panel.Domain = "file", path, path, domain
+	out := s.tlsView()
+	out.Warning = domainWarning(r.Context(), domain, set.PublicHost)
+	writeJSON(w, http.StatusOK, out)
+}
+
+// useCert keeps the certificate (chain and key in one PEM) and serves it.
+// auto: how it is renewed, nil for one the admin brought.
+func (s *Server) useCert(c *ownCert, both []byte, domain string, auto *core.ACMESettings) error {
+	path := ownCertFile(s.Hub.Store.Dir())
+	before, readErr := os.ReadFile(path)
+	if err := writeSecret(path, both); err != nil {
+		return err
+	}
+	err := s.Hub.Store.Update(func(set *core.Settings, _ *core.State) error {
+		set.Panel.TLS, set.Panel.CertFile, set.Panel.KeyFile, set.Panel.Domain, set.Panel.ACMEAuto = "file", path, path, domain, auto
 		return nil
 	})
 	if err != nil {
@@ -449,13 +462,10 @@ func (s *Server) handleTLSPut(w http.ResponseWriter, r *http.Request) {
 		} else {
 			_ = os.Remove(path)
 		}
-		fail(err)
-		return
+		return err
 	}
 	log.Printf("panel: certificate for %s in use, valid until %s", strings.Join(certNames(c.leaf), ", "), c.leaf.NotAfter.Format("2006-01-02"))
-	out := s.tlsView()
-	out.Warning = domainWarning(r.Context(), domain, set.PublicHost)
-	writeJSON(w, http.StatusOK, out)
+	return nil
 }
 
 // handleTLSDelete goes back to the self-signed certificate.
@@ -465,7 +475,7 @@ func (s *Server) handleTLSDelete(w http.ResponseWriter, r *http.Request) {
 		if set.Panel.TLS != "file" {
 			return errors.New("現在沒有使用自己的證書")
 		}
-		set.Panel.TLS, set.Panel.CertFile, set.Panel.KeyFile = "self-signed", "", ""
+		set.Panel.TLS, set.Panel.CertFile, set.Panel.KeyFile, set.Panel.ACMEAuto = "self-signed", "", "", nil
 		return nil
 	})
 	if err != nil {

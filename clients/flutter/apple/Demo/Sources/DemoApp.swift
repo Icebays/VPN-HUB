@@ -26,7 +26,7 @@ struct DemoApp: App {
         let model = AppModel(backend: backend, demo: true)
         model.show(tab: d.string(forKey: "tab") ?? "home")
         if let server = d.string(forKey: "server") {
-            if let user = d.string(forKey: "user") { model.show(user: user, server: server) } else { model.show(server: server) }
+            if d.bool(forKey: "certificate") { model.show(certificate: server) } else if let user = d.string(forKey: "user") { model.show(user: user, server: server) } else { model.show(server: server) }
         }
         if let router = d.string(forKey: "router") { model.show(router: router) }
         _model = StateObject(wrappedValue: model)

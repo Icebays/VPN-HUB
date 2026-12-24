@@ -143,6 +143,15 @@ type appInfo struct {
 // left to download the update.
 const oldAppAgent = "vpnhub-app/1.0"
 
+// fixedKey is the first Android app signed with the project's own key.
+// Each one before had a key of its own, and Android installs no update
+// over an app with another key: the old app has to go first.
+const fixedKey = "3.6.2"
+
+// replaceURL is the page that explains this, and adds the subscription
+// again afterwards.
+func replaceURL(set core.Settings, token string) string { return ShareURL(set, token) + "?old=1" }
+
 // tooOld is what such an old app gets to show instead of a profile, when
 // the admin asks for a newer one. Empty: go on.
 func (s *Server) tooOld(r *http.Request, set core.Settings, u *core.User) string {
@@ -155,7 +164,7 @@ func (s *Server) tooOld(r *http.Request, set core.Settings, u *core.User) string
 		min, where = set.Client.MinIOSVersion, set.Panel.IOSAppURL
 	case "android":
 		if where = set.Panel.AndroidAppURL; where == "" {
-			where = ShareURL(set, u.Token) // GitHub may be out of reach
+			where = replaceURL(set, u.Token) // GitHub may be out of reach, too
 		}
 	}
 	if !update.Older("3.6.0", min) {
@@ -206,6 +215,12 @@ func (s *Server) handleSubInfo(w http.ResponseWriter, r *http.Request) {
 			IOS: set.Panel.IOSAppURL, Android: set.Panel.AndroidAppURL, Desktop: releasesURL,
 		}
 		out.App.Direct = s.passesApp(*set)
+		if update.Older(strings.TrimPrefix(r.UserAgent(), "vpnhub-app/"), fixedKey) {
+			out.App.Direct = false
+			if out.App.Android == "" {
+				out.App.Android = replaceURL(*set, u.Token)
+			}
+		}
 		if out.App.Android == "" {
 			out.App.Android = releasesURL
 		}

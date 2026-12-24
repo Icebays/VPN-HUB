@@ -54,7 +54,7 @@
 | 隱藏內部端口 | sing-box 的真實端口只接受經 NAT 轉入的連接，直接掃描內部端口無回應 |
 | 多用戶 | 每個用戶獨立 UUID / 密碼 / WireGuard 金鑰 / 訂閱 token，可設定到期日、停用、重置 |
 | 管理面板 | 繁體中文網頁面板：總覽（輪換時鐘、健康狀況）、用戶管理（QR 碼、鏈接；每位用戶的在線狀態、使用中的協議、用量和現時上下載速度，每 3 秒更新）、封鎖紀錄、設定、手動輪換；跟隨系統深淺色；可放在 Cloudflare / nginx 等 CDN 或反向代理後面 |
-| DDNS 動態域名 | 伺服器（Linux、Docker、OpenWrt）和 OpenWrt 路由器客戶端都可自動更新域名：Cloudflare、DuckDNS、dynv6、No-IP、Dynu、DNSPod（騰訊雲）、其他 DynDNS2 服務、自訂網址，支援 IPv6；伺服器可把域名設為所有訂閱的公開地址 |
+| DDNS 動態域名 | 伺服器（Linux、Docker、OpenWrt）和 OpenWrt 路由器客戶端都可自動更新域名：Cloudflare、DuckDNS、dynv6、No-IP、Dynu、DNSPod（騰訊雲）、阿里雲、其他 DynDNS2 服務、自訂網址，支援 IPv6；伺服器可把域名設為所有訂閱的公開地址 |
 | 軟件更新 | 面板一鍵從 GitHub 更新（Linux、Docker、OpenWrt 均可）：修正版即時自動安裝，功能更新在凌晨維護時段安裝，核對 SHA256 |
 | OpenWrt LuCI | 伺服器和客戶端都有 LuCI 介面（服務 → VPN-HUB）；同一個安裝包適用 opkg（24.10 或更舊）和 apk（25.12 或更新） |
 | LuCI 主題 vhOS | 和管理面板同一套配色（海軍藍，跟隨系統深色 / 淺色），左側可摺疊選單、同款開場光束登入頁，手機可用；狀態總覽有雷達式「區域網絡裝置」掃描（在線數目、裝置類型、Wi-Fi / 有線）；OpenWrt 所有原有功能照用 |
@@ -80,7 +80,7 @@
 
 ## v3.3.0 更新
 
-- **管理員通行密鑰（二步驗證，可選）**：在面板「設定 → 通行密鑰（二步驗證）」或 App「管理 → 伺服器 → 通行密鑰」加入通行密鑰（Face ID、Touch ID、指紋、Windows Hello 或實體鎖匙），再開啟「登入時需要通行密鑰」。之後登入要先輸入密碼，再用通行密鑰確認。手機 App 確認一次就記住登入（90 日，經常使用會自動續期），不用每次再登入。開啟時，其他已登入的瀏覽器和 App 會被登出。通行密鑰只支援有網域和有效憑證的伺服器：先在「DDNS 動態域名」設好網域，再把面板 TLS 設為 Let's Encrypt（`acme`），或在「設定 → TLS / SSL 證書」上載自己的證書。用自簽憑證或 IP 地址的伺服器不能開啟。萬一遺失所有通行密鑰，在伺服器執行 `vpnhub passkey off` 關閉。
+- **管理員通行密鑰（二步驗證，可選）**：在面板「設定 → 通行密鑰（二步驗證）」或 App「管理 → 伺服器 → 通行密鑰」加入通行密鑰（Face ID、Touch ID、指紋、Windows Hello 或實體鎖匙），再開啟「登入時需要通行密鑰」。之後登入要先輸入密碼，再用通行密鑰確認。手機 App 確認一次就記住登入（90 日，經常使用會自動續期），不用每次再登入。開啟時，其他已登入的瀏覽器和 App 會被登出。通行密鑰只支援有網域和有效憑證的伺服器：先在「DDNS 動態域名」設好網域，再在「設定 → TLS / SSL 證書」免費申請 Let's Encrypt 證書，或上載自己的證書。用自簽憑證或 IP 地址的伺服器不能開啟。萬一遺失所有通行密鑰，在伺服器執行 `vpnhub passkey off` 關閉。
 - **一鍵把伺服器加到手機 App**：面板「總覽」按「加到手機 App」，用手機掃二維碼，或在手機上直接按「在 App 打開」，App 會自動把這部伺服器加入「管理」；如已開啟通行密鑰，App 會請你確認一次。連結 10 分鐘內有效，只可以用一次。
 - **分享連結一按就開 App**：每位用戶有一條 `https://<伺服器>/s/open#…` 分享連結，用 WhatsApp、Telegram、WeChat 或電郵傳給用戶，用戶一按就打開 App 並加入主機。未安裝 App 的話，Android 會轉到 GitHub 下載頁，iPhone 會轉到 App Store（上架之前先轉到 GitHub，網址可以在「設定 → 面板與防火牆 → iPhone / Android App 下載網址」更改）。在 WeChat 內打開會提示改用瀏覽器。面板和 App 的用戶頁都有「分享」「複製分享連結」「在 App 打開」。
 - **NFC 傳送訂閱**：管理員在 Android App 的用戶頁按「NFC 傳送」，手機就變成一張 NFC 卡；用戶在 App「訂閱」頁按「NFC 獲取」，兩部手機背對背貼近，就會加入主機。用戶用 Android 或 iPhone 都可以讀取。iPhone 不能當作 NFC 卡（Apple 只開放付款、門匙等指定用途），所以 iPhone 管理員可以「寫入 NFC 貼紙」：把分享連結寫入一張普通的 NTAG 貼紙或卡，用戶的手機一貼就打開 App（未安裝的話會打開下載頁）。Android 也可以寫貼紙。
@@ -107,7 +107,7 @@
 
 ## v3.0.1 更新
 
-- **DDNS 動態域名**：所有伺服器（Linux、Docker、OpenWrt）和 OpenWrt 路由器客戶端都可以自動更新域名，家用寬頻換 IP 也不用改設定。支援 Cloudflare、DuckDNS、dynv6、No-IP、Dynu、DNSPod（騰訊雲）、其他 DynDNS2 服務和自訂網址，可同時更新 IPv6。設定方法見 [DDNS 動態域名](#ddns-動態域名)。
+- **DDNS 動態域名**：所有伺服器（Linux、Docker、OpenWrt）和 OpenWrt 路由器客戶端都可以自動更新域名，家用寬頻換 IP 也不用改設定。支援 Cloudflare、DuckDNS、dynv6、No-IP、Dynu、DNSPod（騰訊雲）、阿里雲、其他 DynDNS2 服務和自訂網址，可同時更新 IPv6。設定方法見 [DDNS 動態域名](#ddns-動態域名)。
 - **下載頁面重新整理**：一部裝置一個檔案，檔名寫明是客戶端還是伺服器、用在哪種裝置：
 
   | 以前 | 現在 |
@@ -395,7 +395,7 @@
 - **端口輪換只能應付「封端口」**。若 GFW 直接封鎖伺服器 **IP**，換端口無效，只能換 IP（雲服務商換彈性 IP 後，在面板「設定」改公開地址即可，訂閱會自動更新）。
 - **雲服務商的安全組 / 防火牆**必須放行：面板端口（預設 TCP 8443）及整個輪換範圍（預設 **TCP+UDP 20000-60000**）。本機的 ufw / firewalld 由安裝腳本處理，雲端安全組要自己在控制台設定。
 - WireGuard / OpenVPN 流量特徵明顯，不建議在中國大陸作主力。
-- 面板預設使用自簽證書；App 匯入鏈接已內含證書指紋（pin），不會被中間人攻擊。若有網域，可在面板「設定 → TLS / SSL 證書」貼上或上載自己的證書和私鑰（即時生效，不用重新啟動），或安裝時用 `--domain` 申請 Let's Encrypt 證書。用自己的證書時，經 IP 連接的裝置仍然收到自簽證書，所以早前用 IP 匯入的 App 和路由器不受影響。
+- 面板預設使用自簽證書；App 匯入鏈接已內含證書指紋（pin），不會被中間人攻擊。若有網域，可在面板「設定 → TLS / SSL 證書」或 App「管理 → 伺服器 → TLS 證書」免費申請 Let's Encrypt 證書，到期前自動續期。驗證網域有兩種方法：DNS 驗證（Cloudflare、DNSPod、阿里雲、DuckDNS，可直接用 DDNS 的帳戶，不用開端口）或 80 端口驗證。也可在面板貼上或上載自己的證書和私鑰。兩者都即時生效，不用重新啟動。用網域證書時，經 IP 連接的裝置仍然收到自簽證書，所以早前用 IP 匯入的 App 和路由器不受影響。
 - 請遵守你所在地及伺服器所在地的法律。
 
 ## 伺服器部署
@@ -485,6 +485,7 @@ vpnhub ddns set --provider cloudflare --domain vpn.example.com --token <API Toke
 vpnhub ddns set --provider duckdns --domain myname.duckdns.org --token <Token>
 vpnhub ddns set --provider noip --domain myname.ddns.net --user <用戶名> --pass <密碼>
 vpnhub ddns set --provider dnspod --domain vpn.example.com --token <ID>,<Token>
+vpnhub ddns set --provider aliyun --domain vpn.example.com --user <AccessKey ID> --pass <AccessKey Secret>
 vpnhub ddns                       # 狀態
 vpnhub ddns update                # 立即更新
 vpnhub ddns off                   # 關閉
@@ -496,10 +497,11 @@ vpnhub ddns off                   # 關閉
 | DuckDNS、dynv6 | 網站上的 Token |
 | No-IP、Dynu | 帳戶用戶名和密碼（Dynu 可用 IP 更新密碼） |
 | DNSPod（騰訊雲） | `ID,Token` 格式的 API Token |
+| 阿里雲 | AccessKey ID 和 AccessKey Secret。請在 RAM 控制台新增一個只有 `AliyunDNSFullAccess` 權限的子用戶，用它的 AccessKey，不要用主帳戶的 |
 | 其他 DynDNS2 服務 | 更新伺服器（例如 `members.dyndns.org`）、用戶名、密碼 |
 | 自訂網址 | 任何 http(s) 網址，`{ip}`、`{type}`（A / AAAA）、`{domain}` 會被替換 |
 
-可加 `--ipv6` 同時更新 AAAA 記錄，`--interval 10m` 改檢查間隔，`--zone example.com` 指定主域名（Cloudflare / DNSPod，一般自動判斷）。
+可加 `--ipv6` 同時更新 AAAA 記錄，`--interval 10m` 改檢查間隔，`--zone example.com` 指定主域名（Cloudflare / DNSPod / 阿里雲，一般自動判斷）。
 
 ## 客戶端
 
@@ -625,7 +627,7 @@ clients/flutter/apple/Demo/screenshots.sh out
   - `files-v<版本>`（預發佈，安裝指令和面板更新用）：`VPN-HUB-Server-Linux-<CPU>.tar.gz`（12 款 CPU）、`VPN-HUB-Client-OpenWrt-<CPU>.tar.gz` 和 `VPN-HUB-Server-OpenWrt-<CPU>.tar.gz`（各 5 款 CPU，`packaging/openwrt/make-bundles.sh`）、`SHA256SUMS`。
   - Docker 映像推送到 `ghcr.io/icebays/vpn-hub`。
   - 想要 `.ipk` / `.apk` 套件可自行用 `packaging/openwrt/build-packages.sh` 建置。
-  - Android 正式簽名（可選）：在 repo Secrets 設定 `ANDROID_KEYSTORE_BASE64`、`ANDROID_KEYSTORE_PASSWORD`、`ANDROID_KEY_ALIAS`、`ANDROID_KEY_PASSWORD`，否則使用 debug 簽名。
+  - Android 簽名：Android 只接受用同一條 key 簽名的更新，所以發佈前要先設定一次。在自己的電腦執行 `sh clients/flutter/android/make-key.sh`，把結果加到 repo Secrets 的 `ANDROID_KEYSTORE_BASE64` 和 `ANDROID_KEYSTORE_PASSWORD`。key 要永久備份，遺失後所有人都要刪除舊 App 重裝。沒有設定時，發佈 tag 會在 Android 一步停下；手動試建則用臨時 key。`ANDROID_KEY_ALIAS`（預設 `vpnhub`）和 `ANDROID_KEY_PASSWORD`（預設與 keystore 相同）可不設定。
 
 ## 測試狀態
 

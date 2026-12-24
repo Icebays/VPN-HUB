@@ -8,16 +8,16 @@
 
 var PROVIDERS = [
 	[ 'cloudflare', 'Cloudflare' ], [ 'duckdns', 'DuckDNS（免費）' ], [ 'dynv6', 'dynv6（免費）' ], [ 'noip', 'No-IP' ],
-	[ 'dynu', 'Dynu（免費）' ], [ 'dnspod', 'DNSPod（騰訊雲）' ], [ 'dyndns2', '其他 DynDNS2 服務' ], [ 'custom', '自訂網址' ]
+	[ 'dynu', 'Dynu（免費）' ], [ 'dnspod', 'DNSPod（騰訊雲）' ], [ 'aliyun', '阿里雲（AccessKey）' ], [ 'dyndns2', '其他 DynDNS2 服務' ], [ 'custom', '自訂網址' ]
 ];
 
 // Which fields each provider needs.
 var FIELDS = {
-	zone: [ 'cloudflare', 'dnspod' ],
+	zone: [ 'cloudflare', 'dnspod', 'aliyun' ],
 	token: [ 'cloudflare', 'duckdns', 'dynv6', 'dnspod' ],
 	server: [ 'dyndns2' ],
-	username: [ 'noip', 'dynu', 'dyndns2' ],
-	password: [ 'noip', 'dynu', 'dyndns2' ],
+	username: [ 'noip', 'dynu', 'dyndns2', 'aliyun' ],
+	password: [ 'noip', 'dynu', 'dyndns2', 'aliyun' ],
 	url: [ 'custom' ]
 };
 
@@ -104,6 +104,9 @@ return view.extend({
 		};
 		var show = function() {
 			Object.keys(rows).forEach(function(k) { rows[k].style.display = FIELDS[k].indexOf(prov.value) >= 0 ? '' : 'none'; });
+			var ali = prov.value == 'aliyun';
+			rows.username.firstChild.textContent = ali ? 'AccessKey ID' : '用戶名';
+			rows.password.firstChild.textContent = ali ? 'AccessKey Secret' : '密碼';
 		};
 		prov.addEventListener('change', show);
 		show();

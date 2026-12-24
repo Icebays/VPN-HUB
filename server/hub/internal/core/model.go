@@ -141,6 +141,8 @@ type PanelSettings struct {
 	ACMEEmail string `json:"acme_email,omitempty"`
 	CertFile  string `json:"cert_file,omitempty"`
 	KeyFile   string `json:"key_file,omitempty"`
+	// ACMEAuto: CertFile came from Let's Encrypt and is renewed this way.
+	ACMEAuto *ACMESettings `json:"acme_auto,omitempty"`
 	// PublicURL overrides the base URL printed in subscription links,
 	// e.g. "https://sub.example.com" when the panel sits behind a CDN.
 	PublicURL string `json:"public_url,omitempty"`
@@ -152,6 +154,15 @@ type PanelSettings struct {
 	// separated) whose X-Forwarded-For / X-Forwarded-Proto are believed.
 	// Loopback, private addresses and Cloudflare are always trusted.
 	TrustedProxies string `json:"trusted_proxies,omitempty"`
+}
+
+// ACMESettings is how a domain is proven to Let's Encrypt.
+type ACMESettings struct {
+	// Method: "dns" (a TXT record) or "http" (a page on port 80).
+	Method string `json:"method"`
+	// DNS is the account that holds the domain's records; nil: the one
+	// under DDNS.
+	DNS *DDNSSettings `json:"dns,omitempty"`
 }
 
 type FirewallSettings struct {

@@ -49,6 +49,12 @@ sh VPN-HUB-Client-OpenWrt-arm64/install.sh 'vpnhub://import?...'
 
 ## @TAG@ 有甚麼新東西
 
+**新功能（v3.6.2）：阿里雲 DDNS、免費證書、Android 固定簽名**
+
+- **Android 只需再刪除一次舊 App**。由這一版起，Android App 固定用同一條 key 簽名，之後的更新可以直接覆蓋安裝，不用再刪除。由 3.6.1 或之前的版本更新，要先刪除手機上的舊 App 再安裝，然後重新匯入訂閱。請先更新伺服器：之後 App 的更新提示會打開一個網頁，照着做就可以裝好並把訂閱加回去。
+- **DDNS 支援阿里雲**：用 AccessKey 更新網域，伺服器（面板、命令列、OpenWrt）和路由器（App、LuCI）都可以用。App 的路由器 DDNS 頁同時加入 Dynu 和 DNSPod。
+- **一鍵申請 Let's Encrypt 證書**：在面板「設定 → TLS / SSL 證書」或 App「管理 → 伺服器 → TLS 證書」。DNS 驗證支援 Cloudflare、DNSPod、阿里雲和 DuckDNS，不用開端口；也可以用 80 端口驗證。證書即時生效，到期前自動續期，用 IP 匯入的 App 和路由器不受影響。
+
 **改進（v3.6.1）：低調偵測**
 
 以前 App 和路由器不停測試所有線路，等於每隔幾十秒就用每種協議連一次主機。在會偵測翻牆的地區，這樣容易令主機被發現。現在改為：

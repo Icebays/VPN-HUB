@@ -426,6 +426,11 @@ details.more .links { margin-top: 14px; }
 .cert-top .btn:focus-within { outline: 2px solid var(--accent); outline-offset: 2px; }
 .field textarea { width: 100%; min-width: 0; padding: 10px 12px; border-radius: var(--r-ctl); border: 1px solid var(--line); background: var(--night); color: var(--text); font: 400 13px/1.5 ui-monospace, Menlo, Consolas, monospace; resize: vertical; }
 .field textarea:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent); }
+.group-body > details.more { margin-top: 0; }
+.tls-way { display: grid; gap: 16px; margin-top: 16px; }
+.tls-way .muted, .group-body p.muted { margin: 0; color: var(--muted); font-size: 14px; }
+.tls-way .form-error:empty { display: none; }
+.acme-go { display: flex; align-items: center; flex-wrap: wrap; gap: 12px 16px; }
 .cert { display: grid; gap: 6px; margin: 0; font-size: 14px; }
 .cert div { display: grid; grid-template-columns: 6em minmax(0, 1fr); gap: 10px; }
 .cert dt { color: var(--muted); }

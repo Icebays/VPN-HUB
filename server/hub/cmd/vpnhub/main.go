@@ -231,6 +231,7 @@ func cmdServe(args []string) error {
 	}()
 	go srv.Updater.Run(ctx)
 	go srv.DDNS.Run(ctx)
+	go srv.RenewCerts(ctx)
 	go srv.Geo.Run(ctx)
 	go srv.Hop.Run(ctx, nil)
 	select {

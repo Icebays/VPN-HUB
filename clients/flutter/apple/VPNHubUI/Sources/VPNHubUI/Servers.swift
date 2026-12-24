@@ -589,6 +589,11 @@ struct ServerView: View {
                     } label: {
                         Label(L("通行密鑰（二步驗證）"), systemImage: "person.badge.key.fill")
                     }
+                    NavigationLink {
+                        CertificateView(serverID: serverID)
+                    } label: {
+                        Label(L("TLS 證書"), systemImage: "lock.shield.fill")
+                    }
                 } header: {
                     Text(L("管理員"))
                 } footer: {
@@ -618,6 +623,9 @@ struct ServerView: View {
         #endif
         .navigationDestination(isPresented: Binding(get: { model.startUser != nil }, set: { if !$0 { model.startUser = nil } })) {
             UserView(serverID: serverID, userID: model.startUser ?? "")
+        }
+        .navigationDestination(isPresented: Binding(get: { model.startCertificate }, set: { model.startCertificate = $0 })) {
+            CertificateView(serverID: serverID)
         }
         .refreshable { await load() }
         .task {

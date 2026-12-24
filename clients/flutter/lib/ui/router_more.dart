@@ -367,6 +367,9 @@ Map<String, String> get ddnsProviders => {
   'duckdns': 'DuckDNS',
   'dynv6': 'dynv6',
   'noip': 'No-IP',
+  'dynu': 'Dynu',
+  'dnspod': 'DNSPod',
+  'aliyun': tr('阿里雲'),
   'dyndns2': 'DynDNS2',
   'custom': tr('自訂網址'),
 };
@@ -420,7 +423,8 @@ class _DdnsPageState extends RouterFormState<DdnsPage> {
   @override
   Widget build(BuildContext context) {
     final j = _j ?? const {};
-    final user = _provider == 'noip' || _provider == 'dyndns2';
+    final ali = _provider == 'aliyun';
+    final user = ali || const ['noip', 'dynu', 'dyndns2'].contains(_provider);
     final at = (j['updated_at'] as num? ?? 0).toInt();
     final err = j['error'] as String? ?? '';
     return page(
@@ -438,10 +442,10 @@ class _DdnsPageState extends RouterFormState<DdnsPage> {
               FieldRow(tr('網域'), _f['domain']!, hint: 'home.example.com'),
               if (_provider == 'dyndns2') FieldRow(tr('伺服器'), _f['server']!),
               if (user) ...[
-                FieldRow(tr('用戶名'), _f['username']!),
-                FieldRow(tr('密碼'), _f['password']!, secret: true, hint: j['has_password'] == true ? tr('不變') : null),
+                FieldRow(ali ? 'AccessKey ID' : tr('用戶名'), _f['username']!),
+                FieldRow(ali ? 'AccessKey Secret' : tr('密碼'), _f['password']!, secret: true, hint: j['has_password'] == true ? tr('不變') : null),
               ] else
-                FieldRow('Token', _f['token']!, secret: true, hint: j['has_token'] == true ? tr('不變') : null),
+                FieldRow(_provider == 'dnspod' ? 'ID,Token' : 'Token', _f['token']!, secret: true, hint: j['has_token'] == true ? tr('不變') : null),
             ],
             SwitchRow('IPv6', value: _v6, onChanged: (v) => setState(() => _v6 = v)),
           ],
