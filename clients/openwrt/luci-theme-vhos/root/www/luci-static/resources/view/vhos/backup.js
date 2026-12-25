@@ -2,14 +2,14 @@
 'require view';
 'require vhos.kit as kit';
 
-/* vhOS: backup, update, restart, start over. */
+/* vhOS settings: client or server, backup, update, restart, start over. */
 
 const { h } = kit;
 
 return view.extend({
-	load() { return Promise.all([ kit.api('system'), kit.api('upgrade_state').catch(() => ({})) ]); },
+	load() { return Promise.all([ kit.api('system'), kit.api('upgrade_state').catch(() => ({})), kit.api('mode').catch(() => null) ]); },
 
-	render([ s, u ]) {
+	render([ s, u, m ]) {
 		const file = h('input', { type: 'file', accept: '.json,application/json', hidden: true });
 		file.addEventListener('change', () => {
 			const f = file.files[0];
@@ -29,6 +29,7 @@ return view.extend({
 		show(u);
 
 		return h('div.vh-page', {}, h('div.vh-cols', {}, [
+			m ? kit.modeCard(m) : null,
 			kit.card('備份', [
 				kit.button('下載備份', () => this.save(s), 'primary.wide'),
 				kit.button('用備份還原', () => { file.click(); }, 'wide'), file,

@@ -36,6 +36,7 @@ return view.extend({
 			if (!this.panel.contains(document.activeElement) || document.activeElement.tagName == 'BUTTON') this.drawPanel();
 		}));
 		/* asks the VPN server, which may be slow or out of reach: the page does not wait for it */
+		if (kit.isServer()) this.askServer();
 		if (this.vpn.configured) kit.api('hop').then(hop => { this.hop = hop; this.drawPanel(); }).catch(() => {});
 		this.sample();
 		kit.every(3, () => this.sample());
@@ -61,7 +62,7 @@ return view.extend({
 		this.map.replaceChildren(
 			node('devices', 'devices', '裝置', online + ' 部在線'),
 			wire(online > 0),
-			node('router', 'router', '路由器', vpn.configured ? 'VPN ' + v[1] : '已開機 ' + kit.time(sys.uptime), vpn.configured && v[0] == 'bad'),
+			node('router', 'router', '路由器', vpn.configured ? 'VPN ' + v[1] : this.srv ? '伺服器' + (this.srv.running ? '運行中' : '未運行') : '已開機 ' + kit.time(sys.uptime), vpn.configured && v[0] == 'bad'),
 			wire(wan.up),
 			node('internet', 'globe', '互聯網', wan.up ? '已連接 ' + kit.time(wan.uptime) : '未連接', !wan.up)
 		);
@@ -77,7 +78,7 @@ return view.extend({
 	/* ---- router: Wi-Fi, VPN, speed ---- */
 
 	router() {
-		return [ this.wifiCard(), this.vpn.configured ? this.vpnCard() : null, this.speedCard() ];
+		return [ this.wifiCard(), kit.isServer() ? this.serverCard() : this.vpn.configured ? this.vpnCard() : null, this.speedCard() ];
 	},
 
 	wifiCard() {
@@ -110,6 +111,21 @@ return view.extend({
 		} } }, '顯示') : null ]);
 	},
 
+	/* The server's program answers slowly on a small router: the page does not wait for it. */
+	askServer() {
+		return kit.api('mode').then(m => { this.srv = m.server; this.drawMap(); if (this.pick == 'router') this.drawPanel(); }).catch(() => {});
+	},
+
+	serverCard() {
+		const v = this.srv;
+		return kit.card('伺服器', v ? [
+			h('div.vh-state.' + (v.running ? 'ok' : 'bad'), {}, v.running ? '運行中' : '未運行'),
+			h('p.vh-sub', {}, '其他裝置用 ' + v.host + ' 連回來'),
+			kit.row('用戶', v.users + ' 位'),
+			h('a.btn.wide', { href: kit.link('server') }, '管理伺服器')
+		] : h('p.spinning', {}, '正在讀取'));
+	},
+
 	vpnCard() {
 		const s = this.vpn, v = kit.vpnState(s, this.exit());
 		return kit.card('VPN', [
@@ -140,7 +156,7 @@ return view.extend({
 			this.now, this.chart,
 			kit.row('今日用量', kit.bytes(t[0] + t[1])),
 			m.total ? kit.row('記憶體', '已用 ' + Math.round((1 - m.available / m.total) * 100) + '%') : null,
-			this.vpn.configured ? kit.row('已開機', kit.time(this.sys.uptime)) : h('a.vh-row', { href: kit.link('vpn') }, [ h('span', {}, '加入 VPN'), h('span.vh-val') ])
+			this.vpn.configured || kit.isServer() ? kit.row('已開機', kit.time(this.sys.uptime)) : h('a.vh-row', { href: kit.link('vpn') }, [ h('span', {}, '加入 VPN'), h('span.vh-val') ])
 		]);
 	},
 

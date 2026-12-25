@@ -17,7 +17,8 @@
 	const easy = ctx.request_path?.[1] == 'vhos' || ctx.path?.[1] == 'vhos';
 
 	/* No subscription: nothing about a VPN is shown, until one is added. */
-	const vpn = length(cursor().get('vpnhub_client', 'main', 'sub_url') ?? '') > 0 || cursor().get('vpnhub_client', 'main', 'source') == 'own';
+	const mode = cursor().get('vpnhub_client', 'main', 'mode') ?? 'client';
+	const vpn = mode != 'server' && (length(cursor().get('vpnhub_client', 'main', 'sub_url') ?? '') > 0 || cursor().get('vpnhub_client', 'main', 'source') == 'own');
 
 	http.prepare_content('text/html; charset=UTF-8');
 -%}
@@ -53,7 +54,7 @@
 		<script src="{{ resource }}/cbi.js"></script>
 	</head>
 
-	<body class="{{ easy ? 'vh-easy' : 'vh-expert' }} lang_{{ dispatcher.lang }} {{ entityencode(striptags(node?.title ?? ''), true) }}" data-vpn="{{ vpn ? 1 : 0 }}" data-page="{{ entityencode(join('-', ctx.request_path), true) }}">
+	<body class="{{ easy ? 'vh-easy' : 'vh-expert' }} lang_{{ dispatcher.lang }} {{ entityencode(striptags(node?.title ?? ''), true) }}" data-vpn="{{ vpn ? 1 : 0 }}" data-mode="{{ entityencode(mode, true) }}" data-page="{{ entityencode(join('-', ctx.request_path), true) }}">
 		{% if (!blank_page): %}
 		<header class="vh-top">
 			<button class="vh-burger" id="vh-burger" type="button" aria-label="{{ _('Menu') }}" aria-controls="vh-side" aria-expanded="false">

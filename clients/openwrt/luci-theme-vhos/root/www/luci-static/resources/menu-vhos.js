@@ -12,8 +12,8 @@
 
 /* admin/vhos/*: the everyday pages, and the ones a step further. */
 const LEVELS = [
-	{ id: 'simple', title: '簡易', pages: { home: 'router', wan: 'globe', wifi: 'wifi', devices: 'devices', vpn: 'key' } },
-	{ id: 'advanced', title: '進階', pages: { guest: 'guest', ports: 'port', ddns: 'name', split: 'split', hop: 'hop', backup: 'backup' } }
+	{ id: 'simple', title: '簡易', pages: { home: 'router', wan: 'globe', wifi: 'wifi', devices: 'devices', vpn: 'key', server: 'server' } },
+	{ id: 'advanced', title: '進階', pages: { guest: 'guest', ports: 'port', ddns: 'name', split: 'split', hop: 'hop', backup: 'settings' } }
 ];
 
 /* Not shown before there is a subscription. */
@@ -46,6 +46,12 @@ function icon(name) {
 return baseclass.extend({
 	__init__() {
 		this.bindShell();
+		/* LuCI keeps the menu for the session, but a client and a server have other pages. */
+		try {
+			const mode = document.body.dataset.mode;
+			if (sessionStorage.getItem('vhos-mode') != mode) ui.menu.flushCache();
+			sessionStorage.setItem('vhos-mode', mode);
+		} catch (e) { /* no storage: nothing kept either */ }
 		ui.menu.load().then(L.bind(this.render, this));
 	},
 

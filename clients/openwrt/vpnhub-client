@@ -22,11 +22,14 @@
 #   vpnhub-client upgrade [--json|state|now]   update these files from the latest release
 #   vpnhub-client import-safe '<link>'   import, but go back if the new hub does not work
 #   vpnhub-client own-try          try the VPN just picked (own.uc), go back if it does not work
+#   vpnhub-client mode [--json]    what this router is: client or server (one at a time)
+#   vpnhub-client mode <client|server> [--host H] [--admin-pass P]   the last two for a new server
 #   vpnhub-client region           the country of the broadband (decides whether mainland rules apply)
 #   vpnhub-client api <op> [json]  the app's router API, for LuCI (a change when there is JSON)
 #   vpnhub-client setup [ask|start|status|cancel]   first-time setup (resets the network settings)
 #
 # Settings live in UCI (/etc/config/vpnhub_client, section "main"):
+#   mode(client|server)
 #   source(hub|own: a VPN of one's own, see own.uc) sub_url pin bypass_cn selection(smart|auto|manual)
 #   preference(balanced|speed|stealth) auto_report enabled
 #   proxy_domain direct_domain (lists); "device" sections: mac name mode
@@ -46,6 +49,9 @@ PROBE_URL=${VPNHUB_PROBE_URL:-https://www.gstatic.com/generate_204}
 LOCAL_PROBES=${VPNHUB_LOCAL_PROBES:-"http://connect.rom.miui.com/generate_204 http://www.qualcomm.cn/generate_204 http://cp.cloudflare.com/generate_204"}
 OWN_UC=/usr/share/vpnhub-client/own.uc
 SAMPLES=3
+# The VPN-HUB server of the same package: its set-up script and its data.
+SERVER_SH=/usr/libexec/vpnhub/install.sh
+SERVER_DIR=/etc/vpnhub
 RUN_PROFILE=$RUN/run.json
 LOG_TAG=vpnhub-client
 TAB=$(printf '\t')
@@ -88,6 +94,10 @@ load_config() {
 	PREFERENCE=$(cfg preference balanced)
 	AUTO_REPORT=$(cfg auto_report 1)
 	ENABLED=$(cfg enabled 1)
+	# As a server this router has no VPN of its own to run.
+	MODE=$(cfg mode)
+	[ -n "$MODE" ] || { MODE=$(role); cfg_set mode "$MODE"; uci -q commit vpnhub_client; }
+	[ "$MODE" != server ] || ENABLED=0
 	# A VPN of the person's own: no hub to ask or to report to.
 	SOURCE=$(cfg source hub)
 	if [ "$SOURCE" = own ] && [ -f "$OWN_UC" ] && [ -f "$CONF_DIR/own.json" ]; then AUTO_REPORT=0; else SOURCE=hub; fi
@@ -186,7 +196,7 @@ local_ok() {
 	return 1
 }
 
-configured() { [ "$SOURCE" = own ] || [ -n "$SUB_URL" ]; }
+configured() { [ "$MODE" != server ] && { [ "$SOURCE" = own ] || [ -n "$SUB_URL" ]; }; }
 
 # ---- where this router is ----
 
@@ -328,6 +338,117 @@ cmd_forget() {
 
 vpn_name() {
 	if [ "$SOURCE" = own ]; then ucode "$OWN_UC" about | jsonfilter -e '@.name'; else h=${SUB_URL#*://}; echo "${h%%/*}"; fi
+}
+
+# ---- client or server ----
+
+server_on() { [ -e /etc/rc.d/S99vpnhub ]; }
+
+# "both" only where the two were installed one by one before they became one
+# package: they go on as they are until one is chosen.
+role() {
+	case "$MODE" in client|server|both) echo "$MODE"; return ;; esac
+	if ! server_on; then echo client; elif configured; then echo both; else echo server; fi
+}
+
+MODE_STATE=$RUN/mode.json
+mode_state() { mkdir -p "$RUN"; printf '{"state":%s,"error":%s}\n' "$(jstr "$1")" "$(jstr "$2")" > "$MODE_STATE"; }
+
+# {mode, state, error, server: {ready: can it be one, set: has it been, ...}}
+mode_json() {
+	st=$(jsonfilter -i "$MODE_STATE" -e '@.state' 2>/dev/null) er=$(jsonfilter -i "$MODE_STATE" -e '@.error' 2>/dev/null)
+	[ -x /usr/bin/vpnhub ] && [ -f "$SERVER_SH" ] && ready=true || ready=false
+	[ -f "$SERVER_DIR/state.json" ] && set_up=true || set_up=false
+	up=false host="" panel="" users=0
+	if server_on && s=$(/usr/bin/vpnhub api GET /api/status 2>/dev/null) && [ -n "$s" ]; then
+		up=true
+		host=$(echo "$s" | jsonfilter -e '@.public_host'); panel=$(echo "$s" | jsonfilter -e '@.panel_url')
+		users=$(echo "$s" | jsonfilter -e '@.users')
+	fi
+	[ -n "$host" ] || host=$(jsonfilter -i "$SERVER_DIR/config.json" -e '@.public_host' 2>/dev/null)
+	[ -n "$host" ] || host=$(server_host)
+	printf '{"mode":"%s","state":%s,"error":%s,"server":{"ready":%s,"set":%s,"running":%s,"host":%s,"panel":%s,"users":%s}}\n' \
+		"$(role)" "$(jstr "${st:-none}")" "$(jstr "$er")" $ready $set_up $up "$(jstr "$host")" "$(jstr "$panel")" "${users:-0}"
+}
+
+# The address to offer for a new server: the DDNS domain, else the WAN's.
+server_host() {
+	if [ "$(dcfg enabled 0)" = 1 ] && [ -n "$(dcfg domain)" ]; then dcfg domain; return; fi
+	ubus call network.interface.wan status 2>/dev/null | jsonfilter -e '@["ipv4-address"][0].address' 2>/dev/null
+}
+
+server_off() {
+	[ ! -x /etc/init.d/vpnhub ] || { /etc/init.d/vpnhub stop; /etc/init.d/vpnhub disable; } >/dev/null 2>&1
+	nft delete table inet vpnhub 2>/dev/null
+	gone=0
+	for r in vpnhub_ports vpnhub_range vpnhub_panel; do uci -q delete "firewall.$r" && gone=1; done
+	[ $gone = 0 ] || { uci -q commit firewall; /etc/init.d/firewall reload >/dev/null 2>&1; }
+	return 0
+}
+
+# LuCI keeps its menu, which differs between the two, in a file.
+mode_set() { cfg_set mode "$1"; uci -q commit vpnhub_client; rm -f /tmp/luci-indexcache*; }
+
+# Sets a new server up, or starts the one there is, with its firewall rules.
+server_start() { # [set-up options]
+	: > "$RUN/mode.log"; chmod 600 "$RUN/mode.log" # may show the password
+	sh "$SERVER_SH" --package "$@" >> "$RUN/mode.log" 2>&1 || return 1
+	n=0
+	while [ $n -lt 20 ]; do
+		/usr/bin/vpnhub api GET /api/status >/dev/null 2>&1 && return 0
+		n=$((n + 1)); sleep 1
+	done
+	return 1
+}
+
+cmd_mode() { # [--json | restore | <client|server> [options]]
+	to=$1; [ $# -eq 0 ] || shift
+	mkdir -p "$RUN"
+	case "$to" in
+		"") role ;;
+		--json) mode_json ;;
+		# The firewall was reset: open the server's ports again.
+		restore) [ "$MODE" != server ] || server_start ;;
+		client)
+			mode_state running ""
+			[ "$(role)" != server ] || event info "這部路由器改做客戶端"
+			server_off
+			mode_set client
+			load_config
+			/etc/init.d/vpnhub-client enable 2>/dev/null
+			if configured && ! running; then cmd_update force >/dev/null 2>&1; fi
+			mode_state done "" ;;
+		server)
+			mode_state running ""
+			fresh=1; [ ! -f "$SERVER_DIR/state.json" ] || fresh=0
+			why=""
+			if [ ! -x /usr/bin/vpnhub ] || [ ! -f "$SERVER_SH" ]; then why="路由器空間不足，沒有安裝伺服器程式"
+			else
+				was=$(role)
+				# One sing-box at a time: a small router has no memory for two.
+				/etc/init.d/vpnhub-client stop >/dev/null 2>&1
+				if server_start "$@"; then
+					mode_set server
+					load_config
+					rm -f "$STATE"
+					[ "$was" = server ] || event info "這部路由器改做伺服器"
+					mode_state done ""
+					return 0
+				fi
+				why="伺服器啟動不到"
+				log "$(grep -vi password "$RUN/mode.log" | tail -n 3)"
+				[ "$was" = server ] || {
+					[ "$was" = both ] || server_off
+					# What a set-up that did not finish left behind.
+					[ $fresh = 0 ] || rm -f "$SERVER_DIR/state.json" "$SERVER_DIR/config.json"
+					/etc/init.d/vpnhub-client start >/dev/null 2>&1
+				}
+			fi
+			event warn "$why"
+			mode_state failed "$why"
+			return 1 ;;
+		*) echo "usage: vpnhub-client mode [--json|client|server [--host H] [--admin-pass P]]"; return 1 ;;
+	esac
 }
 
 # import-safe: for changes made from afar. The old subscription comes back
@@ -789,8 +910,8 @@ cmd_status() {
 		configured && conf=true || conf=false
 		bypass_now && byp=true || byp=false
 		paired=0; [ -f "$TOKENS" ] && paired=$(grep -c . "$TOKENS")
-		printf '{"router_id":%s,"paired_devices":%s,"configured":%s,"enabled":%s,"running":%s,"hub":%s,"current":%s,"bypass_cn":%s,"region":%s,"source":%s,"vpn":%s,"auto_report":%s,"selection":%s,"preference":%s,"pending_server":%s,"state":%s,"events":%s}\n' \
-			"$(jstr "$(router_id)")" "$paired" \
+		printf '{"router_id":%s,"mode":"%s","paired_devices":%s,"configured":%s,"enabled":%s,"running":%s,"hub":%s,"current":%s,"bypass_cn":%s,"region":%s,"source":%s,"vpn":%s,"auto_report":%s,"selection":%s,"preference":%s,"pending_server":%s,"state":%s,"events":%s}\n' \
+			"$(jstr "$(router_id)")" "$(role)" "$paired" \
 			$conf "$(bool "$ENABLED" 0 false true)" "$r" \
 			"$(jstr "$host")" "$(jstr "$cur")" $byp "$(jstr "$(region)")" "$(jstr "$SOURCE")" "$vpn" \
 			"$(bool "$AUTO_REPORT" 0 false true)" "$(jstr "$SELECTION")" "$(jstr "$PREFERENCE")" \
@@ -1536,7 +1657,7 @@ cmd_upgrade() {
 }
 
 cmd_upgrade_run() { # <tag> <arch>
-	tag=$1 arch=$2 name=VPN-HUB-Client-OpenWrt-$2
+	tag=$1 arch=$2 name=VPN-HUB-OpenWrt-$2
 	work=/tmp/vpnhub-upgrade
 	rm -rf "$work"; mkdir -p "$work"
 	up_fail() { echo "$1" > "$RUN/upgrade.err"; event warn "更新失敗：$1"; rm -rf "$work"; rm -f "$RUN/upgrade.pid"; exit 1; }
@@ -1549,6 +1670,7 @@ cmd_upgrade_run() { # <tag> <arch>
 		[ -z "$want" ] || [ "$want" = "$(sha256sum "$work/b.tgz" | cut -d' ' -f1)" ] || up_fail "檔案校驗不符"
 	fi
 	tar -xzf "$work/b.tgz" -C "$work" || up_fail "解壓失敗"
+	rm -f "$work/b.tgz" # it is all in memory
 	[ -f "$work/$name/install.sh" ] || up_fail "安裝包不完整"
 	[ -f "$work/$name/VERSION" ] || echo "$tag" > "$work/$name/VERSION"
 	# Keep the LuCI theme choice: no vhOS files, no vhOS.
@@ -1643,11 +1765,13 @@ cmd_log() {
 
 load_config
 case "$1" in
-	import) cmd_import "$2" ;;
+	import) [ "$MODE" != server ] || { echo "this router is a server now: vpnhub-client mode client"; exit 1; }
+		cmd_import "$2" ;;
 	import-safe) cmd_import_safe "$2" ;;
 	own-try) cmd_own_try ;;
 	forget) cmd_forget ;;
 	region) region_refresh force; region ;;
+	mode) shift; cmd_mode "$@" ;;
 	online) local_ok ;;
 	hub-test) cmd_hub_test ;;
 	beat) hub_post router "@$2" >/dev/null ;;

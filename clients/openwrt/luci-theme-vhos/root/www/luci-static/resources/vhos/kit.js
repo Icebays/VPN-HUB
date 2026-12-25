@@ -21,6 +21,8 @@ const ICONS = {
 	name:     'M4 6.5h16v11H4zM8 10.5h8M8 13.5h5',
 	split:    'M4 12h5l4-6h7M9 12l4 6h7M17.5 3.5 20 6l-2.5 2.5M17.5 15.5 20 18l-2.5 2.5',
 	hop:      'M5 14.5a2.3 2.3 0 1 0 0 4.6a2.3 2.3 0 1 0 0-4.6M19 14.5a2.3 2.3 0 1 0 0 4.6a2.3 2.3 0 1 0 0-4.6M12 4.5a2.3 2.3 0 1 0 0 4.6a2.3 2.3 0 1 0 0-4.6M6.2 14.8l4.4-6M17.8 14.8l-4.4-6',
+	server:   'M4 5h16v6H4zM4 13h16v6H4zM7.5 8h.01M7.5 16h.01M11 8h5M11 16h5',
+	settings: 'M5 7h14M5 12h14M5 17h14M9 5v4M15 10v4M8 15v4',
 	backup:   'M5 4h11l3 3v13H5zM8 4v5h7V4M8 20v-6h8v6',
 	phone:    'M8.5 3h7A1.5 1.5 0 0 1 17 4.5v15a1.5 1.5 0 0 1-1.5 1.5h-7A1.5 1.5 0 0 1 7 19.5v-15A1.5 1.5 0 0 1 8.5 3zM11 18h2',
 	tablet:   'M7 3.5h10a1.5 1.5 0 0 1 1.5 1.5v14a1.5 1.5 0 0 1-1.5 1.5H7A1.5 1.5 0 0 1 5.5 19V5A1.5 1.5 0 0 1 7 3.5zM11 17.5h2',
@@ -298,10 +300,10 @@ return baseclass.extend({
 		return n ? { name: PROTO[n.proto] || n.proto, delay: n.tested === false || n.delay < 0 ? null : n.delay } : null;
 	},
 
-	/* What the VPN is doing, in a word: [ class, text, detail ] */
 	/* Is there a subscription? Said by the page itself (header.ut), before any request. */
 	hasVpn() { return document.body.dataset.vpn == '1'; },
 
+	/* What the VPN is doing, in a word: [ class, text, detail ] */
 	vpnState(s, exit) {
 		if (!s.configured) return [ 'off', '未加入 VPN', '加入之後，全屋裝置就可以經 VPN 上網' ];
 		if (!s.enabled) return [ 'off', '已關閉', '所有裝置現在直接上網' ];
@@ -326,6 +328,59 @@ return baseclass.extend({
 
 	/* Where a VPN of one's own goes out: 日本 Tokyo */
 	place(p) { return p ? [ regionName(p.country) || p.country_name, p.city ].filter((x, i, a) => x && a.indexOf(x) == i).join(' ') : ''; },
+
+	/* ---- client or server ---- */
+
+	isServer() { return document.body.dataset.mode == 'server'; },
+
+	/* The VPN-HUB server on this router: its admin API over the local socket. */
+	hub(method, path, body) {
+		const args = [ 'api', method, path ];
+		if (body !== undefined) args.push(JSON.stringify(body));
+		return fs.exec_direct('/usr/bin/vpnhub', args, 'text').then(t => {
+			t = String(t || '').trim();
+			if (t.startsWith('data:')) return t; /* a QR code */
+			const r = JSON.parse(t || 'null');
+			if (r && r.error) throw new Error(r.error);
+			return r;
+		});
+	},
+
+	/* Which of the two this router is: one at a time. m: what "mode" answers. */
+	modeCard(m) {
+		const v = m.server, two = m.mode == 'both';
+		const box = this.segment([ [ 'client', '客戶端' ], [ 'server', '伺服器' ] ], two ? '' : m.mode, (to) => this.become(to, m).then(ok => { if (!ok) throw null; }), '這部路由器用作');
+		if (!v.ready) box.lastChild.disabled = true;
+		return this.card('這部路由器用作', [
+			box,
+			two ? h('p.vh-bad', {}, '兩個都在運行。揀一個，另一個就會停止。') : null,
+			h('p.vh-note', {}, v.ready ? '客戶端：家裏的裝置經 VPN 上網。伺服器：你在外面的手機和電腦連回這部路由器上網。兩個只可以用一個，設定會各自保留。'
+				: '客戶端：家裏的裝置經 VPN 上網。這部路由器空間不足，沒有安裝伺服器程式。')
+		]);
+	},
+
+	/* Resolves to false when the person changed their mind. */
+	become(to, m) {
+		const v = m.server, fresh = to == 'server' && !v.set;
+		const host = this.input(v.host, { placeholder: '例如 home.example.com', inputmode: 'url' }), pw = this.secret('');
+		const text = to == 'client' ? '伺服器會停止，連接著它的手機和電腦會斷線。用戶和設定會保留。'
+			: fresh ? [ '路由器自己的 VPN 會停止，全屋直接上網。訂閱和設定會保留。', h('div.vh-form', {}, [
+				this.field('公開 IP 或域名', host, '其他裝置用它連回來。寬頻 IP 會變的話，先在 DDNS 頁設定域名。'), this.field('管理密碼', pw, '最少 8 個字，用來登入管理面板，用戶名稱是 admin。') ]) ]
+			: '路由器自己的 VPN 會停止，全屋直接上網。伺服器會用回之前的用戶和設定。';
+		return this.ask(to == 'client' ? '改做客戶端？' : '改做伺服器？', text, to == 'client' ? '改做客戶端' : '改做伺服器').then(ok => {
+			if (!ok) return false;
+			const wait = () => new Promise(r => window.setTimeout(r, 2000)).then(() => this.api('mode')).then(n => n.state == 'running' ? wait() : n);
+			return this.api('mode', fresh ? { mode: to, host: host.value.trim(), password: pw.input.value } : { mode: to }).then(() => {
+				ui.showModal(to == 'client' ? '正在改做客戶端' : '正在改做伺服器', [ h('p.spinning', {}, '約半分鐘，請不要關閉這一頁') ]);
+				return wait();
+			}).then(n => {
+				ui.hideModal();
+				if (n.state == 'failed') throw new Error(n.error);
+				window.location = this.link(to == 'server' ? 'server' : 'home');
+				return true;
+			}, e => { ui.hideModal(); throw e; });
+		});
+	},
 
 	/* A change of VPN is tried first; resolves once it works, else says why not. */
 	tried() {

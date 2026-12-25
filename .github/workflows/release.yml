@@ -500,7 +500,8 @@ jobs:
           curl -fsSL -o /tmp/upx.txz https://github.com/upx/upx/releases/download/v5.0.2/upx-5.0.2-amd64_linux.tar.xz
           tar -xJf /tmp/upx.txz -C /tmp
           UPX_BIN=/tmp/upx-5.0.2-amd64_linux/upx packaging/openwrt/build-sing-box.sh "$SING_BOX_VERSION" sbslim
-      # VPN-HUB-Client-OpenWrt-<cpu>.tar.gz and VPN-HUB-Server-OpenWrt-<cpu>.tar.gz:
+      # VPN-HUB-OpenWrt-<cpu>.tar.gz, client and server in one (and the same under
+      # the old name VPN-HUB-Client-OpenWrt-<cpu>, for routers on v3.6.2 and older):
       # install script + LuCI files + binaries; used offline and by the online scripts.
       - name: Router bundles
         run: VERSION="${RELEASE_TAG}" UPX_BIN=/tmp/upx-5.0.2-amd64_linux/upx packaging/openwrt/make-bundles.sh sbslim dist out

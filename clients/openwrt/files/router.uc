@@ -90,7 +90,8 @@ if (!ctx.get('vpnhub_client', 'main')) { ctx.set('vpnhub_client', 'main', 'vpnhu
 function cfg(opt, dflt) { return ctx.get('vpnhub_client', 'main', opt) ?? dflt; }
 // The VPN is one of the person's own (own.uc), not a hub.
 function own_vpn() { return cfg('source') == 'own'; }
-function has_vpn() { return own_vpn() || !!cfg('sub_url'); }
+// A server has no VPN of its own.
+function has_vpn() { return cfg('mode') != 'server' && (own_vpn() || !!cfg('sub_url')); }
 
 function set_or_delete(config, section, opt, v) {
 	if (v == null || v === '' || (type(v) == 'array' && !length(v))) ctx.delete(config, section, opt);
@@ -1105,6 +1106,8 @@ function backup_json() {
 	for (let k, v in (ctx.get_all('vpnhub_client', 'main') ?? {})) if (substr(k, 0, 1) != '.' && k != 'router_id') c.main[k] = v;
 	const plain = (s) => { let o = {}; for (let k in s) if (substr(k, 0, 1) != '.') o[k] = s[k]; return o; };
 	for (let s in sections('vpnhub_client', 'device')) push(c.devices, plain(s));
+	// Client or server is this router's own matter.
+	delete c.main.mode;
 	for (let k in ['ddns', 'guest', 'notify']) { const s = ctx.get_all('vpnhub_client', k); if (s) c[k] = plain(s); }
 	const own = read_json(CONF + '/own.json', null);
 	if (own) c.own = own;
@@ -1138,7 +1141,7 @@ function op_restore(a) {
 		}
 		ctx.commit('wireless');
 	}
-	const id = cfg('router_id');
+	const id = cfg('router_id'), mode = cfg('mode');
 	for (let s in ['main', 'ddns', 'guest', 'notify']) ctx.delete('vpnhub_client', s);
 	for (let s in sections('vpnhub_client', 'device')) ctx.delete('vpnhub_client', s['.name']);
 	const put = (name, kind, o) => {
@@ -1146,6 +1149,7 @@ function op_restore(a) {
 		for (let k in o) if (match(k, /^[a-z0-9_]+$/) && index(['string', 'array', 'int'], type(o[k])) >= 0) set_or_delete('vpnhub_client', name, k, type(o[k]) == 'int' ? '' + o[k] : o[k]);
 	};
 	put('main', 'vpnhub', b.client.main ?? {});
+	set_or_delete('vpnhub_client', 'main', 'mode', mode);
 	if (type(b.client.own?.list) == 'array') write_json(CONF + '/own.json', b.client.own);
 	else if (own_vpn()) ctx.delete('vpnhub_client', 'main', 'source');
 	if (id) ctx.set('vpnhub_client', 'main', 'router_id', id);
@@ -1216,7 +1220,7 @@ function op_notices(method, a) {
 // Tells the hub this router is alive, so the hub can say when it is not.
 function beat() {
 	const p = push_conf();
-	if (!cfg('sub_url')) return;
+	if (!cfg('sub_url') || cfg('mode') == 'server') return;
 	const on = p.service && index(p.kinds, 'router') >= 0;
 	if (!on && !stat(RUN + '/beating')) return;
 	const j = sprintf('%J', {
@@ -1314,12 +1318,15 @@ function setup_enter(scope) {
 	if (st.wifi) ctx.commit('wireless');
 
 	if (scope == 'all') {
+		// The server of this package too, with its users.
+		system('[ -x /etc/init.d/vpnhub ] && { /etc/init.d/vpnhub stop; /etc/init.d/vpnhub disable; } >/dev/null 2>&1; rm -rf /etc/vpnhub');
 		system(`rm -f ${CONF}/sing-box.json ${CONF}/events ${CONF}/app_tokens ${CONF}/usage.json ${CONF}/notices.json ${CONF}/known_devices ${CONF}/ddns.* ${CONF}/pending_server ${CONF}/cache.db ${CONF}/api_secret ${CONF}/own.json ${CONF}/own.prev.json ${CONF}/region ${CONF}/geosite-cn.srs ${CONF}/geoip-cn.srs`);
 		system(`rm -f ${RUN}/usage.json /etc/dropbear/authorized_keys`);
 		writefile('/etc/config/vpnhub_client', '');
 		ctx.unload('vpnhub_client');
 		ctx.load('vpnhub_client');
 		ctx.set('vpnhub_client', 'main', 'vpnhub');
+		ctx.set('vpnhub_client', 'main', 'mode', 'client');
 		ctx.commit('vpnhub_client');
 		const shadow = readfile('/etc/shadow');
 		if (shadow) writefile('/etc/shadow', replace(shadow, /^root:[^:]*:/, 'root::'));
@@ -1398,8 +1405,9 @@ function setup_apply() {
 	system(`mv ${SETUP} ${RUN}/setup.was`);
 	system('/etc/init.d/vpnhub-router restart; ' + (a.wifi ? 'wifi reload' : 'true'));
 	unlink(RUN + '/setup-finish.json');
-	if (a.link) system(`${CLIENT} import ${q(a.link)} >/dev/null 2>&1`);
+	if (a.link) system(`${CLIENT} mode client; ${CLIENT} import ${q(a.link)} >/dev/null 2>&1`);
 	else system(`${CLIENT} update force >/dev/null 2>&1`);
+	system(`${CLIENT} mode restore >/dev/null 2>&1`);
 	if (a.wifi) {
 		// A Wi-Fi that does not come up would leave nobody a way in.
 		system('sleep 45');

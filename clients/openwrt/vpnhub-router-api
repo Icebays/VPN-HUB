@@ -21,6 +21,8 @@
 #   POST ?op=import   {link}     change the subscription (goes back if it fails); GET: how it went
 #   POST ?op=password {password, new}   change the router's password
 #   POST ?op=reset    {password} forget every setting and start the first-time setup
+#   GET  ?op=mode                {mode: client|server, state, error, server: {...}}
+#   POST ?op=mode     {mode, host, password}   be the other one; host and password for a new server
 #   GET|POST ?op=vpn             the VPNs added to this router itself: see own.uc
 #   system wifi guest confirm device_net default_mode services ports ddns
 #   diagnose fix reboot backup restore notices: see router.uc
@@ -80,6 +82,8 @@ token=""
 case "${HTTP_AUTHORIZATION:-}" in "Bearer "*) token=${HTTP_AUTHORIZATION#Bearer } ;; esac
 authed() { [ -n "$token" ] && [ -f "$TOKENS" ] && grep -q "^$(sha "$token")$TAB" "$TOKENS"; }
 need_auth() { [ -n "${VPNHUB_LOCAL:-}" ] || authed || fail "401 Unauthorized" "not paired"; }
+# What only a client has; a server has no VPN of its own.
+need_client() { [ "$(uci -q get vpnhub_client.main.mode)" != server ] || fail "409 Conflict" "這部路由器現在是伺服器，要先改做客戶端"; }
 need_post() { [ "$REQUEST_METHOD" = POST ] || fail "405 Method Not Allowed" "use POST"; }
 
 router_id() { $CLIENT router-id; }
@@ -154,7 +158,7 @@ hello)
 	json_add_string host "$(lan_ip)"
 	json_add_string model "$(cat /tmp/sysinfo/model 2>/dev/null)"
 	json_add_boolean paired "$(authed && echo 1 || echo 0)"
-	json_add_boolean configured "$([ -n "$(uci -q get vpnhub_client.main.sub_url)" ] || [ "$(uci -q get vpnhub_client.main.source)" = own ] && echo 1 || echo 0)"
+	json_add_boolean configured "$([ "$(uci -q get vpnhub_client.main.mode)" = server ] && echo 0 || { [ -n "$(uci -q get vpnhub_client.main.sub_url)" ] || [ "$(uci -q get vpnhub_client.main.source)" = own ]; } && echo 1 || echo 0)"
 	json_add_boolean setup "$(in_setup && echo 1 || echo 0)"
 	reply "200 OK" "$(json_dump)"
 	;;
@@ -180,16 +184,19 @@ status)
 	;;
 check)
 	need_auth; need_post
+	need_client
 	( $CLIENT check >/dev/null 2>&1 & )
 	reply "202 Accepted" '{"ok":true}'
 	;;
 update)
 	need_auth; need_post
+	need_client
 	( { $CLIENT update force; $CLIENT check; } >/dev/null 2>&1 & )
 	reply "202 Accepted" '{"ok":true}'
 	;;
 select)
 	need_auth; need_post
+	need_client
 	json_get_var node node
 	[ -n "$node" ] || fail "400 Bad Request" "node required"
 	out=$($CLIENT select "$node" 2>&1) || fail "400 Bad Request" "$out"
@@ -275,6 +282,7 @@ domains)
 	;;
 hop)
 	need_auth
+	need_client
 	if [ "$REQUEST_METHOD" = POST ]; then
 		json_get_var exit exit
 		out=$($CLIENT hop set "$exit" 2>&1) || fail "400 Bad Request" "$out"
@@ -298,6 +306,7 @@ upgrade_state)
 import)
 	need_auth
 	if [ "$REQUEST_METHOD" = POST ]; then
+		need_client
 		json_get_var link link
 		case "$link" in vpnhub://import\?*|http*://*/s/*) ;; *) fail "400 Bad Request" "連結無效，要以 vpnhub:// 開頭" ;; esac
 		[ "$(jsonfilter -i "$RUN/import.json" -e '@.state' 2>/dev/null)" = running ] && pidof vpnhub-client >/dev/null && fail "409 Conflict" "上一次導入還未完成"
@@ -306,8 +315,34 @@ import)
 	fi
 	reply "200 OK" "$(cat "$RUN/import.json" 2>/dev/null || echo '{"state":"none","error":""}')"
 	;;
+mode)
+	need_auth
+	if [ "$REQUEST_METHOD" = POST ]; then
+		json_get_var mode mode
+		json_get_var host host
+		json_get_var password password
+		[ "$(jsonfilter -i "$RUN/mode.json" -e '@.state' 2>/dev/null)" = running ] && pidof vpnhub-client >/dev/null && fail "409 Conflict" "上一次更改還未完成"
+		case "$mode" in
+			client) set -- client ;;
+			server)
+				[ -x /usr/bin/vpnhub ] || fail "409 Conflict" "路由器空間不足，沒有安裝伺服器程式"
+				set -- server
+				if [ ! -f /etc/vpnhub/state.json ]; then
+					echo "$host" | grep -qE '^[A-Za-z0-9]([A-Za-z0-9.:-]{0,250}[A-Za-z0-9])?$' || fail "400 Bad Request" "請輸入公開 IP 或域名"
+					[ "${#password}" -ge 8 ] || fail "400 Bad Request" "管理密碼最少 8 個字"
+					set -- server --host "$host" --admin-pass "$password"
+				fi ;;
+			*) fail "400 Bad Request" "bad mode" ;;
+		esac
+		printf '{"state":"running","error":""}\n' > "$RUN/mode.json"
+		( $CLIENT mode "$@" </dev/null >/dev/null 2>&1 & )
+		reply "202 Accepted" "$($CLIENT mode --json)"
+	fi
+	reply "200 OK" "$($CLIENT mode --json)"
+	;;
 vpn)
 	need_auth
+	[ "$REQUEST_METHOD" != POST ] || need_client
 	ROUTER=$OWN
 	router vpn
 	;;

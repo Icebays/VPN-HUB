@@ -873,6 +873,88 @@ def own_vpn():
     eq(json.loads(vc('status --json'))['configured'], False, 'none left')
 
 
+@test
+def client_or_server():
+    """One package holds both: the installer, and changing over in the
+    settings. The router is one of them at a time."""
+    if not (os.environ.get('VPNHUB') and os.environ.get('SING_BOX')):
+        print('      skipped: needs VPNHUB and SING_BOX')
+        return
+    link = start_hub()
+    d = tempfile.mkdtemp()
+    os.chmod(d, 0o755)
+    b = d + '/VPN-HUB-OpenWrt-amd64'
+    shutil.copytree(SRC, b, ignore=shutil.ignore_patterns('test'))
+    shutil.copytree(f'{SRC}/../../server/openwrt', b + '/server')
+    shutil.copy(os.environ['SING_BOX'], b + '/sing-box')
+    shutil.copy(os.environ['VPNHUB'], b + '/server/vpnhub')
+    tar = subprocess.run(['tar', '-C', d, '--owner=0', '--group=0', '-cf', '-', '.'], capture_output=True, check=True).stdout
+    sh('docker', 'exec', '-i', RT, 'tar', '-xf', '-', '-C', '/tmp', inp=tar)
+    shutil.rmtree(d)
+    # No lists of mainland sites here: they come from GitHub.
+    rt('uci set vpnhub_client.main.bypass_cn=0; uci commit vpnhub_client')
+    vc(f"import '{link}'")
+    wait(lambda: current() and surf(), 30, 'the VPN')
+
+    # No room for the server: only the client.
+    rt("printf '#!/bin/sh\necho x; echo /dev/root 9000 8000 1000 89%% /\n' > /usr/sbin/df; chmod 755 /usr/sbin/df")
+    out = rt('PATH=/usr/sbin:$PATH sh /tmp/VPN-HUB-OpenWrt-amd64/install.sh --no-setup --no-theme 2>&1; rm /usr/sbin/df', timeout=240)
+    eq(('not enough space' in out, rt('ls /usr/bin/vpnhub', check=False)), (True, ''), 'a small router')
+    eq(good('mode')['server']['ready'], False, 'a small router')
+    refused('mode', {'mode': 'server', 'host': '203.0.113.2', 'password': 'hub password'}, '空間', 409)
+
+    out = rt('sh /tmp/VPN-HUB-OpenWrt-amd64/install.sh --no-setup --no-theme 2>&1; rm -r /tmp/VPN-HUB-OpenWrt-amd64', timeout=240)
+    eq('VPN-HUB client.' in out, True, out)
+    m = good('mode')
+    eq((m['mode'], m['server']['ready'], m['server']['set'], m['server']['running']), ('client', True, False, False), 'client first')
+    eq(m['server']['host'], '203.0.113.2', 'the address offered')
+    eq((rt('pidof vpnhub', check=False), bool(current())), ('', True), 'still a client')
+
+    refused('mode', {'mode': 'server', 'host': '', 'password': 'hub password'}, '公開 IP')
+    refused('mode', {'mode': 'server', 'host': "a';reboot;'", 'password': 'hub password'}, '公開 IP')
+    refused('mode', {'mode': 'server', 'host': '203.0.113.2', 'password': 'short'}, '8')
+
+    def become(body):
+        good('mode', body)
+        wait(lambda: good('mode')['state'] != 'running', 60, 'the change')
+        m = good('mode')
+        eq((m['state'], m['error'], m['mode']), ('done', '', body['mode']), 'the change')
+        return m
+    m = become({'mode': 'server', 'host': '203.0.113.2', 'password': "it's a password"})
+    eq((m['server']['running'], m['server']['set'], m['server']['users']), (True, True, 0), 'server')
+    eq(m['server']['panel'].startswith('https://203.0.113.2:8443/'), True, m['server']['panel'])
+    eq(web(WAN, m['server']['panel'], '-k')[0], 200, 'the panel from the internet')
+    st = good('status')
+    eq((st['mode'], st['configured'], st['running']), ('server', False, False), 'no VPN of its own')
+    wait(surf, 10, 'the LAN on the internet')
+    refused('vpn', {'add': {'text': 'x'}}, '客戶端', 409)
+    refused('import', {'link': link}, '客戶端', 409)
+    vc('check quiet')
+    eq(rt('ls /tmp/vpnhub-client/run.json; pidof sing-box | wc -w', check=False).split()[-1], '1', 'one sing-box')
+    eq('mode' in good('backup')['client']['main'], False, 'not in a backup')
+    login = "vpnhub api GET /api/status | jsonfilter -e '@.users'"
+    rt('vpnhub user add someone')
+    eq(rt(login).strip(), '1', 'a user')
+
+    # Back, and to the server again with what it had.
+    m = become({'mode': 'client'})
+    eq((m['server']['running'], m['server']['set']), (False, True), 'client again')
+    eq((rt('pidof vpnhub', check=False), rt('uci show firewall | grep -c vpnhub_p[ao]', check=False).strip()), ('', '0'), 'nothing of the server left on')
+    wait(lambda: current() and surf(), 30, 'the VPN again')
+    m = become({'mode': 'server'})
+    eq((m['server']['users'], m['server']['running']), (1, True), 'the same server')
+    rt('uci delete firewall.vpnhub_panel; uci commit firewall')
+    vc('mode restore')
+    eq(rt('uci get firewall.vpnhub_panel.dest_port').strip(), '8443', 'after a firewall reset')
+
+    # Installed one by one, before they were one package: both go on.
+    rt('uci delete vpnhub_client.main.mode; uci commit vpnhub_client')
+    eq(vc('mode').strip(), 'both', 'both')
+    eq(good('mode')['server']['running'], True, 'both')
+    become({'mode': 'client'})
+    wait(lambda: current() and surf(), 30, 'the VPN')
+
+
 def main():
     only = sys.argv[1:]
     failed = 0

@@ -1,23 +1,74 @@
 {
 	"admin/services/vpnhub-client": {
-		"title": "VPN-HUB 客戶端",
+		"title": "VPN-HUB",
 		"order": 60,
-		"action": { "type": "firstchild" },
-		"depends": { "acl": [ "luci-app-vpnhub-client" ] }
+		"action": {
+			"type": "firstchild"
+		},
+		"depends": {
+			"acl": [
+				"luci-app-vpnhub-client"
+			]
+		}
 	},
 	"admin/services/vpnhub-client/overview": {
 		"title": "狀態",
 		"order": 1,
-		"action": { "type": "view", "path": "vpnhub-client/overview" }
+		"action": {
+			"type": "view",
+			"path": "vpnhub-client/overview"
+		},
+		"depends": {
+			"uci": [
+				{
+					"vpnhub_client": {
+						"main": {
+							"mode": "client"
+						}
+					}
+				},
+				{
+					"vpnhub_client": {
+						"main": {
+							"mode": "both"
+						}
+					}
+				}
+			]
+		}
 	},
 	"admin/services/vpnhub-client/hop": {
 		"title": "多跳",
 		"order": 2,
-		"action": { "type": "view", "path": "vpnhub-client/hop" }
+		"action": {
+			"type": "view",
+			"path": "vpnhub-client/hop"
+		},
+		"depends": {
+			"uci": [
+				{
+					"vpnhub_client": {
+						"main": {
+							"mode": "client"
+						}
+					}
+				},
+				{
+					"vpnhub_client": {
+						"main": {
+							"mode": "both"
+						}
+					}
+				}
+			]
+		}
 	},
 	"admin/services/vpnhub-client/settings": {
 		"title": "設定",
-		"order": 3,
-		"action": { "type": "view", "path": "vpnhub-client/settings" }
+		"order": 9,
+		"action": {
+			"type": "view",
+			"path": "vpnhub-client/settings"
+		}
 	}
 }

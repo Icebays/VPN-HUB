@@ -833,6 +833,8 @@ a.vh-row:hover .vh-val, .vh-go:hover .vh-val { color: var(--text); }
 .vh-btns { display: flex; flex-wrap: wrap; gap: 10px; }
 .vh-more > summary { color: var(--accent); cursor: pointer; padding: 12px 0; font-size: 15px; }
 .modal > .vh-seg { margin-bottom: 14px; }
+.modal .vh-qr { display: block; width: 220px; height: 220px; margin: 0 auto 12px; padding: 8px; border-radius: 12px; background: #fff; }
+.vh-seg.vh-seg > :disabled { opacity: .45; cursor: default; }
 
 .vh-kv { display: grid; grid-template-columns: 1fr auto; align-items: center; padding: 9px 14px; margin-bottom: 10px; border-radius: 11px; background: var(--deck-2); }
 .vh-kv span { grid-column: 1 / -1; color: var(--muted); font-size: 13px; }
