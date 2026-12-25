@@ -886,6 +886,7 @@ CF_API=${VPNHUB_CF_API:-https://api.cloudflare.com/client/v4}
 DUCKDNS_URL=${VPNHUB_DUCKDNS_URL:-https://www.duckdns.org/update}
 DYNV6_URL=${VPNHUB_DYNV6_URL:-https://dynv6.com/api/update}
 DNSPOD_API=${VPNHUB_DNSPOD_API:-https://dnsapi.cn}
+ALIYUN_API=${VPNHUB_ALIYUN_API:-https://alidns.aliyuncs.com}
 IP4_LOOKUP=${VPNHUB_IP4_LOOKUP:-"https://api.ipify.org https://ipv4.icanhazip.com https://ifconfig.me/ip"}
 IP6_LOOKUP=${VPNHUB_IP6_LOOKUP:-"https://api6.ipify.org https://ipv6.icanhazip.com"}
 
@@ -1025,6 +1026,106 @@ send_dnspod() { # <A|AAAA> <ip>
 	[ "$DP_CODE" = 1 ]
 }
 
+# ---- Alibaba Cloud DNS ----
+# username is the AccessKey ID, password the AccessKey Secret. The secret
+# signs each call (ACS3-HMAC-SHA256) and appears on no command line: printf
+# is part of the shell.
+
+sha256() { sha256sum | cut -c1-64; }
+
+# hmac_pad <key> <0x36|0x5c>: the 64 bytes key XOR pad.
+hmac_pad() {
+	k=$1; i=0
+	while [ $i -lt 64 ]; do
+		c=0
+		if [ -n "$k" ]; then rest=${k#?}; c=$(printf '%d' "'${k%"$rest"}"); k=$rest; fi
+		printf "\\$(printf '%03o' $((c ^ $2)))"
+		i=$((i + 1))
+	done
+}
+
+# hmac_sha256 <key, at most 64 ASCII characters> <text>: hex.
+hmac_sha256() {
+	in=$({ hmac_pad "$1" 0x36; printf '%s' "$2"; } | sha256)
+	{
+		hmac_pad "$1" 0x5c
+		while [ -n "$in" ]; do
+			rest=${in#??}
+			printf "\\$(printf '%03o' "0x${in%"$rest"}")"
+			in=$rest
+		done
+	} | sha256
+}
+
+# urlenc <text>: RFC 3986, for ASCII.
+urlenc() {
+	k=$1
+	while [ -n "$k" ]; do
+		rest=${k#?}; c=${k%"$rest"}; k=$rest
+		case "$c" in [A-Za-z0-9._~-]) printf '%s' "$c" ;; *) printf '%%%02X' "'$c" ;; esac
+	done
+}
+
+# ali_sign <id> <secret> <host> <action> <version> <date> <nonce> <query>
+ali_sign() {
+	none=$(printf '' | sha256)
+	heads='host;x-acs-action;x-acs-content-sha256;x-acs-date;x-acs-signature-nonce;x-acs-version'
+	sum=$(printf 'POST\n/\n%s\nhost:%s\nx-acs-action:%s\nx-acs-content-sha256:%s\nx-acs-date:%s\nx-acs-signature-nonce:%s\nx-acs-version:%s\n\n%s\n%s' \
+		"$8" "$3" "$4" "$none" "$6" "$7" "$5" "$heads" "$none" | sha256)
+	sig=$(hmac_sha256 "$2" "ACS3-HMAC-SHA256
+$sum")
+	echo "ACS3-HMAC-SHA256 Credential=$1,SignedHeaders=$heads,Signature=$sig"
+}
+
+# ali <action> <name value>...: names in ASCII order. Body in $DD_BODY, the
+# refusal's code in $ALI_CODE.
+ali() {
+	act=$1; shift
+	mkdir -p "$RUN"
+	q=""
+	while [ $# -gt 1 ]; do q="$q${q:+&}$1=$(urlenc "$2")"; shift 2; done
+	host=${ALIYUN_API#*://}; host=${host%%/*}
+	at=$(date -u +%Y-%m-%dT%H:%M:%SZ); nonce=$(head -c 32 /dev/urandom | sha256 | cut -c1-32)
+	auth=$(ali_sign "$DD_USER" "$DD_PASS" "$host" "$act" 2015-01-09 "$at" "$nonce" "$q")
+	ALI_CODE=""
+	code=$(curl -sS -m 20 -A vpnhub-ddns/1.0 -X POST --data '' -o "$DD_BODY" -w '%{http_code}' \
+		-H "Authorization: $auth" -H "x-acs-action: $act" -H 'x-acs-version: 2015-01-09' -H "x-acs-date: $at" \
+		-H "x-acs-signature-nonce: $nonce" -H "x-acs-content-sha256: $(printf '' | sha256)" \
+		"$ALIYUN_API/?$q" 2>"$RUN/ddns.err") || { DD_ERR="無法連接阿里雲：$(sed 's/^curl: ([0-9]*) //' "$RUN/ddns.err" | head -n1)"; return 1; }
+	case "$code" in 2*) return 0 ;; esac
+	ALI_CODE=$(jsonfilter -i "$DD_BODY" -e '@.Code' 2>/dev/null)
+	case "$ALI_CODE" in
+		InvalidAccessKeyId*) DD_ERR="阿里雲：AccessKey ID 不對，或者已停用" ;;
+		SignatureDoesNotMatch*|IncompleteSignature*) DD_ERR="阿里雲：AccessKey Secret 不對" ;;
+		Forbidden*|NoPermission*) DD_ERR="阿里雲：這個 AccessKey 沒有權限，請加上 AliyunDNSFullAccess" ;;
+		InvalidTimeStamp*) DD_ERR="阿里雲：路由器時間不準，請先校正時間" ;;
+		"") DD_ERR="阿里雲回應 $code" ;;
+		*) DD_ERR="阿里雲：$(jsonfilter -i "$DD_BODY" -e '@.Message' 2>/dev/null)（$ALI_CODE）" ;;
+	esac
+	return 1
+}
+
+send_aliyun() { # <A|AAAA> <ip>
+	found=""
+	for z in $(zone_candidates); do
+		if ali DescribeSubDomainRecords DomainName "$z" SubDomain "$DD_DOMAIN" Type "$1"; then found=$z; break; fi
+		case "$ALI_CODE" in InvalidDomainName*|IncorrectDomainUser*|DomainNotFound*|Forbidden.NotHichinaDomain*) ;; *) return 1 ;; esac
+	done
+	[ -n "$found" ] || { DD_ERR="阿里雲帳戶內找不到 $DD_DOMAIN 的域名"; return 1; }
+	DD_ERR=""
+	sub=${DD_DOMAIN%"$found"}; sub=${sub%.}; [ -n "$sub" ] || sub=@
+	# The record for everyone when there are several, else the first.
+	pick='@.Line="default"'
+	[ -n "$(jsonfilter -i "$DD_BODY" -e "@.DomainRecords.Record[$pick].RecordId" 2>/dev/null)" ] || pick=0
+	rec() { jsonfilter -i "$DD_BODY" -e "@.DomainRecords.Record[$pick].$1" 2>/dev/null | head -n1; }
+	rid=$(rec RecordId); cur=$(rec Value); line=$(rec Line); ttl=$(rec TTL)
+	if [ -z "$rid" ]; then
+		ali AddDomainRecord DomainName "$found" RR "$sub" Type "$1" Value "$2"
+	elif [ "$cur" != "$2" ]; then
+		ali UpdateDomainRecord Line "${line:-default}" RR "$sub" RecordId "$rid" TTL "${ttl:-600}" Type "$1" Value "$2"
+	fi || [ "$ALI_CODE" = DomainRecordDuplicate ]
+}
+
 send_dyndns2() { # <A|AAAA> <ip>
 	case "$DD_PROV" in
 		noip) base=https://dynupdate.no-ip.com/nic/update ;;
@@ -1065,6 +1166,7 @@ ddns_send() { # <A|AAAA> <ip>
 				--data-urlencode "token=$DD_TOKEN" --data-urlencode "$key=$2" ;;
 		noip|dynu|dyndns2) send_dyndns2 "$1" "$2" ;;
 		dnspod) send_dnspod "$1" "$2" ;;
+		aliyun) send_aliyun "$1" "$2" ;;
 		custom)
 			ip=$(printf '%s' "$2" | sed 's/:/%3A/g')
 			u=$(printf '%s' "$DD_URL" | sed "s|{ip}|$ip|g; s|{type}|$1|g; s|{domain}|$DD_DOMAIN|g")
@@ -1079,6 +1181,7 @@ ddns_check_conf() {
 	case "$DD_PROV" in
 		cloudflare|duckdns|dynv6) [ -n "$DD_TOKEN" ] || echo "請填寫 API Token" ;;
 		dnspod) case "$DD_TOKEN" in *,*) ;; *) echo "DNSPod 的 Token 格式是 ID,Token" ;; esac ;;
+		aliyun) [ -n "$DD_USER" ] && [ -n "$DD_PASS" ] || echo "請填寫 AccessKey ID 和 AccessKey Secret" ;;
 		noip|dynu) [ -n "$DD_USER" ] && [ -n "$DD_PASS" ] || echo "請填寫用戶名和密碼" ;;
 		dyndns2) [ -n "$DD_USER" ] && [ -n "$DD_PASS" ] && [ -n "$DD_SERVER" ] || echo "請填寫更新伺服器、用戶名和密碼" ;;
 		custom) case "$DD_URL" in http://*|https://*) ;; *) echo "請填寫以 http:// 或 https:// 開頭的更新網址" ;; esac ;;

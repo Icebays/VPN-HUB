@@ -473,6 +473,12 @@ public final class DemoBackend: Backend {
         case ("GET", "/api/update"), ("POST", "/api/update/check"):
             value = ["current": "v3.2.0", "latest": "v3.2.0", "kind": "none", "state": "idle", "can_apply": true,
                      "checked_at": iso(now.addingTimeInterval(-5400)), "window": "03:00-05:00"]
+        case ("GET", "/api/tls"):
+            value = [
+                "mode": "file", "cert": ["names": ["vpn.example.com"], "not_after": iso(now.addingTimeInterval(86400 * 74))],
+                "acme": ["auto": true, "method": "dns", "provider": "aliyun", "busy": false, "domain": "vpn.example.com",
+                         "ddns_provider": "cloudflare", "providers": ["cloudflare", "dnspod", "aliyun", "duckdns"]] as [String: Any],
+            ] as [String: Any]
         case ("GET", "/api/settings"):
             value = demoSettings
         case ("PUT", "/api/settings"):

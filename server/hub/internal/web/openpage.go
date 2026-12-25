@@ -72,7 +72,11 @@ func (s *Server) handleSubOpen(w http.ResponseWriter, r *http.Request) {
 	s.Hub.Store.Read(func(set *core.Settings, st *core.State) {
 		link = AppImportLink(*set, st, BaseURL(*set)+"/s/"+u.Token)
 	})
-	w.Header().Set("Location", "/s/open#"+fragEscape(link))
+	page := "/s/open"
+	if r.URL.Query().Get("old") == "1" {
+		page += "?old=1"
+	}
+	w.Header().Set("Location", page+"#"+fragEscape(link))
 	w.WriteHeader(http.StatusFound)
 }
 
@@ -107,6 +111,7 @@ p{margin:0 0 18px;color:var(--dim)}
 <h1 id="title">在 VPN-HUB App 開啟</h1>
 <p id="what"></p>
 <div class="warn" id="inapp" hidden>這個 App 內的瀏覽器不能打開其他 App。請按右上角「⋯」，選擇「在瀏覽器開啟」。</div>
+<div class="warn" id="old" hidden>由 3.6.1 或之前的版本更新：先按「下載 App」，再刪除手機上的舊 App（只需這一次），然後打開下載好的檔案安裝。裝好後回到這頁按「開啟 App」，訂閱就會加回去。</div>
 <a class="btn primary" id="open" href="#">開啟 App</a>
 <a class="btn ghost" id="get" href="#">下載 App</a>
 <p class="note" id="hint">還沒安裝 App？按「下載 App」，安裝後回到這頁再按「開啟 App」。</p>
@@ -130,11 +135,12 @@ var host=link.slice(9,link.indexOf("?"));
 var name=q.n||q.name||C.name||"VPN-HUB";
 if(host==="admin"){$("title").textContent="把管理面板加到 App";$("what").textContent="在 App 管理「"+name+"」。連結只可使用一次，十分鐘內有效。"}
 else{$("title").textContent="導入「"+name+"」";$("what").textContent="把這個訂閱加到 VPN-HUB App，之後在 App 內一鍵連接。"}
-var target=link,noapp=C.android,asked=/[?&]get=1/.test(location.search);
+var target=link,noapp=C.android,asked=/[?&]get=1/.test(location.search),old=/[?&]old=1/.test(location.search);
 // The person's own hub hands on the app, for those who cannot reach
 // GitHub. Only from this very host: the link may have come from anyone.
 var tok=/\/s\/([A-Za-z0-9_-]{16,})$/.exec(q.url||"");
 if(android&&C.direct&&host==="import"&&tok){$("get").href="/s/"+tok[1]+"/android.apk";noapp=location.origin+"/s/open?get=1#"+raw}
+if(android&&host==="import"){$("old").hidden=false;if(old){$("title").textContent="更新 VPN-HUB App";$("what").textContent="";$("hint").hidden=true;$("get").className="btn primary";$("open").className="btn ghost";$("open").before($("get"))}else $("old").className="note"}
 if(android){target="intent://"+link.slice(9)+"#Intent;scheme=vpnhub;package="+C.package+";S.browser_fallback_url="+encodeURIComponent(noapp)+";end"}
 $("open").href=target;
 if(inapp){$("inapp").hidden=false;return}
@@ -142,7 +148,7 @@ if(!android&&!ios){$("hint").textContent="在電腦上：安裝桌面版 App 後
 var left=false;
 document.addEventListener("visibilitychange",function(){if(document.hidden)left=true});
 window.addEventListener("pagehide",function(){left=true});
-if(android){if(!asked)location.href=target;return}
+if(android){if(!asked&&!old)location.href=target;return}
 // iPhone: open on the tap (Safari asks first otherwise); if no app takes
 // the link the page is still here, so go to the download.
 $("open").addEventListener("click",function(){left=false;setTimeout(function(){if(!left&&!document.hidden)location.href=C.ios},2000)});

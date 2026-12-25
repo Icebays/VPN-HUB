@@ -55,6 +55,7 @@ type Server struct {
 	selfMu   sync.Mutex
 	selfPEM  string
 	selfCert *tls.Certificate
+	acme     acmeRun
 }
 
 type failure struct {
@@ -129,6 +130,7 @@ func (s *Server) registerAPI(api *http.ServeMux, wrap func(http.HandlerFunc) htt
 	api.HandleFunc("GET /api/tls", wrap(s.handleTLSGet))
 	api.HandleFunc("PUT /api/tls", wrap(s.handleTLSPut))
 	api.HandleFunc("DELETE /api/tls", wrap(s.handleTLSDelete))
+	api.HandleFunc("POST /api/tls/acme", wrap(s.handleACME))
 	api.HandleFunc("POST /api/password", wrap(s.handlePassword))
 	api.HandleFunc("POST /api/admin-password", wrap(s.handleAdminPasswordReset))
 	api.HandleFunc("GET /api/reports", wrap(s.handleReports))

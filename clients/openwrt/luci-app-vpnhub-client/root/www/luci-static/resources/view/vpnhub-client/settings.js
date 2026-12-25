@@ -97,7 +97,7 @@ return view.extend({
 
 		o = s.option(form.ListValue, 'provider', '服務商');
 		[ [ 'cloudflare', 'Cloudflare' ], [ 'duckdns', 'DuckDNS（免費）' ], [ 'dynv6', 'dynv6（免費）' ], [ 'noip', 'No-IP' ],
-		  [ 'dynu', 'Dynu（免費）' ], [ 'dnspod', 'DNSPod（騰訊雲）' ], [ 'dyndns2', '其他 DynDNS2 服務' ], [ 'custom', '自訂網址' ]
+		  [ 'dynu', 'Dynu（免費）' ], [ 'dnspod', 'DNSPod（騰訊雲）' ], [ 'aliyun', '阿里雲（AccessKey）' ], [ 'dyndns2', '其他 DynDNS2 服務' ], [ 'custom', '自訂網址' ]
 		].forEach(function(p) { o.value(p[0], p[1]); });
 		o.default = 'cloudflare';
 
@@ -106,17 +106,17 @@ return view.extend({
 
 		var dep = function(opt, provs) { provs.forEach(function(p) { opt.depends('provider', p); }); };
 		o = s.option(form.Value, 'zone', '主域名', '可留空，會自動判斷');
-		dep(o, [ 'cloudflare', 'dnspod' ]);
+		dep(o, [ 'cloudflare', 'dnspod', 'aliyun' ]);
 		o = s.option(form.Value, 'token', 'API Token', 'Cloudflare：有 DNS 編輯權限的 API Token；DNSPod：ID,Token');
 		o.password = true;
 		dep(o, [ 'cloudflare', 'duckdns', 'dynv6', 'dnspod' ]);
 		o = s.option(form.Value, 'server', '更新伺服器', '例如 members.dyndns.org');
 		dep(o, [ 'dyndns2' ]);
-		o = s.option(form.Value, 'username', '用戶名');
-		dep(o, [ 'noip', 'dynu', 'dyndns2', 'custom' ]);
-		o = s.option(form.Value, 'password', '密碼');
+		o = s.option(form.Value, 'username', '用戶名', '阿里雲：AccessKey ID');
+		dep(o, [ 'noip', 'dynu', 'dyndns2', 'aliyun', 'custom' ]);
+		o = s.option(form.Value, 'password', '密碼', '阿里雲：AccessKey Secret');
 		o.password = true;
-		dep(o, [ 'noip', 'dynu', 'dyndns2', 'custom' ]);
+		dep(o, [ 'noip', 'dynu', 'dyndns2', 'aliyun', 'custom' ]);
 		o = s.option(form.Value, 'url', '更新網址', '{ip}、{type}、{domain} 會被替換，例如 https://example.com/update?ip={ip}');
 		dep(o, [ 'custom' ]);
 

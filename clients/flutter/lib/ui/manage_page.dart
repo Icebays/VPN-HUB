@@ -12,6 +12,7 @@ import 'hop_page.dart';
 import 'nfc_sheet.dart';
 import 'passkey_flow.dart';
 import 'router_page.dart';
+import 'settings_kit.dart' show FieldRow, Group, PickRow, SetRow;
 import 'theme.dart';
 import '../i18n.dart';
 
@@ -743,6 +744,17 @@ class _ServerPageState extends State<ServerPage> with _Calls<ServerPage> {
                 ),
               ),
             ),
+            ListTile(
+              leading: const Icon(Icons.https_outlined),
+              title: Text(tr('TLS 證書')),
+              subtitle: Text(tr('免費申請 Let\'s Encrypt 證書')),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () => Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (_) => CertificatePage(controller: c, server: server),
+                ),
+              ),
+            ),
           ],
         ),
       ),
@@ -1422,5 +1434,227 @@ class _PasskeysPageState extends State<_PasskeysPage> with _Calls<_PasskeysPage>
               ),
             ),
     );
+  }
+}
+
+/// The panel's certificate: which one is in use, and a free one from
+/// Let's Encrypt. The server does the work; this page watches it.
+class CertificatePage extends StatefulWidget {
+  const CertificatePage({super.key, required this.controller, required this.server});
+  final AppController controller;
+  final AdminServer server;
+
+  @override
+  State<CertificatePage> createState() => _CertificatePageState();
+}
+
+class _CertificatePageState extends State<CertificatePage> with _Calls<CertificatePage> {
+  @override
+  AppController get c => widget.controller;
+  @override
+  AdminServer get server => widget.server;
+
+  static Map<String, String> get _names => {'cloudflare': 'Cloudflare', 'dnspod': 'DNSPod', 'aliyun': tr('阿里雲'), 'duckdns': 'DuckDNS'};
+
+  final _f = {
+    for (final k in ['domain', 'token', 'username', 'password']) k: TextEditingController(),
+  };
+  Map<String, dynamic>? _j;
+  String? _error;
+  String _way = 'http';
+  bool _sending = false;
+  Timer? _timer;
+
+  Map<String, dynamic> get _acme => (_j?['acme'] as Map<String, dynamic>?) ?? const {};
+
+  @override
+  void initState() {
+    super.initState();
+    _load(first: true);
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    for (final x in _f.values) {
+      x.dispose();
+    }
+    super.dispose();
+  }
+
+  Map<String, String> get _ways => {
+    if (_acme['ddns_provider'] != null) 'ddns': tr('用 DDNS 的 {} 帳戶', [_names[_acme['ddns_provider']] ?? '']),
+    for (final p in (_acme['providers'] as List?) ?? const []) '$p': _names[p] ?? '$p',
+    'http': tr('80 端口'),
+  };
+
+  Future<void> _load({bool first = false}) async {
+    try {
+      final j = await api('GET', '/api/tls') as Map<String, dynamic>;
+      if (j['acme'] == null) throw AdminException(tr('這部伺服器的版本未支援申請證書，請先更新伺服器'));
+      _show(j, first: first);
+    } on AdminException catch (e) {
+      _failed(e.message.contains('404') ? tr('這部伺服器的版本未支援申請證書，請先更新伺服器') : e.message);
+    } catch (e) {
+      _failed('$e');
+    }
+  }
+
+  void _failed(String e) {
+    if (!mounted) return;
+    if (_j == null) {
+      setState(() => _error = e);
+    } else if (_acme['busy'] == true) {
+      _watch(); // the network may be back in a moment
+    }
+  }
+
+  void _show(Map<String, dynamic> j, {bool first = false}) {
+    if (!mounted) return;
+    final was = _acme['busy'] == true;
+    setState(() {
+      _j = j;
+      _error = null;
+      if (first) {
+        _f['domain']!.text = _acme['domain'] as String? ?? '';
+        _way = _acme['auto'] != true
+            ? _ways.keys.first
+            : _acme['method'] == 'http'
+            ? 'http'
+            : _acme['provider'] as String? ?? 'ddns';
+        if (!_ways.containsKey(_way)) _way = 'http';
+      }
+    });
+    if (_acme['busy'] == true) {
+      _watch();
+    } else if (was) {
+      final e = _acme['error'] as String? ?? '';
+      _say(e.isEmpty ? tr('已換上 Let\'s Encrypt 證書') : e, error: e.isNotEmpty);
+    }
+  }
+
+  void _watch() {
+    _timer?.cancel();
+    _timer = Timer(const Duration(milliseconds: 1500), _load);
+  }
+
+  Future<void> _start() async {
+    FocusScope.of(context).unfocus();
+    if (_j?['mode'] == 'file' && _acme['auto'] != true && !await confirm(tr('換成 Let\'s Encrypt 證書？'), tr('申請成功後會取代現在的證書。用現在這張證書匯入的 App 可能要重新匯入。'), tr('申請'))) {
+      return;
+    }
+    setState(() => _sending = true);
+    await act(() async {
+      String v(String k) => _f[k]!.text.trim();
+      final j = await api('POST', '/api/tls/acme', {
+        'domain': v('domain'),
+        'method': _way == 'http' ? 'http' : 'dns',
+        'provider': _way == 'http' || _way == 'ddns' ? '' : _way,
+        'token': v('token'),
+        'username': v('username'),
+        'password': v('password'),
+      });
+      _show(j as Map<String, dynamic>);
+    });
+    if (mounted) setState(() => _sending = false);
+  }
+
+  Future<void> _selfSigned() async {
+    if (!await confirm(tr('改回自簽證書？'), tr('證書會從伺服器刪除，也不再自動續期。用這張證書匯入的 App 要重新匯入，通行密鑰也會暫停使用。'), tr('改回自簽'))) return;
+    await act(() async {
+      await api('DELETE', '/api/tls');
+      await _load();
+    }, tr('已改回自簽證書'));
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(title: Text(tr('TLS 證書'))),
+    body: _j == null
+        ? Center(
+            child: _error == null ? const CircularProgressIndicator() : Padding(padding: const EdgeInsets.all(24), child: Text(_error!)),
+          )
+        : ListView(padding: const EdgeInsets.fromLTRB(18, 0, 18, 32), children: _body()),
+  );
+
+  List<Widget> _body() {
+    final j = _j!, own = j['mode'] == 'file';
+    final cert = j['cert'] as Map<String, dynamic>?;
+    final auto = _acme['auto'] == true, busy = _acme['busy'] == true;
+    final until = _time(cert?['not_after']);
+    final why = [j['error'], cert?['why'], j['warning']].whereType<String>().where((x) => x.isNotEmpty).join('\n');
+    final again = _acme['provider'] == _way ? tr('不變') : null;
+    return [
+      Group(
+        title: tr('現在使用'),
+        footer: why.isNotEmpty
+            ? why
+            : own
+            ? (auto ? tr('到期前會自動續期。') : null)
+            : tr('用瀏覽器開啟面板會有警告；App 用證書指紋核對，不受影響。'),
+        children: [
+          SetRow(
+            tr('證書'),
+            value: switch (j['mode']) {
+              'file' => auto ? 'Let\'s Encrypt' : tr('自己的證書'),
+              'acme' => 'Let\'s Encrypt',
+              'off' => tr('沒有使用 TLS'),
+              _ => tr('自簽證書'),
+            },
+          ),
+          if (own && cert != null) SetRow(tr('網域'), value: ((cert['names'] as List?) ?? const []).join(', ')),
+          if (own && until != null)
+            SetRow(
+              tr('有效期至'),
+              value: '${until.year}-${'${until.month}'.padLeft(2, '0')}-${'${until.day}'.padLeft(2, '0')}',
+              valueColor: until.difference(DateTime.now()).inDays < 21 ? Hue.coral : null,
+            ),
+        ],
+      ),
+      Group(
+        title: tr('申請免費證書（Let\'s Encrypt）'),
+        footer: switch (_way) {
+          'http' => tr('網域要直接指向這部伺服器，80 端口要能從外面連到，而且沒有被其他程式使用。續期時也一樣。'),
+          'aliyun' => tr('請用只有 AliyunDNSFullAccess 權限的 RAM 子用戶 AccessKey，不要用主帳戶的。'),
+          'dnspod' => tr('Token 格式是 ID,Token。不用開端口。'),
+          _ => tr('不用開端口，網域也可以開啟 Cloudflare 的橙色雲。'),
+        },
+        children: [
+          FieldRow(tr('網域'), _f['domain']!, hint: 'vpn.example.com', keyboard: TextInputType.url, enabled: !busy),
+          PickRow<String>(tr('驗證方法'), options: _ways, value: _way, onChanged: busy ? null : (v) => setState(() => _way = v)),
+          if (_way == 'aliyun') ...[
+            FieldRow('AccessKey ID', _f['username']!, enabled: !busy),
+            FieldRow('AccessKey Secret', _f['password']!, secret: true, hint: again, enabled: !busy),
+          ] else if (_way != 'http' && _way != 'ddns')
+            FieldRow('Token', _f['token']!, secret: true, hint: again, enabled: !busy),
+        ],
+      ),
+      const SizedBox(height: 18),
+      if (busy)
+        Row(
+          children: [
+            const SizedBox.square(dimension: 20, child: CircularProgressIndicator(strokeWidth: 2.4)),
+            const SizedBox(width: 12),
+            Expanded(child: Text(_acme['step'] as String? ?? '')),
+          ],
+        )
+      else ...[
+        if ((_acme['error'] as String? ?? '').isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(4, 0, 4, 12),
+            child: Text(_acme['error'] as String, style: TextStyle(color: Hue.coral)),
+          ),
+        FilledButton(onPressed: _sending ? null : _start, child: Text(auto ? tr('重新申請') : tr('申請證書'))),
+        TextButton(
+          onPressed: () => openPanelPage('https://letsencrypt.org/repository/'),
+          child: Text(tr('按下即表示同意 Let\'s Encrypt 服務條款'), textAlign: TextAlign.center),
+        ),
+        if (own)
+          TextButton(
+            onPressed: _selfSigned,
+            child: Text(tr('改回自簽證書'), style: TextStyle(color: Hue.coral)),
+          ),
+      ],
+    ];
   }
 }

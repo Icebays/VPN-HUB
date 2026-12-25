@@ -92,15 +92,17 @@ type Settings struct {
 // connect by name without anyone changing their settings.
 type DDNSSettings struct {
 	Enabled bool `json:"enabled"`
-	// Provider: cloudflare, duckdns, dynv6, noip, dynu, dyndns2, dnspod or custom.
+	// Provider: cloudflare, duckdns, dynv6, noip, dynu, dyndns2, dnspod,
+	// aliyun or custom.
 	Provider string `json:"provider"`
 	// Domain is the full name to update, e.g. "vpn.example.com".
 	Domain string `json:"domain"`
-	// Zone is the DNS zone (e.g. "example.com") for Cloudflare and DNSPod;
+	// Zone is the DNS zone (e.g. "example.com") for Cloudflare, DNSPod and Aliyun;
 	// found automatically when empty.
 	Zone string `json:"zone,omitempty"`
 	// Token: API token (Cloudflare, DuckDNS, dynv6) or "ID,Token" (DNSPod).
-	Token    string `json:"token,omitempty"`
+	Token string `json:"token,omitempty"`
+	// Username and Password; the AccessKey ID and Secret for Aliyun.
 	Username string `json:"username,omitempty"`
 	Password string `json:"password,omitempty"`
 	// Server is the update host of a generic DynDNS2 service.
@@ -139,6 +141,8 @@ type PanelSettings struct {
 	ACMEEmail string `json:"acme_email,omitempty"`
 	CertFile  string `json:"cert_file,omitempty"`
 	KeyFile   string `json:"key_file,omitempty"`
+	// ACMEAuto: CertFile came from Let's Encrypt and is renewed this way.
+	ACMEAuto *ACMESettings `json:"acme_auto,omitempty"`
 	// PublicURL overrides the base URL printed in subscription links,
 	// e.g. "https://sub.example.com" when the panel sits behind a CDN.
 	PublicURL string `json:"public_url,omitempty"`
@@ -150,6 +154,15 @@ type PanelSettings struct {
 	// separated) whose X-Forwarded-For / X-Forwarded-Proto are believed.
 	// Loopback, private addresses and Cloudflare are always trusted.
 	TrustedProxies string `json:"trusted_proxies,omitempty"`
+}
+
+// ACMESettings is how a domain is proven to Let's Encrypt.
+type ACMESettings struct {
+	// Method: "dns" (a TXT record) or "http" (a page on port 80).
+	Method string `json:"method"`
+	// DNS is the account that holds the domain's records; nil: the one
+	// under DDNS.
+	DNS *DDNSSettings `json:"dns,omitempty"`
 }
 
 type FirewallSettings struct {

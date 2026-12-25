@@ -705,11 +705,12 @@ async function loadSettings() {
         ${sw("dd_public", dd.use_as_public_host, "用這個域名作為公開地址")}
         <label class="field">服務商<select name="dd_provider">${DDNS_PROVIDERS.map(([v, t]) => `<option value="${v}" ${v === (dd.provider || "cloudflare") ? "selected" : ""}>${esc(t)}</option>`).join("")}</select></label>
         ${inp("dd_domain", dd.domain || "", "域名", "text", "例如 vpn.example.com 或 myname.duckdns.org")}
-        <div data-dd="cloudflare dnspod">${inp("dd_zone", dd.zone || "", "主域名（可留空）", "text", "例如 example.com，留空自動判斷")}</div>
+        <div data-dd="cloudflare dnspod aliyun">${inp("dd_zone", dd.zone || "", "主域名（可留空）", "text", "例如 example.com，留空自動判斷")}</div>
         <div data-dd="cloudflare duckdns dynv6 dnspod">${inp("dd_token", dd.token || "", "API Token", "password", "Cloudflare：有 DNS 編輯權限的 API Token；DNSPod：ID,Token")}</div>
         <div data-dd="dyndns2">${inp("dd_server", dd.server || "", "更新伺服器", "text", "例如 members.dyndns.org")}</div>
-        <div data-dd="noip dynu dyndns2">${inp("dd_user", dd.username || "", "用戶名")}</div>
-        <div data-dd="noip dynu dyndns2">${inp("dd_pass", dd.password || "", "密碼", "password")}</div>
+        <div data-dd="noip dynu dyndns2 aliyun">${inp("dd_user", dd.username || "", "用戶名")}</div>
+        <div data-dd="noip dynu dyndns2 aliyun">${inp("dd_pass", dd.password || "", "密碼", "password")}</div>
+        <p class="muted" data-dd="aliyun" style="grid-column:1/-1">${ALIYUN_HINT}</p>
         <div data-dd="custom">${inp("dd_url", dd.url || "", "更新網址", "text", "{ip}、{type}、{domain} 會被替換，例如 https://example.com/update?ip={ip}")}</div>
         ${inp("dd_interval", dd.interval ? prettyDur(dd.interval) : "5m", "檢查間隔", "text", "最短 1m")}
         ${sw("dd_v6", dd.ipv6, "同時更新 IPv6（AAAA）")}</div>`) +
@@ -750,7 +751,7 @@ async function loadSettings() {
       `<div class="grid-2" style="display:grid;gap:16px">
         ${inp("pn_listen", s.panel.listen, "監聽地址")}
         ${inp("pn_path", s.panel.path, "面板路徑")}
-        <label class="field">TLS 證書<select name="pn_tls">${TLS_MODES.map(([v, t]) => `<option value="${v}" ${v === s.panel.tls ? "selected" : ""}>${t}</option>`).join("")}</select></label>
+        <label class="field">TLS 證書<select name="pn_tls">${TLS_MODES.filter(([v]) => v !== "acme" || s.panel.tls === "acme").map(([v, t]) => `<option value="${v}" ${v === s.panel.tls ? "selected" : ""}>${t}</option>`).join("")}</select></label>
         ${inp("pn_domain", s.panel.domain || "", "面板網域", "text", "例如 vpn.example.com；使用證書時要填")}
         ${inp("pn_public", s.panel.public_url || "", "對外訂閱網址", "text", "使用 CDN 或反向代理時填寫，例如 https://vpn.example.com")}
         ${inp("pn_proxies", s.panel.trusted_proxies || "", "信任的反向代理", "text", "IP 或網段，逗號分隔。本機、內網和 Cloudflare 已自動信任")}
@@ -760,14 +761,22 @@ async function loadSettings() {
       ${sw("fw_hide", s.firewall.hide_internal_ports, "隱藏內部端口（防掃描）")}`) +
     `<div class="save-bar"><span>端口與協議的修改會即時套用。</span><button class="btn primary" type="submit">儲存並套用</button></div>`;
   const prov = $("#settings-form [name=dd_provider]");
-  const showProv = () => $$("#settings-form [data-dd]").forEach((el) => { el.hidden = !el.dataset.dd.split(" ").includes(prov.value); });
+  const showProv = () => {
+    $$("#settings-form [data-dd]").forEach((el) => { el.hidden = !el.dataset.dd.split(" ").includes(prov.value); });
+    const ali = prov.value === "aliyun";
+    $("#settings-form [name=dd_user]").previousSibling.data = ali ? "AccessKey ID" : "用戶名";
+    $("#settings-form [name=dd_pass]").previousSibling.data = ali ? "AccessKey Secret" : "密碼";
+  };
   prov.addEventListener("change", showProv);
   showProv();
 }
 const DDNS_PROVIDERS = [
   ["cloudflare", "Cloudflare"], ["duckdns", "DuckDNS（免費）"], ["dynv6", "dynv6（免費）"], ["noip", "No-IP"],
-  ["dynu", "Dynu（免費）"], ["dnspod", "DNSPod（騰訊雲）"], ["dyndns2", "其他 DynDNS2 服務"], ["custom", "自訂網址"],
+  ["dynu", "Dynu（免費）"], ["dnspod", "DNSPod（騰訊雲）"], ["aliyun", "阿里雲（AccessKey）"],
+  ["dyndns2", "其他 DynDNS2 服務"], ["custom", "自訂網址"],
 ];
+const providerName = (v) => (DDNS_PROVIDERS.find(([k]) => k === v) || [v, v])[1];
+const ALIYUN_HINT = "在阿里雲 RAM 控制台新增一個子用戶，權限只加 AliyunDNSFullAccess，再為它建立 AccessKey。不要用主帳戶的 AccessKey。";
 function renderDDNS(d) {
   const box = $("#ddns-box");
   if (!box) return;
@@ -861,7 +870,7 @@ async function addToApp() {
 $("#add-to-app").addEventListener("click", addToApp);
 
 // ---------- TLS certificate ----------
-const TLS_MODES = [["self-signed", "自簽證書"], ["file", "自己的證書"], ["acme", "Let's Encrypt（自動申請）"], ["off", "關閉（只用 HTTP）"]];
+const TLS_MODES = [["self-signed", "自簽證書"], ["file", "網域證書"], ["acme", "Let's Encrypt（舊方式）"], ["off", "關閉（只用 HTTP）"]];
 const fmtDay = (t) => new Date(t).toLocaleDateString("zh-Hant", { year: "numeric", month: "2-digit", day: "2-digit" });
 const daysLeft = (t) => Math.floor((new Date(t) - Date.now()) / 864e5);
 // Reads a certificate file; a binary (DER) one becomes PEM text.
@@ -885,15 +894,17 @@ async function loadTLS(warning = "") {
   const box = $("#tls");
   let t;
   try { t = await api("GET", "tls"); } catch { box.innerHTML = ""; return; }
-  const own = t.mode === "file";
-  const status = own && t.cert ? `<div class="update-head"><b>${daysLeft(t.cert.not_after) < 0 ? "自己的證書已過期，暫時用自簽證書" : "正在使用自己的證書"}</b></div>${certFacts(t.cert)}`
+  const own = t.mode === "file", ac = t.acme;
+  const status = own && t.cert ? `<div class="update-head"><b>${daysLeft(t.cert.not_after) < 0 ? "證書已過期，暫時用自簽證書" : ac.auto ? "正在使用 Let's Encrypt 證書" : "正在使用自己的證書"}</b>${ac.auto ? "<span>到期前自動續期。</span>" : ""}</div>${certFacts(t.cert)}`
     : own ? `<div class="update-head"><b>證書用不到，暫時用自簽證書</b></div><p class="note bad">${esc(t.error)}</p>`
     : t.mode === "acme" ? `<div class="update-head"><b>正在使用 Let's Encrypt 證書</b><span>${esc(t.domain || "")}，自動續期。</span></div>`
     : t.mode === "self-signed" ? `<div class="update-head"><b>正在使用自簽證書</b><span>瀏覽器會警告；App 用證書指紋核對，不受影響。</span></div>`
     : `<div class="update-head"><b>面板沒有使用 TLS</b><span>只用 HTTP。</span></div>`;
   const here = own && t.cert && t.domain && location.hostname !== t.domain;
-  box.innerHTML = `<form class="group" id="tls-form" autocomplete="off">
-    <div class="group-head"><h2>TLS / SSL 證書</h2><p>貼上或上載你網域的證書，面板和訂閱鏈接就用它。已用 IP 匯入的 App 和路由器不受影響。</p></div>
+  const ways = [ac.ddns_provider ? ["ddns", `DNS 驗證：用 DDNS 的 ${providerName(ac.ddns_provider)} 帳戶`] : null, ...ac.providers.map((p) => [p, `DNS 驗證：${providerName(p)}`]), ["http", "80 端口驗證"]].filter(Boolean);
+  const way = ac.auto ? (ac.method === "http" ? "http" : ac.provider || "ddns") : ways[0][0];
+  box.innerHTML = `<section class="group">
+    <div class="group-head"><h2>TLS / SSL 證書</h2><p>面板用網域開啟時不再出現警告。可以免費申請，或用你已有的證書。已用 IP 匯入的 App 和路由器不受影響。</p></div>
     <div class="group-body">
       <div class="update-box">${status}
         ${here ? `<p class="muted">面板新網址：<a href="${esc(t.panel_url)}">${esc(t.panel_url)}</a></p>` : ""}
@@ -901,6 +912,26 @@ async function loadTLS(warning = "") {
         ${t.restart_needed ? `<p class="note bad">要重新啟動 vpnhub 才生效。</p>` : ""}
         ${own ? `<div class="update-actions"><button class="btn sm danger" type="button" id="tls-off">改回自簽證書</button></div>` : ""}
       </div>
+      <details class="more" ${!own || ac.auto || ac.busy ? "open" : ""}><summary>申請免費證書（Let's Encrypt）</summary>
+        <form id="acme-form" class="tls-way" autocomplete="off">
+          <div class="grid-2" style="display:grid;gap:16px">
+            <label class="field">網域<input name="domain" value="${esc(ac.domain || "")}" placeholder="vpn.example.com" autocapitalize="off" spellcheck="false" required></label>
+            <label class="field">驗證方法<select name="way">${ways.map(([v, l]) => `<option value="${esc(v)}" ${v === way ? "selected" : ""}>${esc(l)}</option>`).join("")}</select></label>
+            <label class="field" data-way="cloudflare duckdns dnspod">API Token<input name="token" type="password" placeholder="${ac.provider ? "留空就用上次的" : ""}"></label>
+            <label class="field" data-way="aliyun">AccessKey ID<input name="username" autocapitalize="off" spellcheck="false"></label>
+            <label class="field" data-way="aliyun">AccessKey Secret<input name="password" type="password" placeholder="${ac.provider ? "留空就用上次的" : ""}"></label>
+            <label class="field" data-way="dnspod">主域名（可留空）<input name="zone" placeholder="example.com" autocapitalize="off" spellcheck="false"></label>
+          </div>
+          <p class="muted" data-way="ddns cloudflare duckdns">不用開端口，網域也可以開啟 Cloudflare 的橙色雲。</p>
+          <p class="muted" data-way="dnspod">Token 格式是 ID,Token。不用開端口。</p>
+          <p class="muted" data-way="aliyun">${ALIYUN_HINT}</p>
+          <p class="muted" data-way="http">網域要直接指向這部伺服器，80 端口要能從外面連到，而且沒有被其他程式使用。續期時也一樣。</p>
+          <p class="form-error" role="alert">${esc(ac.busy ? "" : ac.error || "")}</p>
+          <div class="acme-go"><button class="btn primary" type="submit" ${ac.busy ? "disabled" : ""}>${ac.auto ? "重新申請" : "申請證書"}</button>
+            <span class="muted" role="status">${ac.busy ? esc(ac.step) + "…" : `按下即表示同意 Let's Encrypt 的<a href="https://letsencrypt.org/repository/" target="_blank" rel="noopener">服務條款</a>`}</span></div>
+        </form></details>
+      <details class="more" ${own && !ac.auto ? "open" : ""}><summary>用已有的證書</summary>
+      <form id="tls-form" class="tls-way" autocomplete="off">
       <div class="cert-in">
         <div class="field"><div class="cert-top"><label for="tls-cert">證書（連中間證書）</label><label class="btn sm">上載檔案<input type="file" data-pem="tls-cert" data-type="CERTIFICATE" accept=".pem,.crt,.cer,.cert,.der,.txt,.pfx,.p12"></label></div>
           <textarea id="tls-cert" rows="7" spellcheck="false" autocapitalize="off" placeholder="-----BEGIN CERTIFICATE-----" aria-describedby="tls-cert-h"></textarea><small id="tls-cert-h">通常是 fullchain.pem 或 .crt</small></div>
@@ -909,8 +940,9 @@ async function loadTLS(warning = "") {
       </div>
       <label class="field">使用的網域<input id="tls-domain" value="${esc(own ? t.domain || "" : "")}" placeholder="留空就用證書內的網域" autocapitalize="off" spellcheck="false"><small>通配證書（*.example.com）要填，例如 vpn.example.com。網域要指向這部伺服器。</small></label>
       <p class="form-error" id="tls-error" role="alert"></p>
-    </div>
-    <div class="group-actions"><button class="btn primary" type="submit">${own ? "更換證書" : "使用這張證書"}</button></div></form>`;
+      <div><button class="btn primary" type="submit">${own ? "更換證書" : "使用這張證書"}</button></div></form></details>
+    </div></section>`;
+  bindACME(ac, own);
   const fail = (m) => { $("#tls-error").textContent = m; };
   $$("[data-pem]", box).forEach((i) => i.addEventListener("change", async () => {
     const f = i.files[0];
@@ -940,9 +972,51 @@ async function loadTLS(warning = "") {
   });
   const off = $("#tls-off");
   if (off) off.addEventListener("click", async () => {
-    if (!(await ask("改回自簽證書？", "上載的證書和私鑰會從伺服器刪除。用這張證書匯入的 App 要重新匯入，通行密鑰也會暫停使用。", "改回自簽", true))) return;
+    if (!(await ask("改回自簽證書？", "證書和私鑰會從伺服器刪除，也不再自動續期。用這張證書匯入的 App 要重新匯入，通行密鑰也會暫停使用。", "改回自簽", true))) return;
     try { await api("DELETE", "tls"); toast("已改回自簽證書"); settings = await api("GET", "settings"); syncTLSFields(); loadSecurity(); } catch (err) { toast(err.message, true); }
     loadTLS();
+  });
+}
+// Let's Encrypt: the form, and watching a request until it ends.
+let acmeTimer = 0;
+function bindACME(ac, own) {
+  const f = $("#acme-form"), way = f.elements.way;
+  const show = () => $$("[data-way]", f).forEach((el) => { el.hidden = !el.dataset.way.split(" ").includes(way.value); });
+  way.addEventListener("change", show);
+  show();
+  clearTimeout(acmeTimer);
+  const watch = () => {
+    acmeTimer = setTimeout(async () => {
+      let t;
+      try { t = await api("GET", "tls"); } catch { return watch(); }
+      if (t.acme.busy) {
+        const s = $("#acme-form [role=status]");
+        if (s) s.textContent = t.acme.step + "…";
+        return watch();
+      }
+      if (t.acme.error) toast(t.acme.error, true);
+      else {
+        toast("已換上 Let's Encrypt 證書，即時生效");
+        settings = await api("GET", "settings");
+        syncTLSFields();
+        loadSecurity();
+      }
+      loadTLS(t.warning);
+    }, 1500);
+  };
+  if (ac.busy) watch();
+  f.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const g = (k) => f.elements[k].value.trim(), v = way.value;
+    const b = $("[type=submit]", f), err = $(".form-error", f);
+    err.textContent = "";
+    b.disabled = true;
+    try {
+      if (own && !ac.auto && !(await ask("換成 Let's Encrypt 證書？", "申請成功後會取代現在的證書。用現在這張證書匯入的 App 可能要重新匯入。", "申請"))) { b.disabled = false; return; }
+      const t = await api("POST", "tls/acme", { domain: g("domain"), method: v === "http" ? "http" : "dns", provider: v === "http" || v === "ddns" ? "" : v, token: g("token"), username: g("username"), password: g("password"), zone: g("zone") });
+      $("[role=status]", f).textContent = t.acme.step + "…";
+      watch();
+    } catch (x) { err.textContent = x.message; b.disabled = false; }
   });
 }
 // The settings form keeps what the certificate section just changed.

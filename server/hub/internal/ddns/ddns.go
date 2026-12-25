@@ -23,7 +23,7 @@ import (
 )
 
 // Providers in the order the panel lists them.
-var Providers = []string{"cloudflare", "duckdns", "dynv6", "noip", "dynu", "dnspod", "dyndns2", "custom"}
+var Providers = []string{"cloudflare", "duckdns", "dynv6", "noip", "dynu", "dnspod", "aliyun", "dyndns2", "custom"}
 
 // Status is what the panel shows.
 type Status struct {
@@ -256,6 +256,13 @@ func Validate(set core.DDNSSettings) error {
 		}
 		if set.Provider == "dnspod" && !strings.Contains(set.Token, ",") {
 			return errors.New("DDNS：DNSPod 的 Token 格式是「ID,Token」")
+		}
+	case "aliyun":
+		if err := need(set.Username, " AccessKey ID"); err != nil {
+			return err
+		}
+		if err := need(set.Password, " AccessKey Secret"); err != nil {
+			return err
 		}
 	case "noip", "dynu", "dyndns2":
 		if err := need(set.Username, "用戶名"); err != nil {

@@ -167,7 +167,17 @@ class AdminClient {
   bool renewed = false;
 
   /// Calls the panel API; returns the decoded JSON.
-  Future<Object?> call(String method, String path, [Object? body]) => _send(method, path, body: body);
+  Future<Object?> call(String method, String path, [Object? body]) async {
+    final r = await _send(method, path, body: body);
+    return path.startsWith('/api/tls') ? _said(r) : r;
+  }
+
+  /// What the server says about its certificate, in the app's language.
+  static Object? _said(Object? v, [String key = '']) => switch (v) {
+    final Map<String, dynamic> m => {for (final e in m.entries) e.key: _said(e.value, e.key)},
+    final String s when const {'step', 'error', 'why', 'warning'}.contains(key) => trAny(s),
+    _ => v,
+  };
 
   /// A PNG (QR codes).
   Future<Uint8List> bytes(String path) async => await _send('GET', path, raw: true) as Uint8List;

@@ -44,7 +44,8 @@ jobs:
           SING_BOX: /usr/local/bin/sing-box
         run: |
           go vet ./...
-          go test ./...
+          GOBIN=/tmp/pebble go install github.com/letsencrypt/pebble/v2/cmd/pebble@v2.10.3 github.com/letsencrypt/pebble/v2/cmd/pebble-challtestsrv@v2.10.3
+          VPNHUB_PEBBLE=/tmp/pebble go test ./...
       - name: Build
         working-directory: server/hub
         run: go build -o /tmp/vpnhub ./cmd/vpnhub

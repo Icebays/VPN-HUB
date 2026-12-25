@@ -890,7 +890,8 @@ struct RouterDdnsView: View {
     @State private var v6 = false
 
     private let providers = [
-        ("cloudflare", "Cloudflare"), ("duckdns", "DuckDNS"), ("dynv6", "dynv6"), ("noip", "No-IP"), ("dyndns2", "DynDNS2"), ("custom", L("自訂網址")),
+        ("cloudflare", "Cloudflare"), ("duckdns", "DuckDNS"), ("dynv6", "dynv6"), ("noip", "No-IP"),
+        ("dynu", "Dynu"), ("dnspod", "DNSPod"), ("aliyun", L("阿里雲")), ("dyndns2", "DynDNS2"), ("custom", L("自訂網址")),
     ]
 
     private func field(_ k: String) -> Binding<String> { Binding(get: { f[k] ?? "" }, set: { f[k] = $0 }) }
@@ -915,11 +916,12 @@ struct RouterDdnsView: View {
         } else {
             FieldLine(L("網域"), field("domain"), prompt: "home.example.com")
             if provider == "dyndns2" { FieldLine(L("伺服器"), field("server")) }
-            if provider == "noip" || provider == "dyndns2" {
-                FieldLine(L("用戶名"), field("username"))
-                FieldLine(L("密碼"), field("password"), prompt: j?["has_password"] as? Bool == true ? L("不變") : "", kind: .secret)
+            if ["noip", "dynu", "dyndns2", "aliyun"].contains(provider) {
+                let ali = provider == "aliyun"
+                FieldLine(ali ? "AccessKey ID" : L("用戶名"), field("username"))
+                FieldLine(ali ? "AccessKey Secret" : L("密碼"), field("password"), prompt: j?["has_password"] as? Bool == true ? L("不變") : "", kind: .secret)
             } else {
-                FieldLine("Token", field("token"), prompt: j?["has_token"] as? Bool == true ? L("不變") : "", kind: .secret)
+                FieldLine(provider == "dnspod" ? "ID,Token" : "Token", field("token"), prompt: j?["has_token"] as? Bool == true ? L("不變") : "", kind: .secret)
             }
         }
     }
