@@ -58,6 +58,7 @@ sh VPN-HUB-OpenWrt-arm64/install.sh 'vpnhub://import?...'
 - **「國內網站直連」只在中國境內可以開**：路由器偵測到自己在境外時，開關會變灰，國內網站也會經 VPN。想個別網站直連，請用網域規則。
 - **新標誌**，iPhone 開 App 時有過場動畫。
 - DDNS 用 Cloudflare 時，按一下就打開已選好權限的 Token 頁面。
+- **不用開 GitHub 也可以安裝和更新**：你的主機就是下載站。用戶分享頁可以直接下載 Android、Windows、macOS 和 Linux App；面板的用戶頁多了一句「路由器安裝指令」，OpenWrt 路由器貼上就會經主機下載安裝，並加好 VPN；路由器之後按「更新」也先經主機。主機邊收邊傳，不佔空間。主機要先更新到這個版本
 
 **新功能（v3.6.2）：阿里雲 DDNS、免費證書、Android 固定簽名**
 

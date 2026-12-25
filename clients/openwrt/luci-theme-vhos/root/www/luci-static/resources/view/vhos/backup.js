@@ -24,7 +24,7 @@ return view.extend({
 			u.error ? h('p.vh-bad', {}, '上次更新失敗：' + u.error) : null,
 			u.state == 'installing' ? h('p.spinning', {}, '正在更新，網絡會中斷約一分鐘') : u.available ? kit.button('更新到 ' + u.latest, () =>
 				kit.ask('更新到 ' + u.latest + '？', '設定和配對都會保留。期間網絡會中斷約一分鐘。', '更新').then(ok => ok && kit.api('upgrade', {}).then(() => { show(Object.assign({}, u, { state: 'installing' })); return this.follow(show); })), 'primary.wide')
-				: kit.button('檢查更新', () => kit.api('upgrade').then(n => { show(n); if (!n.latest) throw new Error('連不上 GitHub，稍後再試'); if (!n.available) kit.say('已是最新版本'); }), 'wide')
+				: kit.button('檢查更新', () => kit.api('upgrade').then(n => { show(n); if (!n.latest) throw new Error('連不上主機和 GitHub，稍後再試'); if (!n.available) kit.say('已是最新版本'); }), 'wide')
 		].filter(x => x));
 		show(u);
 

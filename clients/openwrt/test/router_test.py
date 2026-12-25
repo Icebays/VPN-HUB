@@ -698,7 +698,7 @@ def start_hub():
     c['protocols']['vless_reality'].update(handshake_server='198.51.100.7', handshake_port=8443)
     c['client']['urltest_url'] = SITE
     sh('docker', 'exec', '-i', WAN, 'sh', '-c', 'cat > /tmp/hub/config.json', inp=json.dumps(c).encode())
-    sh('docker', 'exec', '-d', WAN, 'sh', '-c', 'cd /tmp; VPNHUB_DIR=/tmp/hub exec vpnhub serve > /tmp/hub.log 2>&1')
+    sh('docker', 'exec', '-d', WAN, 'sh', '-c', 'cd /tmp; VPNHUB_DIR=/tmp/hub VPNHUB_RELEASES=http://198.51.100.7/releases exec vpnhub serve > /tmp/hub.log 2>&1')
     wait(lambda: hub('ls /tmp/hub/control.sock', check=False), 20, 'the hub')
     link = re.search(r'vpnhub://\S+', hub('vpnhub user add router')).group(0)
     hub(f"printf %s '{link}' > /tmp/hub.link")
@@ -953,6 +953,69 @@ def client_or_server():
     eq(good('mode')['server']['running'], True, 'both')
     become({'mode': 'client'})
     wait(lambda: current() and surf(), 30, 'the VPN')
+
+
+def bundle():
+    """The release's bundle for this router, as a .tar.gz."""
+    d = tempfile.mkdtemp()
+    b = d + '/VPN-HUB-OpenWrt-amd64'
+    shutil.copytree(SRC, b, ignore=shutil.ignore_patterns('test'))
+    shutil.copytree(f'{SRC}/../../server/openwrt', b + '/server')
+    shutil.copy(os.environ['SING_BOX'], b + '/sing-box')
+    out = subprocess.run(['tar', '-C', d, '--owner=0', '--group=0', '-czf', '-', 'VPN-HUB-OpenWrt-amd64'], capture_output=True, check=True).stdout
+    shutil.rmtree(d)
+    return out
+
+
+@test
+def through_the_hub():
+    """A router that cannot reach GitHub installs and updates itself through
+    the hub (VPNHUB: built with a version). There is no GitHub here at all."""
+    if not (os.environ.get('VPNHUB') and os.environ.get('SING_BOX')):
+        print('      skipped: needs VPNHUB and SING_BOX')
+        return
+    link = start_hub()
+    version = hub('vpnhub version').split()[-1]
+    version = 'v' + version.lstrip('v')
+    if not re.match(r'v[0-9.]+$', version):
+        print('      skipped: VPNHUB has no version')
+        return
+    at = f'/srv/releases/download/files-{version}'
+    b = bundle()
+    sh('docker', 'exec', '-i', WAN, 'sh', '-c', f'mkdir -p {at}; cat > {at}/VPN-HUB-OpenWrt-amd64.tar.gz', inp=b)
+    hub(f'cd {at}; sha256sum VPN-HUB-OpenWrt-amd64.tar.gz > SHA256SUMS')
+    me = json.loads(hub('vpnhub api GET /api/users'))
+    cmd = json.loads(hub(f"vpnhub api GET /api/users/{me[0]['id']}/links"))['router']
+    eq((cmd.startswith('wget --no-check-certificate '), 'sha256sum -c' in cmd), (True, True), cmd)
+
+    # Someone on the way changes the script: it is not run.
+    bad = re.sub(r"echo '[0-9a-f]{4}", "echo 'ffff", cmd)
+    out = rt(bad + ' 2>&1; echo rc $?', check=False)
+    eq(('FAILED' in out, '==>' in out), (True, False), out)
+
+    rt('rm -f /usr/share/vpnhub-client/version /usr/bin/sing-box')
+    # No lists of mainland sites here: they come from GitHub, through the VPN.
+    out = rt(cmd + ' --no-bypass 2>&1 </dev/null', timeout=240)
+    eq((rt('cat /usr/share/vpnhub-client/version').strip(), rt('ls /usr/bin/sing-box').strip()), (version, '/usr/bin/sing-box'), out)
+    eq(rt('ls /tmp/tmp.* 2>/dev/null', check=False), '', 'nothing left behind')
+    wait(lambda: current() and surf(), 40, 'the VPN of the command')
+
+    def update():
+        rt('echo v3.0.0 > /usr/share/vpnhub-client/version')
+        u = json.loads(vc('upgrade --json'))
+        eq((u['latest'], u['available']), (version, True), 'the newest, from the hub')
+        vc('upgrade now')
+        wait(lambda: json.loads(vc('upgrade state'))['state'] == 'idle', 240, 'the update')
+        return json.loads(vc('upgrade state'))
+    u = update()
+    eq((u['current'], u['error']), (version, ''), 'updated')
+    wait(lambda: current() and surf(), 40, 'the VPN after it')
+
+    hub(f'printf x >> {at}/VPN-HUB-OpenWrt-amd64.tar.gz')
+    u = update()
+    eq((u['current'], '校驗' in u['error']), ('v3.0.0', True), 'a damaged file')
+    hub(f'rm {at}/VPN-HUB-OpenWrt-amd64.tar.gz')
+    eq('下載不到' in update()['error'], True, 'no file')
 
 
 def main():

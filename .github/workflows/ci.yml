@@ -143,7 +143,7 @@ jobs:
       - name: The router's sing-box, and the hub
         run: |
           packaging/openwrt/build-sing-box.sh 1.14.9 /tmp/sb amd64
-          cd server/hub && CGO_ENABLED=0 go build -o /tmp/vpnhub ./cmd/vpnhub
+          cd server/hub && CGO_ENABLED=0 go build -ldflags "-X main.version=v9.0.0" -o /tmp/vpnhub ./cmd/vpnhub
       - name: Router tests
         env:
           OPENWRT: ${{ matrix.openwrt }}

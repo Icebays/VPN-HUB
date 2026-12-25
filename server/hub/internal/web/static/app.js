@@ -506,7 +506,7 @@ document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !$("#dra
 
 const QR_KINDS = [
   ["app", "VPN-HUB App", "用 VPN-HUB App 掃描即可匯入，已包含伺服器證書指紋。"],
-  ["share", "分享連結", "用手機相機掃描：已安裝 App 就直接匯入，未安裝會先去下載（iPhone 去 App Store，Android 去 GitHub）。"],
+  ["share", "分享連結", "用手機相機掃描：已安裝 App 就直接匯入，未安裝會先去下載（iPhone 去 App Store，其他裝置由這部主機下載）。"],
   ["sub", "通用訂閱", "適用 Clash、sing-box、v2rayN、Shadowrocket 等客戶端，端口輪換後會自動更新。"],
   ["wireguard", "WireGuard", "用 WireGuard 官方 App 掃描。WireGuard 在內地容易被識別，建議只作備用。"],
 ];
@@ -532,6 +532,7 @@ async function showUser(id) {
       ${line("分享連結（用戶一按就打開 App）", l.open_url)}
       ${line("VPN-HUB App 匯入鏈接", l.app_link)}
       ${line("通用訂閱鏈接（自動判斷格式）", l.sub_url)}
+      ${l.router ? line("路由器安裝指令（OpenWrt，經這部主機下載）", l.router) : ""}
     </div>
     <details class="more"><summary>其他格式與單節點鏈接</summary>
       <div class="links">

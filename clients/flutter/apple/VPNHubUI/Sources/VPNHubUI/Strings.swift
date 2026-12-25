@@ -1363,4 +1363,12 @@ NordVPN 沒有給出金鑰，請確認訂閱仍然有效	NordVPN 没有给出密
 {} 有甚麼新東西	{} 有什么新东西	{} 有咩新嘢	What's new in {}
 只可以更新到比 {} 新的版本	只能更新到比 {} 新的版本	只可以更新到新過 {} 嘅版本	You can only update to a version newer than {}
 沒有 {} 這個版本	没有 {} 这个版本	冇 {} 呢個版本	There is no version {}
+這部路由器的 CPU（$DISTRIB_ARCH）沒有現成的安裝包	这部路由器的 CPU（$DISTRIB_ARCH）没有现成的安装包	呢部路由器嘅 CPU（$DISTRIB_ARCH）冇現成嘅安裝包	There is no package for the CPU of this router ($DISTRIB_ARCH)
+安裝不到 curl，請檢查路由器的網絡	安装不了 curl，请检查路由器的网络	安裝唔到 curl，請檢查路由器嘅網絡	Could not install curl. Check the router’s network
+連不上主機	连不上主机	連唔到主機	Could not reach the host
+下載不到安裝包，請稍後再試	下载不到安装包，请稍后再试	下載唔到安裝包，請遲啲再試	Could not download the package. Try again later
+主機要先開啟 HTTPS	主机要先开启 HTTPS	主機要先開 HTTPS	The host needs HTTPS first
+這個指令要在 OpenWrt 路由器上執行	这个指令要在 OpenWrt 路由器上执行	呢個指令要喺 OpenWrt 路由器度執行	Run this command on an OpenWrt router
+下載不到校驗檔	下载不到校验文件	下載唔到校驗檔	Could not download the checksums
+要指明版本	要指明版本	要指明版本	A version is needed
 """#

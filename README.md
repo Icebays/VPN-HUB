@@ -50,7 +50,7 @@
 | 受限制網絡提示 | 在中國內地等會封鎖 VPN 的地區，App 用紅字提示，線路列表先列 VLESS-Reality、Hysteria2 和 Shadowsocks，其他線路標紅但仍可選用 |
 | 自動連返 | iPhone 的 VPN 意外停止或手機重新開機後，由 iOS 自動重新啟動，App 會記下停止的時間和已知原因 |
 | App 更新提醒 | 有新版本時 App 會提示；管理員可在面板設定 App 最低版本，太舊的 App 要更新才能連接（每日留 30 分鐘下載更新） |
-| 經主機下載 Android App | 開不到 GitHub 的人可以經自己的主機下載和更新 Android App；主機邊收邊傳，不佔儲存空間，OpenWrt 主機也適用 |
+| 經主機下載（不用開 GitHub） | 主機就是下載站：Android / Windows / macOS / Linux App 在用戶分享頁下載，OpenWrt 路由器用面板給的一句指令安裝，之後的更新也經主機；主機邊收邊傳，不佔儲存空間，OpenWrt 主機也適用 |
 | 隱藏內部端口 | sing-box 的真實端口只接受經 NAT 轉入的連接，直接掃描內部端口無回應 |
 | 多用戶 | 每個用戶獨立 UUID / 密碼 / WireGuard 金鑰 / 訂閱 token，可設定到期日、停用、重置 |
 | 管理面板 | 繁體中文網頁面板：總覽（輪換時鐘、健康狀況）、用戶管理（QR 碼、鏈接；每位用戶的在線狀態、使用中的協議、用量和現時上下載速度，每 3 秒更新）、封鎖紀錄、設定、手動輪換；跟隨系統深淺色；可放在 Cloudflare / nginx 等 CDN 或反向代理後面 |
@@ -67,7 +67,7 @@
 | 首次設定 | 裝好後可進入首次設定：手機連上路由器的設定 Wi-Fi 就彈出網頁，有 App 轉到 App，沒有就在網頁完成 |
 | 語言 | App、設定網頁和路由器通知有繁體中文、简体中文、廣東話、English |
 | 管理員通行密鑰 | 可選的二步驗證，只支援通行密鑰（Face ID、指紋、Windows Hello、實體鎖匙）；需要網域和有效憑證；手機 App 確認一次之後不用再登入 |
-| 一按就開 App | 面板「加到手機 App」把伺服器加入 App 的「管理」；用戶分享連結一按就打開 App 加入主機，未安裝就轉到下載頁（Android：GitHub；iPhone：App Store，上架前用 GitHub） |
+| 一按就開 App | 面板「加到手機 App」把伺服器加入 App 的「管理」；用戶分享連結一按就打開 App 加入主機，未安裝就轉到下載（iPhone 以外都由主機下載；iPhone：App Store，上架前用 GitHub） |
 | 多跳 Multi Hop | 經伺服器再去 NordVPN、Surfshark 或任何 WireGuard 出口國家；管理員貼一次權杖或金鑰，逐位用戶開啟；用戶在 App 揀出口和哪些裝置、網域多跳；地圖顯示兩段線和流動光點 |
 | NFC | Android 管理員手機當 NFC 卡傳送訂閱，用戶 Android / iPhone 按「NFC 獲取」讀取；iPhone 和 Android 都可以把分享連結寫入 NFC 貼紙 |
 | 訂閱 | 同一鏈接按 User-Agent 自動輸出 sing-box JSON / Clash (mihomo) YAML / V2Ray base64；另有 WireGuard `.conf` 與 OpenVPN `.ovpn` |
@@ -83,7 +83,7 @@
 
 - **管理員通行密鑰（二步驗證，可選）**：在面板「設定 → 通行密鑰（二步驗證）」或 App「管理 → 伺服器 → 通行密鑰」加入通行密鑰（Face ID、Touch ID、指紋、Windows Hello 或實體鎖匙），再開啟「登入時需要通行密鑰」。之後登入要先輸入密碼，再用通行密鑰確認。手機 App 確認一次就記住登入（90 日，經常使用會自動續期），不用每次再登入。開啟時，其他已登入的瀏覽器和 App 會被登出。通行密鑰只支援有網域和有效憑證的伺服器：先在「DDNS 動態域名」設好網域，再在「設定 → TLS / SSL 證書」免費申請 Let's Encrypt 證書，或上載自己的證書。用自簽憑證或 IP 地址的伺服器不能開啟。萬一遺失所有通行密鑰，在伺服器執行 `vpnhub passkey off` 關閉。
 - **一鍵把伺服器加到手機 App**：面板「總覽」按「加到手機 App」，用手機掃二維碼，或在手機上直接按「在 App 打開」，App 會自動把這部伺服器加入「管理」；如已開啟通行密鑰，App 會請你確認一次。連結 10 分鐘內有效，只可以用一次。
-- **分享連結一按就開 App**：每位用戶有一條 `https://<伺服器>/s/open#…` 分享連結，用 WhatsApp、Telegram、WeChat 或電郵傳給用戶，用戶一按就打開 App 並加入主機。未安裝 App 的話，Android 會轉到 GitHub 下載頁，iPhone 會轉到 App Store（上架之前先轉到 GitHub，網址可以在「設定 → 面板與防火牆 → iPhone / Android App 下載網址」更改）。在 WeChat 內打開會提示改用瀏覽器。面板和 App 的用戶頁都有「分享」「複製分享連結」「在 App 打開」。
+- **分享連結一按就開 App**：每位用戶有一條 `https://<伺服器>/s/open#…` 分享連結，用 WhatsApp、Telegram、WeChat 或電郵傳給用戶，用戶一按就打開 App 並加入主機。未安裝 App 的話，Android 和電腦由主機直接下載，iPhone 會轉到 App Store（上架之前先轉到 GitHub，網址可以在「設定 → 面板與防火牆 → iPhone / Android App 下載網址」更改）。在 WeChat 內打開會提示改用瀏覽器。面板和 App 的用戶頁都有「分享」「複製分享連結」「在 App 打開」。
 - **NFC 傳送訂閱**：管理員在 Android App 的用戶頁按「NFC 傳送」，手機就變成一張 NFC 卡；用戶在 App「訂閱」頁按「NFC 獲取」，兩部手機背對背貼近，就會加入主機。用戶用 Android 或 iPhone 都可以讀取。iPhone 不能當作 NFC 卡（Apple 只開放付款、門匙等指定用途），所以 iPhone 管理員可以「寫入 NFC 貼紙」：把分享連結寫入一張普通的 NTAG 貼紙或卡，用戶的手機一貼就打開 App（未安裝的話會打開下載頁）。Android 也可以寫貼紙。
 - **多跳 Multi Hop（高級）**：用戶先連到你的伺服器，再由伺服器經 NordVPN、Surfshark 或其他 WireGuard 伺服器去其他國家，用戶不用自己上網找設定檔。管理員在面板「設定 → 多跳 Multi Hop」：NordVPN 按「取得權杖」登入 Nord Account 產生一個存取權杖（access token），貼上一次就可以，伺服器會自己取得 WireGuard（NordLynx）金鑰和所有城市；Surfshark 按「取得金鑰」在 Surfshark 網站產生一對 WireGuard 金鑰，貼上私鑰（或整個 .conf 檔），所有 Surfshark 地點都會列出來；其他服務（Proton、Mullvad 等）可以上載 WireGuard 設定檔。然後在「用戶」頁逐位用戶開啟「多跳」，可以替用戶揀出口，或者讓用戶在 App 自己揀。用戶在 App「設定 → 高級 → 多跳」揀出口國家（可以搜尋），再揀這部裝置哪些流量經出口：全部、只限某些網域、某些網域以外，或者不使用。OpenWrt 路由器的每部裝置可以設為「多跳」，網域規則多了「經多跳出口」。連接後地圖會畫兩條線：先由你的位置到主機，再由主機到出口國家，線上有細小的光點慢慢流過去（系統開了「減少動態效果」時不會動）。多跳經 VLESS、VMess、Shadowsocks 和 Hysteria2 線路；只用 WireGuard 或 OpenVPN 線路時不會多跳。同一位用戶的所有裝置共用一個出口；出口未準備好時連線會被拒絕，不會改經主機直接上網。伺服器每天自動更新出口清單和出口伺服器。
 - 需要新版伺服器和新版 App：伺服器在面板按「更新」，App 下載新版本。
@@ -563,7 +563,9 @@ flutter build ipa                                     # 或用 Xcode 打開 ios/
 sh -c "$(wget -qO- https://raw.githubusercontent.com/icebays/vpn-hub/main/clients/openwrt/install.sh)" -- 'vpnhub://import?...'
 ```
 
-路由器連不上 GitHub 時，在電腦下載 `VPN-HUB-OpenWrt-<CPU>.tar.gz`（opkg 和 apk 通用；Releases 頁面「路由器連不上 GitHub？」有 CPU 對照表和下載連結），上載到路由器 `/tmp` 解壓，然後執行
+**路由器連不上 GitHub（例如在內地）**：在面板打開用戶，複製「路由器安裝指令（OpenWrt，經這部主機下載）」，在路由器的 SSH 貼上執行。安裝包由你的主機轉發，不經 GitHub；安裝完已經加好這位用戶的 VPN。之後按「更新」也是先經主機下載，主機不行才試 GitHub。主機用自簽證書時，指令內的校驗碼會先核對腳本再執行；主機沒有 HTTPS 就不提供這個指令。
+
+完全離線的話，也可以在電腦下載 `VPN-HUB-OpenWrt-<CPU>.tar.gz`（opkg 和 apk 通用；Releases 頁面「路由器連不上 GitHub？」有 CPU 對照表和下載連結），上載到路由器 `/tmp` 解壓，然後執行
 `sh VPN-HUB-OpenWrt-<CPU>/install.sh 'vpnhub://import?...'`。安裝包內的 `使用方法.txt` 有完整步驟；kmod-tun 等依賴仍需連到 OpenWrt 軟件源。
 
 **容量**：路由器用的 sing-box 是精簡版，只編譯 VPN-HUB 用到的協議（VLESS-Reality、VMess、Shadowsocks、Hysteria2、WireGuard、OpenVPN、TUN），再用 UPX 壓縮；

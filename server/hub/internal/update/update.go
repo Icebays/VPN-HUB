@@ -697,6 +697,12 @@ func (u *Updater) Asset(ctx context.Context, version, name, rng string) (*http.R
 		}
 		where = u.Releases + "/download/v" + strings.TrimPrefix(version, "v") + "/"
 	}
+	if !strings.HasPrefix(name, "VPN-HUB-Client-") { // in the files-<tag> release
+		if version == "" {
+			return nil, errors.New("要指明版本")
+		}
+		where = u.Releases + "/download/files-v" + strings.TrimPrefix(version, "v") + "/"
+	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, where+url.PathEscape(name), nil)
 	if err != nil {
 		return nil, err

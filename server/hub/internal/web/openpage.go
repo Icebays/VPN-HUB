@@ -44,13 +44,15 @@ type openCfg struct {
 	Desktop string `json:"desktop"`
 	Package string `json:"package"`
 	Name    string `json:"name"`
-	// Direct: the hub hands on the Android app (appdownload.go).
+	// Direct: the hub hands on the Android app (appdownload.go); Files:
+	// the desktop ones.
 	Direct bool `json:"direct"`
+	Files  bool `json:"files"`
 }
 
 func (s *Server) handleOpenPage(w http.ResponseWriter, r *http.Request) {
 	set := s.settings()
-	c := openCfg{IOS: set.Panel.IOSAppURL, Android: set.Panel.AndroidAppURL, Desktop: releasesURL, Package: androidPkg, Name: set.Name, Direct: s.passesApp(set)}
+	c := openCfg{IOS: set.Panel.IOSAppURL, Android: set.Panel.AndroidAppURL, Desktop: releasesURL, Package: androidPkg, Name: set.Name, Direct: s.passesApp(set), Files: s.Updater != nil}
 	if c.IOS == "" {
 		c.IOS = defaultAppURL
 	}
@@ -139,6 +141,8 @@ var target=link,noapp=C.android,asked=/[?&]get=1/.test(location.search),old=/[?&
 // GitHub. Only from this very host: the link may have come from anyone.
 var tok=/\/s\/([A-Za-z0-9_-]{16,})$/.exec(q.url||"");
 if(android&&C.direct&&host==="import"&&tok){$("get").href="/s/"+tok[1]+"/android.apk";noapp=location.origin+"/s/open?get=1#"+raw}
+var pc=/Windows/i.test(ua)?"Windows.zip":/Macintosh/i.test(ua)?"macOS.dmg":/Linux|X11/i.test(ua)?"Linux.tar.gz":"";
+if(!android&&!ios&&pc&&C.files&&host==="import"&&tok)$("get").href="/s/"+tok[1]+"/get/VPN-HUB-Client-"+pc;
 if(android&&host==="import"){$("old").hidden=false;if(old){$("title").textContent="更新 VPN-HUB App";$("what").textContent="";$("hint").hidden=true;$("get").className="btn primary";$("open").className="btn ghost";$("open").before($("get"))}else $("old").className="note"}
 if(android){target="intent://"+link.slice(9)+"#Intent;scheme=vpnhub;package="+C.package+";S.browser_fallback_url="+encodeURIComponent(noapp)+";end"}
 $("open").href=target;

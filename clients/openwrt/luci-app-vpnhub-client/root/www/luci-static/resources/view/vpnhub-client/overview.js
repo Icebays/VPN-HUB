@@ -134,7 +134,7 @@ return view.extend({
 				u.available = !!this.up.latest && u.current != this.up.latest;
 			}
 			this.up = u;
-			if (quiet !== true && quiet !== 'state' && !u.latest) fail(new Error('連不上 GitHub，稍後再試'));
+			if (quiet !== true && quiet !== 'state' && !u.latest) fail(new Error('連不上主機和 GitHub，稍後再試'));
 			return this.refresh();
 		}.bind(this)).catch(function(e) { if (quiet !== true) fail(e); });
 	},
@@ -166,7 +166,7 @@ return view.extend({
 		}
 		return E('div', { 'class': 'cbi-section', 'style': 'margin-top:2em' }, [
 			E('h3', {}, '更新'),
-			E('p', { 'class': 'cbi-section-descr' }, '從 GitHub 下載最新的 VPN-HUB 路由器版本（sing-box、客戶端和這些頁面），設定和配對都會保留。'),
+			E('p', { 'class': 'cbi-section-descr' }, '經你的主機下載最新的 VPN-HUB 路由器版本；主機連不上時改用 GitHub（sing-box、客戶端和這些頁面），設定和配對都會保留。'),
 			E('div', { 'class': 'vh-row', 'style': 'display:flex;gap:8px;align-items:center;flex-wrap:wrap' }, [
 				E('span', { 'style': 'flex:1' }, text),
 				btn,

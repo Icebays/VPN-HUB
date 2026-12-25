@@ -313,10 +313,12 @@ type linkView struct {
 
 func (s *Server) handleUserLinks(w http.ResponseWriter, r *http.Request) {
 	var out struct {
-		SubURL  string     `json:"sub_url"`
-		AppLink string     `json:"app_link"`
-		OpenURL string     `json:"open_url"`
-		Links   []linkView `json:"links"`
+		SubURL  string `json:"sub_url"`
+		AppLink string `json:"app_link"`
+		OpenURL string `json:"open_url"`
+		// Router installs VPN-HUB on an OpenWrt router, through this hub.
+		Router string     `json:"router,omitempty"`
+		Links  []linkView `json:"links"`
 	}
 	found := false
 	s.Hub.Store.Read(func(set *core.Settings, st *core.State) {
@@ -327,6 +329,9 @@ func (s *Server) handleUserLinks(w http.ResponseWriter, r *http.Request) {
 		found = true
 		v := s.view(*set, st, u)
 		out.SubURL, out.AppLink, out.OpenURL = v.SubURL, v.AppLink, v.OpenURL
+		if s.Updater != nil {
+			out.Router = routerCommand(*set, st, u)
+		}
 		for _, n := range gen.Nodes(set, st) {
 			if l := gen.ShareLink(set, st, u, n); l != "" {
 				out.Links = append(out.Links, linkView{n.Tag, string(n.Proto), l})

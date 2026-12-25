@@ -1,6 +1,8 @@
 package web
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -226,5 +228,74 @@ func TestUpdateToAPickedVersion(t *testing.T) {
 		if code != 200 || st.Target != c.target || st.Skip != c.skip || len(st.Versions) != 2 || (st.ScheduledAt == nil) != strings.Contains(c.body, "cancel") {
 			t.Errorf("%s: %d %+v", c.body, code, st)
 		}
+	}
+}
+
+func TestReleaseFilesThroughTheHub(t *testing.T) {
+	var asked []string
+	github := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		asked = append(asked, r.URL.Path)
+		_, _ = w.Write([]byte("file"))
+	}))
+	defer github.Close()
+	s, token := appVersionServer(t)
+	s.Updater.Releases = github.URL
+	get := func(path string) *httptest.ResponseRecorder {
+		w := httptest.NewRecorder()
+		s.Handler().ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/s/"+token+path, nil))
+		return w
+	}
+	if w := get("/get/latest"); w.Code != 200 || w.Body.String() != "v3.6.1\n" {
+		t.Errorf("latest: %d %q", w.Code, w.Body)
+	}
+	for path, want := range map[string]int{
+		"/get/VPN-HUB-Client-Windows.zip":                     200,
+		"/get/VPN-HUB-OpenWrt-arm64.tar.gz?v=v3.7.0":          200,
+		"/get/SHA256SUMS?v=3.7.0":                             200,
+		"/get/SHA256SUMS":                                     502, // of which version?
+		"/get/VPN-HUB-Server-Linux-amd64.tar.gz?v=3.7.0":      404,
+		"/get/..%2F..%2Fx?v=3.7.0":                            404,
+		"/get/VPN-HUB-OpenWrt-arm64.tar.gz?v=3.7.0%2F..%2F..": 502,
+	} {
+		if w := get(path); w.Code != want {
+			t.Errorf("%s: %d, want %d", path, w.Code, want)
+		}
+	}
+	slices.Sort(asked)
+	if want := []string{"/download/files-v3.7.0/SHA256SUMS", "/download/files-v3.7.0/VPN-HUB-OpenWrt-arm64.tar.gz", "/latest/download/VPN-HUB-Client-Windows.zip"}; !slices.Equal(asked, want) {
+		t.Errorf("asked for %v", asked)
+	}
+}
+
+func TestRouterCommand(t *testing.T) {
+	s, token := appVersionServer(t)
+	cmd := func() (script, command string) {
+		s.Hub.Store.Read(func(set *core.Settings, st *core.State) {
+			script, command = routerInstall(*set, st, &core.User{Token: token})
+		})
+		return
+	}
+	set := func(change func(*core.Settings)) {
+		if err := s.Hub.Store.Update(func(set *core.Settings, _ *core.State) error { change(set); return nil }); err != nil {
+			t.Fatal(err)
+		}
+	}
+	script, c := cmd()
+	w := httptest.NewRecorder()
+	s.Handler().ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/s/"+token+"/router.sh", nil))
+	sum := sha256.Sum256(w.Body.Bytes())
+	if w.Code != 200 || w.Body.String() != script || !strings.Contains(c, hex.EncodeToString(sum[:])) || !strings.Contains(c, "--no-check-certificate") {
+		t.Errorf("our own certificate: %d %s", w.Code, c)
+	}
+	if strings.Contains(strings.ReplaceAll(script, `"$@"`, ""), "@") {
+		t.Error("something left to fill in")
+	}
+	set(func(set *core.Settings) { set.Panel.PublicURL, set.Panel.TLS = "https://vpn.example.com/it's", "off" })
+	if script, c = cmd(); strings.Contains(c, "no-check") || !strings.Contains(c, `'https://vpn.example.com/it'\''s/s/`) || !strings.Contains(script, "PIN=''") {
+		t.Errorf("behind a proxy: %s", c)
+	}
+	set(func(set *core.Settings) { set.Panel.PublicURL = "" })
+	if _, c = cmd(); c != "" {
+		t.Errorf("no HTTPS: %s", c)
 	}
 }

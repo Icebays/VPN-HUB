@@ -17,7 +17,7 @@
 #   POST ?op=hop      {exit}     pick the exit ("" = none)
 #   GET  ?op=upgrade             {current, latest, available, state, error}
 #   POST ?op=upgrade             install the latest release (in the background)
-#   GET  ?op=upgrade_state       the same without asking GitHub (while installing)
+#   GET  ?op=upgrade_state       the same without looking it up (while installing)
 #   POST ?op=import   {link}     change the subscription (goes back if it fails); GET: how it went
 #   POST ?op=password {password, new}   change the router's password
 #   POST ?op=reset    {password} forget every setting and start the first-time setup
