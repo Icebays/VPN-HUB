@@ -253,6 +253,7 @@ usr/share/luci/menu.d/luci-theme-vhos.json
 usr/share/rpcd/acl.d/luci-theme-vhos.json
 www/luci-static/vhos/cascade.css
 www/luci-static/vhos/logo.svg
+www/luci-static/vhos/opening.js
 www/luci-static/vhos/fonts/barlow-sc-400.woff2
 www/luci-static/vhos/fonts/barlow-sc-500.woff2
 www/luci-static/vhos/fonts/barlow-sc-600.woff2
