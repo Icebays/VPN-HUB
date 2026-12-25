@@ -243,6 +243,7 @@ if use "$iphone"; then
   shoot settings-dark dark connected settings medium
   shoot manage-light light stopped manage medium
   shoot server-light light stopped manage medium -server s1
+  shoot server-updates light stopped manage medium -server s1 -serverUpdates YES
   shoot user-light light stopped manage medium -server s1 -user u1
   shoot certificate-light light stopped manage medium -server s1 -certificate YES
   shoot router-light light stopped manage medium -router r1
@@ -333,6 +334,7 @@ macshot home-dark dark stopped home
 macshot settings-light light connected settings
 macshot manage-dark dark stopped manage
 macshot server-light light stopped manage -server s1
+macshot server-updates light stopped manage -server s1 -serverUpdates YES
 macshot router-dark dark stopped manage -router r1
 macshot router-devices light stopped manage -router r1 -routerSpot 0
 macshot router-mode light stopped manage -router r1 -routerPage mode -toServer YES

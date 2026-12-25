@@ -589,9 +589,12 @@ struct ServerView: View {
             }
             if let s = status {
                 overview(s)
-                alerts(s)
-                usersSection
-                portsSection(s)
+                // Demo screenshots: what is further down, without scrolling.
+                if !(model.demo && UserDefaults.standard.bool(forKey: "serverUpdates")) {
+                    alerts(s)
+                    usersSection
+                    portsSection(s)
+                }
                 updateSection
                 Section {
                     NavigationLink {
