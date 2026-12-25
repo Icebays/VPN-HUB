@@ -296,22 +296,31 @@ try_lines() {
 	esac
 }
 
-# UDP flows of the router: "<own port> <server's port> <answered 0|1>".
-udp_flows() {
-	awk '$3 == "udp" { s = d = ""; for (i = 4; i <= NF && d == ""; i++) { if ($i ~ /^sport=/) s = substr($i, 7); if ($i ~ /^dport=/) d = substr($i, 7) }
-		print s, d, ($0 ~ /UNREPLIED/ ? 0 : 1) }' /proc/net/nf_conntrack 2>/dev/null
+# watch_wg: counts what the router sends to a WireGuard server and gets back,
+# for why_not. The next server of the same try adds to it.
+watch_wg() {
+	[ "$(jsonfilter -i "$RUN/info.json" -e '@.nodes[0].proto' 2>/dev/null)" = wireguard ] || return 0
+	port=$(jsonfilter -i "$RUN/info.json" -e '@.nodes[0].port')
+	nft -f - 2>/dev/null <<-EOF
+		table inet vpnhub_try {
+			counter sent { }
+			counter got { }
+			chain out { type filter hook output priority -300; udp dport $port counter name sent; }
+			chain in { type filter hook input priority -300; udp sport $port counter name got; }
+		}
+	EOF
 }
+watched() { nft list counter inet vpnhub_try "$1" 2>/dev/null | sed -n 's/.*packets \([0-9]*\).*/\1/p'; }
 
 # A WireGuard server says nothing at all to a key it does not know.
-# why_not <flows before>: a clearer err for the VPN that did not work.
+# why_not: a clearer err for the VPN that did not work.
 why_not() {
-	[ "$(jsonfilter -i "$RUN/info.json" -e '@.nodes[0].proto' 2>/dev/null)" = wireguard ] && [ "${err#路由器}" = "$err" ] || return 0
-	port=$(jsonfilter -i "$RUN/info.json" -e '@.nodes[0].port')
-	case "$(udp_flows | awk -v p="$port" 'FNR == NR { was[$1 " " $2] = 1; next } $2 == p && !(($1 " " $2) in was) { n++; ok += $3 } END { print (!n ? "?" : ok ? "yes" : "no") }' "$1" -)" in
-		yes) err="VPN 伺服器有回應，但經它上不到網，請換一個地點或稍後再試"; return ;;
-		no) ;;
-		*) return ;;
-	esac
+	sent=$(watched sent) got=$(watched got)
+	[ "${sent:-0}" -gt 0 ] && [ "${err#路由器}" = "$err" ] || return 0
+	if [ "${got:-0}" -gt 0 ]; then
+		err="VPN 伺服器有回應，但經它上不到網，請換一個地點或稍後再試"
+		return
+	fi
 	if ucode "$OWN_UC" public-key; then
 		err="VPN 伺服器沒有回應這組金鑰。請確認貼上的是私鑰（Private key），不是公鑰（Public key）；如果是私鑰，請重新產生一組再試"
 	elif [ "$(ucode "$OWN_UC" about | jsonfilter -e '@.kind')" = surfshark ]; then
@@ -326,21 +335,24 @@ cmd_own_try() {
 	import_state running ""
 	err=""
 	mkdir -p "$RUN"
-	udp_flows > "$RUN/flows"
+	nft delete table inet vpnhub_try 2>/dev/null
 	[ "$ENABLED" != 0 ] || { cfg_set enabled 1; uci -q commit vpnhub_client; load_config; }
 	rm -f "$RUN/findings" "$STATE" "$RUN/lines"
 	if cmd_update force >/dev/null 2>&1; then
+		watch_wg
 		try_lines "這個 VPN 連不到，請檢查金鑰、檔案或者連結"
 		if [ -n "$err" ] && [ "${err#路由器}" = "$err" ] && ucode "$OWN_UC" other; then
 			event info "第一部伺服器沒有回應，改試另一部"
 			err=""
 			cmd_update force >/dev/null 2>&1
+			watch_wg
 			try_lines "這個 VPN 連不到，請檢查金鑰、檔案或者連結"
 		fi
-		[ -z "$err" ] || why_not "$RUN/flows"
+		[ -z "$err" ] || why_not
 	else
 		err="這個 VPN 的設定不能使用"
 	fi
+	nft delete table inet vpnhub_try 2>/dev/null
 	if [ -z "$err" ]; then
 		ucode "$OWN_UC" keep
 		event info "使用 VPN：$(vpn_name)"

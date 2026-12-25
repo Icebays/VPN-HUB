@@ -856,12 +856,19 @@ def own_vpn():
     j = tried()
     assert '公鑰' in j['error'], j
 
-    # A key its server knows, right after one that failed.
+    # A server that knows the key.
     srv = {'endpoints': [{'type': 'wireguard', 'tag': 'wg', 'listen_port': 51820, 'address': ['10.14.0.1/16'], 'private_key': key[0],
                           'peers': [{'public_key': known[1], 'allowed_ips': ['10.14.0.2/32']}]}], 'outbounds': [{'type': 'direct'}]}
-    sh('docker', 'exec', '-i', WAN, 'sh', '-c', 'cat > /tmp/shark.json', inp=json.dumps(srv).encode())
-    sh('docker', 'exec', '-d', WAN, 'sing-box', 'run', '-c', '/tmp/shark.json')
+    serve = 'cat > /tmp/shark.json; [ ! -f /tmp/shark.pid ] || kill $(cat /tmp/shark.pid); sleep 1; sing-box run -c /tmp/shark.json >/dev/null 2>&1 </dev/null & echo $! > /tmp/shark.pid'
     sh('docker', 'exec', '-i', WAN, 'sh', '-c', 'cat > /srv/v4/server/clusters/generic', inp=json.dumps([{**p, 'pubKey': key[1]} for p in places]).encode())
+
+    # It answers, but nothing gets through.
+    sh('docker', 'exec', '-i', WAN, 'sh', '-c', serve, inp=json.dumps({**srv, 'route': {'rules': [{'inbound': ['wg'], 'action': 'reject'}]}}).encode())
+    vpn({'add': {'kind': 'surfshark', 'text': known[0]}})
+    j = tried()
+    assert '有回應，但經它上不到網' in j['error'], j
+
+    sh('docker', 'exec', '-i', WAN, 'sh', '-c', serve, inp=json.dumps(srv).encode())
     j = vpn({'add': {'kind': 'surfshark', 'text': known[0]}})
     eq(tried(), {'state': 'done', 'error': ''}, 'Surfshark')
     eq((current(), surf()), ('Surfshark Hong Kong', True), 'Surfshark')
