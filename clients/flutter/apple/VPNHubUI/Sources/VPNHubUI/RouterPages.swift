@@ -958,91 +958,6 @@ struct RouterDdnsView: View {
     }
 }
 
-// MARK: - Subscription
-
-/// A new subscription for the router: one of this device's, a link, or a
-/// QR code. The router keeps the old one unless the new one works.
-struct RouterImportView: View {
-    @EnvironmentObject var model: AppModel
-    @Environment(\.dismiss) private var dismiss
-    let routerID: String
-    @StateObject private var task = RouterTask()
-    @State private var link = ""
-    @State private var scanning = false
-
-    var body: some View {
-        RouterForm(title: L("訂閱"), task: task, action: L("導入"), symbol: "square.and.arrow.down", onAction: { send(link: link) }) {
-            if task.busy {
-                Section { Text(L("路由器正在下載並測試，約半分鐘。")) }
-            }
-            if !model.state.profiles.isEmpty {
-                Section(L("這部裝置的訂閱")) {
-                    ForEach(model.state.profiles) { p in
-                        Button {
-                            run("importProfile", ["profile": p.id])
-                        } label: {
-                            ValueRow(p.name, p.host)
-                        }
-                        .buttonStyle(.plain)
-                    }
-                }
-                .disabled(task.busy)
-            }
-            Section {
-                TextField(L("連結"), text: $link, prompt: Text("vpnhub://import?…"), axis: .vertical)
-                    .labelsHidden()
-                    .lineLimit(2...5)
-                    .autocorrectionDisabled()
-                Button(L("貼上")) { link = pasteText()?.trimmingCharacters(in: .whitespacesAndNewlines) ?? "" }
-                #if os(iOS)
-                Button(L("掃描二維碼")) { scanning = true }
-                #endif
-            } header: {
-                Text(L("連結"))
-            } footer: {
-                Text(L("新訂閱用不到的話，路由器會還原舊的。"))
-            }
-            .disabled(task.busy)
-        }
-        #if os(iOS)
-        .sheet(isPresented: $scanning) {
-            ScannerView { text in
-                scanning = false
-                send(link: text)
-            }
-        }
-        #endif
-    }
-
-    private func send(link: String) {
-        let l = link.trimmingCharacters(in: .whitespacesAndNewlines)
-        if l.isEmpty {
-            task.error = L("請貼上連結")
-        } else {
-            run("post", ["name": "import", "body": ["link": l]])
-        }
-    }
-
-    private func run(_ op: String, _ args: [String: Any]) {
-        task.run {
-            var j = try await model.router(routerID, op, args) as? [String: Any] ?? [:]
-            var n = 0
-            while j["state"] as? String == "running", n < 60 {
-                n += 1
-                try await Task.sleep(nanoseconds: 2_000_000_000)
-                // The router's network restarts with the VPN: it may miss a few.
-                if let r = try? await model.routerGet(routerID, "import") { j = r }
-            }
-            guard j["state"] as? String == "done" else {
-                let e = j["error"] as? String ?? ""
-                throw BackendError(e.isEmpty ? L("導入未完成，請稍後再看") : e)
-            }
-            model.say(L("路由器已換用新訂閱"))
-            dismiss()
-        }
-    }
-}
-
 // MARK: - Password, reset
 
 /// The router's own (LuCI, SSH) password.
@@ -1420,17 +1335,21 @@ struct RouterDeviceView: View {
     let multiHop: Bool
     /// The router can pause and time devices.
     let net: Bool
+    let vpn: Bool
+    let abroad: Bool
     @StateObject private var task = RouterTask()
     @State private var mode: DeviceMode
     @State private var name: String
     @State private var plan: DaySchedule
 
-    init(routerID: String, device: LanDevice, bypassCN: Bool, multiHop: Bool, net: Bool) {
+    init(routerID: String, device: LanDevice, bypassCN: Bool, multiHop: Bool, net: Bool, vpn: Bool, abroad: Bool) {
         self.routerID = routerID
         self.device = device
         self.bypassCN = bypassCN
         self.multiHop = multiHop
         self.net = net
+        self.vpn = vpn
+        self.abroad = abroad
         _mode = State(initialValue: device.mode)
         _name = State(initialValue: device.name.isEmpty ? device.hostname : device.name)
         _plan = State(initialValue: device.schedule ?? DaySchedule())
@@ -1443,7 +1362,7 @@ struct RouterDeviceView: View {
                 ValueRow("IP", device.online ? device.ip : L("離線"))
                 ValueRow(L("MAC 地址"), device.mac.uppercased())
             }
-            modes
+            if vpn { modes }
             if net {
                 pause
                 schedule
@@ -1456,6 +1375,7 @@ struct RouterDeviceView: View {
     }
 
     private func help(_ m: DeviceMode) -> String {
+        if m == .split, abroad { return L("只有自訂規則不經 VPN，其他等同全局") }
         if m == .split, !bypassCN { return L("「國內網站直連」已關閉，目前等同全局") }
         if m == .hop, !multiHop { return L("管理員未開啟多跳，暫時等同全局") }
         return m.help

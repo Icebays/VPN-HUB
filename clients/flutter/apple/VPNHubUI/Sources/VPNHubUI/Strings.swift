@@ -522,11 +522,8 @@ DDNS 已開啟	DDNS 已开启	開咗 DDNS	DDNS is on
 已儲存	已保存	儲存咗	Saved
 請貼上連結	请粘贴链接	請貼上連結	Paste the link
 導入未完成，請稍後再看	导入未完成，请稍后再看	導入未完成，請遲啲再睇	The import is still going. Look again later.
-路由器已換用新訂閱	路由器已换用新订阅	路由器換咗用新訂閱	The router now uses the new subscription
-路由器正在下載並測試，約半分鐘。	路由器正在下载并测试，约半分钟。	路由器下載同測試緊，大約半分鐘。	The router is downloading and testing it. About half a minute.
 這部裝置的訂閱	这台设备的订阅	呢部裝置嘅訂閱	Subscriptions on this device
 連結	链接	連結	Link
-新訂閱用不到的話，路由器會還原舊的。	新订阅用不了的话，路由器会还原旧的。	新訂閱用唔到嘅話，路由器會還原舊嗰個。	If the new one does not work, the router goes back to the old one.
 路由器密碼	路由器密码	路由器密碼	Router password
 現在的密碼	现在的密码	而家嘅密碼	Current password
 最少 6 個字。登入路由器網頁和 SSH 也是用這個密碼。	至少 6 个字。登录路由器网页和 SSH 也是用这个密码。	最少 6 個字。登入路由器網頁同 SSH 都係用呢個密碼。	At least 6 characters. Also used for the router's web page and SSH.
@@ -619,7 +616,6 @@ Wi-Fi、裝置、規則和端口會換成備份時的設定。	Wi-Fi、设备、
 今日	今日	今日	Today
 下載	下载	下載	Download
 上載	上传	上載	Upload
-在線裝置	在线设备	在線裝置	Devices online
 Wi-Fi 二維碼	Wi-Fi 二维码	Wi-Fi 二維碼	Wi-Fi QR code
 型號	型号	型號	Model
 系統	系统	系統	System
@@ -1327,4 +1323,6 @@ NordVPN 沒有給出金鑰，請確認訂閱仍然有效	NordVPN 没有给出密
 這個 VPN 的設定不能使用	这个 VPN 的设置不能使用	呢個 VPN 嘅設定用唔到	This VPN's settings cannot be used
 這個 VPN 連不到，請檢查金鑰、檔案或者連結	这个 VPN 连不上，请检查密钥、文件或者链接	呢個 VPN 連唔到，睇吓金鑰、檔案或者連結啱唔啱	This VPN does not connect; check the key, file or link
 {}，已還原之前的 VPN	{}，已还原之前的 VPN	{}，已經還原返之前嘅 VPN	{}. Went back to the VPN before
+選擇地點	选择地点	選擇地點	Choose a location
+已更改	已更改	已更改	Changed
 """#

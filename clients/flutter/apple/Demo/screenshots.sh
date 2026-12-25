@@ -246,6 +246,14 @@ if use "$iphone"; then
   shoot user-light light stopped manage medium -server s1 -user u1
   shoot certificate-light light stopped manage medium -server s1 -certificate YES
   shoot router-light light stopped manage medium -router r1
+  shoot router-devices light stopped manage medium -router r1 -routerSpot 0
+  shoot router-internet dark stopped manage medium -router r1 -routerSpot 2
+  shoot router-none light stopped manage medium -router r1 -routerVpn none
+  shoot router-own dark stopped manage medium -router r1 -routerVpn own
+  shoot router-own-advanced light stopped manage medium -router r1 -routerVpn own -region HK -routerTab 2
+  shoot router-vpns light stopped manage medium -router r1 -routerPage vpns
+  shoot router-add light stopped manage medium -router r1 -routerPage add
+  shoot router-add-surfshark light stopped manage medium -router r1 -routerPage add -vpnForm surfshark
   shoot router-general light stopped manage medium -router r1 -routerTab 1
   shoot router-advanced dark stopped manage medium -router r1 -routerTab 2
   for p in wifi wan ports qr diagnose notices; do
@@ -324,5 +332,7 @@ macshot settings-light light connected settings
 macshot manage-dark dark stopped manage
 macshot server-light light stopped manage -server s1
 macshot router-dark dark stopped manage -router r1
+macshot router-devices light stopped manage -router r1 -routerSpot 0
+macshot router-vpns light stopped manage -router r1 -routerPage vpns
 macshot router-wifi light stopped manage -router r1 -routerPage wifi
 macshot hop-dark dark connected home -hop YES

@@ -86,6 +86,15 @@ class NativeBridge {
     'exits': [for (final e in (j['exits'] as List?) ?? const []) _exit(HopExit.fromJson((e as Map).cast<String, dynamic>()))],
   };
 
+  /// A router's own VPN, with its place named as an exit is.
+  Object? _vpn(Object? v) =>
+      v is! Map ? null : {...v, 'place': v['place'] is Map ? _exit(HopExit.fromJson((v['place'] as Map).cast<String, dynamic>())) : null};
+
+  Map<String, Object?> _vpns(Map<String, dynamic> j) => {
+    ...j,
+    if (j['list'] is List) 'list': [for (final v in j['list'] as List) _vpn(v)],
+  };
+
   Map<String, Object?> snapshot() {
     final d = c.diagnosis;
     final findings = d?.findings ?? const <Finding>[];
@@ -364,7 +373,8 @@ class NativeBridge {
   Future<Object?> _routerOp(PairedRouter paired, RouterClient r, String op, Map<String, Object?> a) async {
     switch (op) {
       case 'status':
-        return await r.status();
+        final s = await r.status();
+        return {...s, 'vpn': _vpn(s['vpn'])};
       case 'lan':
         final (devices, rules, mode) = await r.lan();
         return {
@@ -375,9 +385,9 @@ class NativeBridge {
           'default_mode': mode?.name,
         };
       case 'get':
-        return r.get(_op(a));
+        return _vpns(await r.get(_op(a)));
       case 'post':
-        return r.post(_op(a), (a['body'] as Map?)?.cast<String, Object?>() ?? const {});
+        return _vpns(await r.post(_op(a), (a['body'] as Map?)?.cast<String, Object?>() ?? const {}));
       case 'backups':
         return c.routerBackups.list();
       case 'backupNow':

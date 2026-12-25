@@ -2604,16 +2604,6 @@
 "導入未完成，請遲啲再睇",
 "The import is still going. Look again later."
 ],
-"路由器已換用新訂閱": [
-"路由器已换用新订阅",
-"路由器換咗用新訂閱",
-"The router now uses the new subscription"
-],
-"路由器正在下載並測試，約半分鐘。": [
-"路由器正在下载并测试，约半分钟。",
-"路由器下載同測試緊，大約半分鐘。",
-"The router is downloading and testing it. About half a minute."
-],
 "這部裝置的訂閱": [
 "这台设备的订阅",
 "呢部裝置嘅訂閱",
@@ -2623,11 +2613,6 @@
 "链接",
 "",
 "Link"
-],
-"新訂閱用不到的話，路由器會還原舊的。": [
-"新订阅用不了的话，路由器会还原旧的。",
-"新訂閱用唔到嘅話，路由器會還原舊嗰個。",
-"If the new one does not work, the router goes back to the old one."
 ],
 "路由器密碼": [
 "路由器密码",
@@ -3088,11 +3073,6 @@
 "上传",
 "",
 "Upload"
-],
-"在線裝置": [
-"在线设备",
-"",
-"Devices online"
 ],
 "Wi-Fi 二維碼": [
 "Wi-Fi 二维码",
@@ -6628,5 +6608,15 @@
 "{}，已还原之前的 VPN",
 "{}，已經還原返之前嘅 VPN",
 "{}. Went back to the VPN before"
+],
+"選擇地點": [
+"选择地点",
+"",
+"Choose a location"
+],
+"已更改": [
+"已更改",
+"",
+"Changed"
 ]
 }
