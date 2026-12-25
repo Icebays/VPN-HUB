@@ -11,7 +11,7 @@ key=$dir/vpnhub.p12
 pass=$dir/password.txt
 
 if [ -e "$key" ]; then
-	echo "已有簽名 key：$key（不會覆蓋）"
+	echo "已有簽名 key：${key}（不會覆蓋）"
 else
 	mkdir -p "$dir"
 	tmp=$(mktemp -d "$dir/.tmp.XXXXXX")
