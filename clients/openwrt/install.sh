@@ -40,7 +40,7 @@ while [ $# -gt 0 ]; do
       done
       uci -q commit dhcp; /etc/init.d/dnsmasq reload 2>/dev/null || true
       rm -rf /www/luci-static/resources/view/vpnhub-client /usr/share/luci/menu.d/luci-app-vpnhub-client.json /usr/share/rpcd/acl.d/luci-app-vpnhub-client.json /tmp/luci-indexcache*
-      rm -rf /www/luci-static/vhos /usr/share/ucode/luci/template/themes/vhos /www/luci-static/resources/menu-vhos.js /www/luci-static/resources/view/status/include/00_vhos_devices.js
+      rm -rf /www/luci-static/vhos /usr/share/ucode/luci/template/themes/vhos /www/luci-static/resources/menu-vhos.js /www/luci-static/resources/view/status/include/00_vhos_devices.js /www/luci-static/resources/vhos /www/luci-static/resources/view/vhos /usr/share/luci/menu.d/luci-theme-vhos.json /usr/share/rpcd/acl.d/luci-theme-vhos.json
       uci -q delete luci.themes.vhOS
       [ "$(uci -q get luci.main.mediaurlbase)" = /luci-static/vhos ] && uci -q set luci.main.mediaurlbase=/luci-static/bootstrap
       uci -q commit luci
@@ -186,6 +186,9 @@ www/luci-static/resources/vpnhub-client/qrcode.js"
     THEME_FILES="usr/share/ucode/luci/template/themes/vhos/header.ut
 usr/share/ucode/luci/template/themes/vhos/footer.ut
 usr/share/ucode/luci/template/themes/vhos/sysauth.ut
+usr/share/ucode/luci/template/themes/vhos/wordmark.ut
+usr/share/luci/menu.d/luci-theme-vhos.json
+usr/share/rpcd/acl.d/luci-theme-vhos.json
 www/luci-static/vhos/cascade.css
 www/luci-static/vhos/logo.svg
 www/luci-static/vhos/fonts/barlow-sc-400.woff2
@@ -193,6 +196,17 @@ www/luci-static/vhos/fonts/barlow-sc-500.woff2
 www/luci-static/vhos/fonts/barlow-sc-600.woff2
 www/luci-static/vhos/fonts/OFL.txt
 www/luci-static/resources/menu-vhos.js
+www/luci-static/resources/vhos/kit.js
+www/luci-static/resources/view/vhos/home.js
+www/luci-static/resources/view/vhos/wan.js
+www/luci-static/resources/view/vhos/wifi.js
+www/luci-static/resources/view/vhos/devices.js
+www/luci-static/resources/view/vhos/vpn.js
+www/luci-static/resources/view/vhos/guest.js
+www/luci-static/resources/view/vhos/ports.js
+www/luci-static/resources/view/vhos/ddns.js
+www/luci-static/resources/view/vhos/split.js
+www/luci-static/resources/view/vhos/backup.js
 www/luci-static/resources/view/status/include/00_vhos_devices.js
 etc/uci-defaults/30_luci-theme-vhos"
     for f in $THEME_FILES; do

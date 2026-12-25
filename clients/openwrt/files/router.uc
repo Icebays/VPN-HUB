@@ -766,7 +766,8 @@ function rules_json() {
 function lan_json() {
 	let t = lan_table();
 	const u = usage_collect(t), today = day_key(local_now()), now = local_now(), dflt = cfg('default_mode', 'split');
-	let out = [], known = {};
+	let out = [], known = {}, fixed = {};
+	for (let h in sections('dhcp', 'host')) if (h.ip) for (let m in as_list(h.mac)) fixed[lc(m)] = h.ip;
 	for (let s in sections('vpnhub_client', 'device')) {
 		const mac = s.mac ?? '';
 		if (!match(mac, mac_re)) continue;
@@ -780,7 +781,7 @@ function lan_json() {
 			mode: s.mode ?? (known[mac] && s.name == null ? 'split' : dflt),
 			paused: paused(s), paused_until: paused(s) ? int(s.paused_until ?? '0') : 0, blocked: paused(s) || scheduled(s, now),
 			schedule: s.sched_from ? { enabled: flag(s.schedule), days: map(as_list(s.sched_days), (d) => int(d)), from: s.sched_from, to: s.sched_to } : null,
-			usage: use
+			fixed_ip: fixed[mac] ?? '', usage: use
 		});
 	}
 	return { devices: out, rules: rules_json(), default_mode: dflt };
@@ -794,9 +795,33 @@ function drop_connections(mac) {
 		if (ip4(ip) != null) ok(`echo ${ip} > /proc/net/nf_conntrack`);
 }
 
+// Always the same address for a device: its DHCP reservation.
+function fix_ip(mac, ip) {
+	let have = null;
+	for (let h in sections('dhcp', 'host')) if (index(map(as_list(h.mac), (m) => lc(m)), mac) >= 0) have = h['.name'];
+	if (ip) {
+		have ??= 'vpnhub_host_' + replace(mac, /:/g, '');
+		if (!ctx.get('dhcp', have)) {
+			ctx.set('dhcp', have, 'host');
+			ctx.set('dhcp', have, 'mac', mac);
+		}
+		ctx.set('dhcp', have, 'ip', ip);
+	} else if (have) ctx.delete('dhcp', have);
+	ctx.commit('dhcp');
+	bg('/etc/init.d/dnsmasq reload');
+}
+
 function op_device_net(a) {
 	const mac = lc(replace(a.mac ?? '', /-/g, ':'));
 	if (!match(mac, mac_re)) bad('裝置地址無效');
+	if (a.fixed_ip != null) {
+		const ip = a.fixed_ip === true ? lan_table()[mac]?.ip : a.fixed_ip, lan = lan_info();
+		if (ip && (ip4(ip) == null || net_of(ip, lan.mask) != net_of(lan.ip, lan.mask) || ip == lan.ip)) bad(`IP 要在 ${lan.ip}/${lan.mask} 之內`);
+		if (a.fixed_ip === true && !ip) bad('這部裝置現在沒有 IP');
+		for (let h in sections('dhcp', 'host')) if (ip && h.ip == ip && index(map(as_list(h.mac), (m) => lc(m)), mac) < 0) bad('這個 IP 已經固定給另一部裝置');
+		fix_ip(mac, ip || null);
+		if (a.paused == null && !exists(a, 'schedule')) reply('200 OK', { ok: true });
+	}
 	const s = dev_section(mac);
 	if (!ctx.get('vpnhub_client', s)) {
 		ctx.set('vpnhub_client', s, 'device');
@@ -937,19 +962,7 @@ function op_ports(method, a) {
 			// The device must keep its address, or the port leads nowhere.
 			const mac = lc(a.mac ?? '');
 			if (match(mac, mac_re)) {
-				let have = false;
-				for (let h in sections('dhcp', 'host')) if (index(map(as_list(h.mac), (m) => lc(m)), mac) >= 0) {
-					have = true;
-					ctx.set('dhcp', h['.name'], 'ip', a.ip);
-				}
-				if (!have) {
-					const h = 'vpnhub_host_' + replace(mac, /:/g, '');
-					ctx.set('dhcp', h, 'host');
-					ctx.set('dhcp', h, 'mac', mac);
-					ctx.set('dhcp', h, 'ip', a.ip);
-				}
-				ctx.commit('dhcp');
-				bg('/etc/init.d/dnsmasq reload');
+				fix_ip(mac, a.ip);
 			}
 		} else o = { ...o, target: 'ACCEPT', dest_port: range_str(p) };
 		for (let k in o) ctx.set('firewall', id, k, o[k]);

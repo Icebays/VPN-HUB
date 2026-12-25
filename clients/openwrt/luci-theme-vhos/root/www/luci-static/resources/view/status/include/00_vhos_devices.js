@@ -3,6 +3,7 @@
 'require rpc';
 'require fs';
 'require network';
+'require vhos.kit as kit';
 
 /*
  * vhOS: "LAN devices" on the status overview, drawn as a radar scan.
@@ -15,55 +16,6 @@
 const callHostHints = rpc.declare({ object: 'luci-rpc', method: 'getHostHints', expect: { '': {} } });
 const callLeases = rpc.declare({ object: 'luci-rpc', method: 'getDHCPLeases', expect: { '': {} } });
 
-const KINDS = {
-	phone:    { label: '手機',     d: 'M8 3h8a1.5 1.5 0 0 1 1.5 1.5v15A1.5 1.5 0 0 1 16 21H8a1.5 1.5 0 0 1-1.5-1.5v-15A1.5 1.5 0 0 1 8 3zM11 18h2' },
-	tablet:   { label: '平板',     d: 'M6 3h12a1.5 1.5 0 0 1 1.5 1.5v15A1.5 1.5 0 0 1 18 21H6a1.5 1.5 0 0 1-1.5-1.5v-15A1.5 1.5 0 0 1 6 3zM11 18h2' },
-	computer: { label: '電腦',     d: 'M5 5h14a1 1 0 0 1 1 1v9H4V6a1 1 0 0 1 1-1zM2.5 15h19l-1.5 3.5H4z' },
-	tv:       { label: '電視／串流', d: 'M3.5 5h17a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1h-17a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1zM8 20.5h8' },
-	console:  { label: '遊戲機',   d: 'M7 8h10a4.5 4.5 0 0 1 4.3 5.8l-.8 2.7a2.2 2.2 0 0 1-3.7.9L15 15.5H9l-1.8 1.9a2.2 2.2 0 0 1-3.7-.9l-.8-2.7A4.5 4.5 0 0 1 7 8zM8 11v3M6.5 12.5h3M15.5 12h.01M17.5 13.5h.01' },
-	iot:      { label: '智能家居', d: 'M9 17h6M10 20.5h4M12 3a6 6 0 0 1 3.6 10.8c-.7.5-1.1 1.3-1.1 2.2h-5c0-.9-.4-1.7-1.1-2.2A6 6 0 0 1 12 3z' },
-	printer:  { label: '打印機',   d: 'M7 9V4h10v5M7 17H5a1.5 1.5 0 0 1-1.5-1.5v-5A1.5 1.5 0 0 1 5 9h14a1.5 1.5 0 0 1 1.5 1.5v5A1.5 1.5 0 0 1 19 17h-2M7 14h10v6H7z' },
-	net:      { label: '網絡設備', d: 'M4 14h16v5H4zM7.5 16.5h.01M11 16.5h.01M8 14l-2-6M16 14l2-6M9.5 7a3.5 3.5 0 0 1 5 0' },
-	other:    { label: '其他',     d: 'M12 8.5a3.5 3.5 0 1 0 0 7a3.5 3.5 0 1 0 0-7M12 3v2.5M12 18.5V21M3 12h2.5M18.5 12H21' }
-};
-
-/* Host-name patterns, checked in this order. */
-const NAME_RULES = [
-	[ 'tablet',   /平板|ipad|galaxy-?tab|\btab[-_ ]|matepad|mipad|xiaomi-?pad|kindle|fire-?hd/i ],
-	[ 'console',  /遊戲機|playstation|\bps[345]\b|ps[345]-|xbox|nintendo|switch-?lite|^switch|steam-?deck/i ],
-	[ 'tv',       /電視|機頂盒|\btv\b|-tv|tv-|smarttv|chromecast|roku|apple-?tv|fire-?tv|firestick|shield|bravia|webos|tizen|mibox|mi-?box|xiaomi-?tv|hisense|tcl/i ],
-	[ 'phone',    /手機|iphone|android|galaxy|\bsm-[a-z]\d|pixel|redmi|xiaomi|\bmi-?\d|poco|huawei|honor|oppo|vivo|oneplus|realme|nokia|motorola|moto-|nothing-?phone|meizu/i ],
-	[ 'computer', /電腦|筆電|macbook|imac|mac-?mini|mac-?studio|mac-?pro|desktop-|laptop-|thinkpad|surface|windows|ubuntu|debian|fedora|\barch\b|manjaro|\bmint\b|raspberrypi|\bpi\b|-pc\b|^pc-|workstation|\bnas\b|synology|diskstation|qnap|truenas|unraid/i ],
-	[ 'printer',  /打印機|印表機|printer|epson|canon|brother|\bhp[0-9a-f]{6}|deskjet|laserjet|officejet/i ],
-	[ 'iot',      /插座|燈泡|攝影機|鏡頭|掃地|^esp[_-]|esp32|esp8266|tasmota|shelly|tuya|sonoff|yeelight|\bhue\b|\bnest\b|\becho\b|alexa|homepod|camera|\bcam\b|ipcam|ring-|roborock|roomba|vacuum|\bplug\b|\bbulb\b|zigbee|aqara|xiaomi-?(?:gateway|sensor)/i ],
-	[ 'net',      /路由|openwrt|router|\bap\b|-ap\b|unifi|tp-?link|mesh|repeater|extender|asus-?rt|\brt-/i ]
-];
-
-/* A few vendor prefixes that say a lot about the device. */
-const OUI = {
-	'B8:27:EB': [ 'computer', 'Raspberry Pi' ], 'DC:A6:32': [ 'computer', 'Raspberry Pi' ], 'E4:5F:01': [ 'computer', 'Raspberry Pi' ],
-	'D8:3A:DD': [ 'computer', 'Raspberry Pi' ], '2C:CF:67': [ 'computer', 'Raspberry Pi' ],
-	'24:0A:C4': [ 'iot', 'Espressif' ], '30:AE:A4': [ 'iot', 'Espressif' ], '84:F3:EB': [ 'iot', 'Espressif' ], 'A4:CF:12': [ 'iot', 'Espressif' ],
-	'EC:FA:BC': [ 'iot', 'Espressif' ], '24:6F:28': [ 'iot', 'Espressif' ], '7C:9E:BD': [ 'iot', 'Espressif' ], '3C:71:BF': [ 'iot', 'Espressif' ],
-	'BC:DD:C2': [ 'iot', 'Espressif' ], 'C8:2B:96': [ 'iot', 'Espressif' ], '08:3A:F2': [ 'iot', 'Espressif' ],
-	'00:50:56': [ 'computer', 'VMware' ], '00:0C:29': [ 'computer', 'VMware' ], '52:54:00': [ 'computer', 'QEMU' ], '08:00:27': [ 'computer', 'VirtualBox' ],
-	'00:15:5D': [ 'computer', 'Hyper-V' ]
-};
-
-function guess(name, mac) {
-	const oui = OUI[mac.substring(0, 8)];
-	for (const [ kind, re ] of NAME_RULES)
-		if (name && re.test(name))
-			return { kind, vendor: oui ? oui[1] : null };
-	if (oui)
-		return { kind: oui[0], vendor: oui[1] };
-	/* A "locally administered" address: the private, random MAC that phones
-	   (and some laptops) use on Wi-Fi by default. */
-	if (parseInt(mac.substring(1, 2), 16) & 2)
-		return { kind: 'phone', vendor: null, random: true };
-	return { kind: 'other', vendor: null };
-}
-
 function hash(s) {
 	let h = 2166136261;
 	for (let i = 0; i < s.length; i++)
@@ -71,17 +23,7 @@ function hash(s) {
 	return h >>> 0;
 }
 
-function svg(tag, attrs, children) {
-	const el = document.createElementNS('http://www.w3.org/2000/svg', tag);
-	for (const k in attrs)
-		el.setAttribute(k, attrs[k]);
-	(children || []).forEach(c => el.appendChild(c));
-	return el;
-}
-
-function icon(kind) {
-	return svg('svg', { 'viewBox': '0 0 24 24', 'class': 'vh-ico', 'aria-hidden': 'true' }, [ svg('path', { d: KINDS[kind].d }) ]);
-}
+const { svg } = kit;
 
 const SWEEP = 4; /* seconds per turn */
 
@@ -157,7 +99,7 @@ return baseclass.extend({
 			const h = hints[mac];
 			const d = devices[mac];
 			if (h && h.name && !d.name) d.name = h.name;
-			Object.assign(d, guess(d.name, mac));
+			Object.assign(d, kit.guess(d.name, mac));
 			/* A private MAC that is online but not on Wi-Fi (or on a router without
 			   Wi-Fi) is more often a VM or container than a phone. */
 			if (d.random && !d.wifi && (d.online || !wifi.length))
@@ -207,8 +149,8 @@ return baseclass.extend({
 		online.forEach(d => { counts[d.kind] = (counts[d.kind] || 0) + 1; });
 		const wifi = online.filter(d => d.wifi).length;
 
-		const kinds = Object.keys(KINDS).filter(k => counts[k]).map(k =>
-			E('li', {}, [ icon(k), E('span', {}, [ KINDS[k].label ]), E('b', {}, [ String(counts[k]) ]) ]));
+		const kinds = Object.keys(kit.KINDS).filter(k => counts[k]).map(k =>
+			E('li', {}, [ kit.icon(k), E('span', {}, [ kit.KINDS[k] ]), E('b', {}, [ String(counts[k]) ]) ]));
 
 		const now = new Date();
 		const side = E('div', { 'class': 'vh-scan-side' }, [
@@ -224,10 +166,10 @@ return baseclass.extend({
 		const rows = list.map(d => E('tr', { 'class': 'tr' + (d.online ? '' : ' vh-offline') }, [
 			E('td', { 'class': 'td', 'data-title': '裝置' }, [
 				E('span', { 'class': 'vh-dev' }, [
-					E('i', { 'class': 'vh-dev-ico' + (d.online ? ' on' : '') }, [ icon(d.kind) ]),
+					E('i', { 'class': 'vh-dev-ico' + (d.online ? ' on' : '') }, [ kit.icon(d.kind) ]),
 					E('span', {}, [
 						E('b', {}, [ d.name || '未命名裝置' ]),
-						E('small', {}, [ KINDS[d.kind].label + (d.vendor ? ' · ' + d.vendor : '') + (d.random ? ' · 隨機 MAC' : ''),
+						E('small', {}, [ kit.KINDS[d.kind] + (d.vendor ? ' · ' + d.vendor : '') + (d.random ? ' · 隨機 MAC' : ''),
 							E('span', { 'class': 'vh-ip' }, [ d.ips[0] ? ' · ' + d.ips[0] : '' ]) ])
 					])
 				])

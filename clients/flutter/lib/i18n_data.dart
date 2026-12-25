@@ -1250,4 +1250,7 @@ const i18nTable = <String, List<String>>{
   'Let\'s Encrypt 沒有及時回應，請再試一次': ['Let\'s Encrypt 没有及时回应，请再试一次', 'Let\'s Encrypt 冇及時回應，請再試一次', 'Let\'s Encrypt did not answer in time. Try again.'],
   '到 Cloudflare 建立 Token': ['到 Cloudflare 创建 Token', '去 Cloudflare 整 Token', 'Create a token at Cloudflare'],
   '權限已填好，登入後確認建立，再把 Token 複製貼上。': ['权限已填好，登录后确认创建，再把 Token 复制粘贴。', '權限已經填好，登入之後確認，再將 Token 複製貼上。', 'The permissions are filled in. Sign in, confirm, then copy the token and paste it here.'],
+  'IP 要在 {}/{} 之內': ['IP 要在 {}/{} 之内', 'IP 要在 {}/{} 之內', 'The IP must be within {}/{}'],
+  '這部裝置現在沒有 IP': ['这部设备现在没有 IP', '呢部裝置而家冇 IP', 'This device has no IP right now'],
+  '這個 IP 已經固定給另一部裝置': ['这个 IP 已经固定给另一部设备', '呢個 IP 已經固定咗俾另一部裝置', 'This IP is already reserved for another device'],
 };

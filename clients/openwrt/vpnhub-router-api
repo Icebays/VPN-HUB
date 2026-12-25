@@ -36,6 +36,11 @@
 # only request header uhttpd hands to CGI scripts). Tokens are stored
 # hashed in /etc/vpnhub-client/app_tokens.
 
+# vhOS (the LuCI pages) runs this script on the router itself:
+#   vpnhub-client api <op> [json]
+# which sets VPNHUB_LOCAL. LuCI has checked the login by then, so no token is
+# needed. uhttpd passes no variable of that name on from a request.
+
 . /usr/share/libubox/jshn.sh
 
 CLIENT=/usr/bin/vpnhub-client
@@ -46,6 +51,7 @@ ROUTER=/usr/share/vpnhub-client/router.uc
 TAB=$(printf '\t')
 
 reply() { # reply <status> <json>
+	[ -n "${VPNHUB_LOCAL:-}" ] && { printf '%s\n%s\n' "$1" "$2"; exit 0; }
 	printf 'Status: %s\r\nContent-Type: application/json\r\nCache-Control: no-store\r\n\r\n%s\n' "$1" "$2"
 	exit 0
 }
@@ -71,7 +77,7 @@ fi
 token=""
 case "${HTTP_AUTHORIZATION:-}" in "Bearer "*) token=${HTTP_AUTHORIZATION#Bearer } ;; esac
 authed() { [ -n "$token" ] && [ -f "$TOKENS" ] && grep -q "^$(sha "$token")$TAB" "$TOKENS"; }
-need_auth() { authed || fail "401 Unauthorized" "not paired"; }
+need_auth() { [ -n "${VPNHUB_LOCAL:-}" ] || authed || fail "401 Unauthorized" "not paired"; }
 need_post() { [ "$REQUEST_METHOD" = POST ] || fail "405 Method Not Allowed" "use POST"; }
 
 router_id() { $CLIENT router-id; }

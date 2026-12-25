@@ -1,15 +1,23 @@
 {#
  vhOS — the VPN-HUB theme for LuCI.
  Same colours as the VPN-HUB admin panel: black or light grey, navy for what is selected,
- following the system's light or dark mode. Left sidebar with collapsible menu groups.
+ following the system's light or dark mode. Three ways to look at the
+ router: simple and advanced (tabs, admin/vhos/*, made for this theme) and expert, which is
+ every page LuCI has in a left sidebar. Without the VPN-HUB router client only expert exists.
  Licensed to the public under the Apache License 2.0.
 -#}
 
 {%
 	import { getuid, getspnam } from 'luci.core';
+	import { cursor } from 'uci';
 
 	const boardinfo = ubus.call('system', 'board');
 	const hostname = striptags(boardinfo?.hostname ?? '?');
+
+	const easy = ctx.request_path?.[1] == 'vhos' || ctx.path?.[1] == 'vhos';
+
+	/* No subscription: nothing about a VPN is shown, until one is added. */
+	const vpn = length(cursor().get('vpnhub_client', 'main', 'sub_url') ?? '') > 0;
 
 	http.prepare_content('text/html; charset=UTF-8');
 -%}
@@ -32,7 +40,7 @@
 		<meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)">
 		<meta name="theme-color" content="#F1F3F8" media="(prefers-color-scheme: light)">
 		<link rel="preload" href="{{ media }}/fonts/barlow-sc-500.woff2" as="font" type="font/woff2" crossorigin>
-		<link rel="stylesheet" href="{{ media }}/cascade.css?v=1.2.0">
+		<link rel="stylesheet" href="{{ media }}/cascade.css?v=2.0.0">
 		<link rel="icon" href="{{ media }}/logo.svg" sizes="any">
 		<link rel="apple-touch-icon" href="{{ media }}/logo.svg">
 		{% if (node?.css): %}
@@ -45,28 +53,26 @@
 		<script src="{{ resource }}/cbi.js"></script>
 	</head>
 
-	<body class="lang_{{ dispatcher.lang }} {{ entityencode(striptags(node?.title ?? ''), true) }}" data-page="{{ entityencode(join('-', ctx.request_path), true) }}">
+	<body class="{{ easy ? 'vh-easy' : 'vh-expert' }} lang_{{ dispatcher.lang }} {{ entityencode(striptags(node?.title ?? ''), true) }}" data-vpn="{{ vpn ? 1 : 0 }}" data-page="{{ entityencode(join('-', ctx.request_path), true) }}">
 		{% if (!blank_page): %}
+		<header class="vh-top">
+			<button class="vh-burger" id="vh-burger" type="button" aria-label="{{ _('Menu') }}" aria-controls="vh-side" aria-expanded="false">
+				<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h10"/></svg>
+			</button>
+			<a class="vh-brand" href="{{ dispatcher.build_url() }}" title="{{ hostname }}">{% include(`themes/${theme}/wordmark`) %}</a>
+			<nav class="vh-tabs" id="vh-tabs" hidden></nav>
+			<div class="vh-crumb" id="vh-crumb">{% if (!easy): %}<b>{{ striptags(node?.title ? _(node.title) : hostname) }}</b>{% endif %}</div>
+			<div id="indicators" class="pull-right"></div>
+			<nav class="vh-seg vh-level" id="vh-level" aria-label="模式" hidden></nav>
+		</header>
 		<div class="vh-shell">
 			<aside class="vh-side" id="vh-side" aria-label="{{ _('Menu') }}">
-				<a class="vh-brand" href="{{ dispatcher.build_url() }}">
-					{% include('wordmark') %}
-					<span><b>{{ hostname }}</b><small>vhOS</small></span>
-				</a>
 				<ul class="vh-modes" id="modemenu" style="display:none"></ul>
 				<nav class="vh-menu" id="vh-menu"></nav>
 			</aside>
 			<div class="vh-scrim" id="vh-scrim"></div>
 
 			<div class="vh-main">
-				<header class="vh-top">
-					<button class="vh-burger" id="vh-burger" type="button" aria-label="{{ _('Menu') }}" aria-controls="vh-side" aria-expanded="false">
-						<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h10"/></svg>
-					</button>
-					<div class="vh-crumb" id="vh-crumb"><b>{{ striptags(node?.title ? _(node.title) : hostname) }}</b></div>
-					<div id="indicators" class="pull-right"></div>
-				</header>
-
 				<div id="maincontent" class="container">
 					{% if (getuid() == 0 && getspnam('root')?.pwdp === ''): %}
 						<div class="alert-message warning">

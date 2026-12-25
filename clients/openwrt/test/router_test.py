@@ -267,6 +267,13 @@ def usage_and_pause():
     d = good('lan')['devices'][0]
     eq((d['paused'], d['paused_until'], d['mode']), (True, 0, 'split'), 'paused')
     good('device_net', {'mac': pc_mac(), 'paused': False})
+    # always the same address, and the same calls from LuCI, without a token
+    good('device_net', {'mac': pc_mac(), 'fixed_ip': True})
+    eq((good('lan')['devices'][0]['fixed_ip'], 'ip=\'192.168.1.50\'' in rt('uci show dhcp')), ('192.168.1.50', True), 'fixed IP')
+    refused('device_net', {'mac': pc_mac(), 'fixed_ip': '10.9.9.9'}, '192.168.1.1')
+    out = rt("vpnhub-client api device_net '%s'" % json.dumps({'mac': pc_mac(), 'fixed_ip': False}))
+    eq((out.split('\n')[0], good('lan')['devices'][0]['fixed_ip']), ('200 OK', ''), 'from LuCI')
+    eq(rt("vpnhub-client api device_net '{}'").split()[0], '400', 'LuCI error')
     eq(online(), True, 'resumed')
     good('device_net', {'mac': pc_mac(), 'paused': True, 'minutes': 30})
     until = good('lan')['devices'][0]['paused_until']

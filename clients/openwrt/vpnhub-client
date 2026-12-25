@@ -21,6 +21,7 @@
 #   vpnhub-client hop [--json|status|set <exit id>]   Multi Hop exit (the admin allows it per user)
 #   vpnhub-client upgrade [--json|state|now]   update these files from the latest release
 #   vpnhub-client import-safe '<link>'   import, but go back if the new hub does not work
+#   vpnhub-client api <op> [json]  the app's router API, for LuCI (a change when there is JSON)
 #   vpnhub-client setup [ask|start|status|cancel]   first-time setup (resets the network settings)
 #
 # Settings live in UCI (/etc/config/vpnhub_client, section "main"):
@@ -1459,6 +1460,15 @@ cmd_setup() {
 	esac
 }
 
+# What the app asks over the LAN, for the vhOS pages in LuCI: prints the
+# status line, then the JSON.
+cmd_api() { # <op> [json] (an argument: rpcd refuses environment variables from LuCI)
+	case "$1" in ""|*[!a-z_]*) echo "usage: vpnhub-client api <op> [json]"; return 1 ;; esac
+	m=GET; b=$2
+	[ -n "$b" ] && m=POST
+	printf '%s' "$b" | VPNHUB_LOCAL=1 REQUEST_METHOD=$m QUERY_STRING="op=$1" CONTENT_LENGTH=$(printf '%s' "$b" | wc -c) /www/cgi-bin/vpnhub
+}
+
 cmd_log() {
 	[ -f "$EVENTS" ] || return 0
 	while IFS="$TAB" read -r ts lv tx; do
@@ -1479,6 +1489,7 @@ case "$1" in
 	select) cmd_select "$2" ;;
 	status) cmd_status "$2" ;;
 	log) cmd_log ;;
+	api) cmd_api "$2" "$3" ;;
 	router-id) router_id ;;
 	announce) cmd_announce ;;
 	pair-code) cmd_pair_code ;;

@@ -1,0 +1,113 @@
+{
+	"admin/vhos": {
+		"title": "路由器",
+		"order": 1,
+		"action": {
+			"type": "firstchild"
+		},
+		"depends": {
+			"acl": [
+				"luci-app-vpnhub-client",
+				"luci-theme-vhos"
+			],
+			"fs": {
+				"/www/cgi-bin/vpnhub": "executable"
+			},
+			"uci": {
+				"luci": {
+					"main": {
+						"mediaurlbase": "/luci-static/vhos"
+					}
+				}
+			}
+		}
+	},
+	"admin/vhos/home": {
+		"title": "首頁",
+		"order": 1,
+		"action": {
+			"type": "view",
+			"path": "vhos/home"
+		}
+	},
+	"admin/vhos/wan": {
+		"title": "上網",
+		"order": 2,
+		"action": {
+			"type": "view",
+			"path": "vhos/wan"
+		}
+	},
+	"admin/vhos/wifi": {
+		"title": "Wi-Fi",
+		"order": 3,
+		"action": {
+			"type": "view",
+			"path": "vhos/wifi"
+		}
+	},
+	"admin/vhos/devices": {
+		"title": "裝置",
+		"order": 4,
+		"action": {
+			"type": "view",
+			"path": "vhos/devices"
+		}
+	},
+	"admin/vhos/vpn": {
+		"title": "VPN",
+		"order": 5,
+		"action": {
+			"type": "view",
+			"path": "vhos/vpn"
+		}
+	},
+	"admin/vhos/guest": {
+		"title": "訪客 Wi-Fi",
+		"order": 6,
+		"action": {
+			"type": "view",
+			"path": "vhos/guest"
+		}
+	},
+	"admin/vhos/ports": {
+		"title": "端口開放",
+		"order": 7,
+		"action": {
+			"type": "view",
+			"path": "vhos/ports"
+		}
+	},
+	"admin/vhos/ddns": {
+		"title": "DDNS",
+		"order": 8,
+		"action": {
+			"type": "view",
+			"path": "vhos/ddns"
+		}
+	},
+	"admin/vhos/split": {
+		"title": "分流",
+		"order": 9,
+		"action": {
+			"type": "view",
+			"path": "vhos/split"
+		}
+	},
+	"admin/vhos/hop": {
+		"title": "多跳",
+		"order": 10,
+		"action": {
+			"type": "view",
+			"path": "vpnhub-client/hop"
+		}
+	},
+	"admin/vhos/backup": {
+		"title": "備份",
+		"order": 11,
+		"action": {
+			"type": "view",
+			"path": "vhos/backup"
+		}
+	}
+}
