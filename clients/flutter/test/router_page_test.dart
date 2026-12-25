@@ -1,10 +1,15 @@
+import 'dart:convert';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:vpnhub/controller.dart';
+import 'package:vpnhub/geo.dart';
+import 'package:vpnhub/core/device_kind.dart';
 import 'package:vpnhub/router_client.dart';
 import 'package:vpnhub/ui/router_page.dart';
 import 'package:vpnhub/ui/router_setup.dart';
+import 'package:vpnhub/ui/router_vpn.dart';
 import 'package:vpnhub/ui/router_wifi.dart';
 import 'package:vpnhub/ui/settings_kit.dart';
 import 'package:vpnhub/ui/theme.dart';
@@ -16,6 +21,11 @@ void main() {
   final log = <(String, Object?)>[];
   late AppController c;
 
+  // Outside the tests' own clock, in which it would never finish.
+  setUpAll(() {
+    TestWidgetsFlutterBinding.ensureInitialized();
+    return World.load();
+  });
   setUp(() {
     SharedPreferences.setMockInitialValues({});
     log.clear();
@@ -47,9 +57,9 @@ void main() {
     fakeRouter(demoAnswers(), log);
     await show(t, RouterPage(controller: c, router: demoRouter));
     for (final (tab, rows) in [
-      ('總覽', ['診斷網絡', 'Wi-Fi 二維碼', '通知']),
+      ('總覽', ['Wi-Fi 二維碼', '通知', '主機']),
       ('一般', ['Wi-Fi', '訪客 Wi-Fi', '常用服務', '客廳電視', '細佬 Switch']),
-      ('進階', ['寬頻', '端口開放', 'DDNS', '訂閱', '通知', '路由器密碼', '重設路由器']),
+      ('進階', ['寬頻', '端口開放', 'DDNS', '這部路由器的 VPN', '通知', '路由器密碼', '重設路由器']),
     ]) {
       await t.tap(find.text(tab));
       await t.pumpAndSettle();
@@ -62,6 +72,137 @@ void main() {
       }
     }
     await leave(t);
+  });
+
+  testWidgets('the map: devices, router, internet', (t) async {
+    fakeRouter(demoAnswers(), log);
+    await show(t, RouterPage(controller: c, router: demoRouter));
+    expect(find.text('4 部在線'), findsOneWidget);
+    await open(t, '互聯網');
+    expect(find.text('203.0.113.24'), findsOneWidget);
+    await open(t, '診斷網絡');
+    await t.pageBack();
+    await t.pumpAndSettle();
+    await open(t, '裝置');
+    // Around the router, one offline too; pressing one opens it.
+    await open(t, '客廳電視');
+    expect(find.text('上網方式'), findsOneWidget);
+    await leave(t);
+  });
+
+  testWidgets('without a VPN there is one way to add it, and nothing else about it', (t) async {
+    fakeRouter(demoAnswers(vpn: ''), log);
+    await show(t, RouterPage(controller: c, router: demoRouter));
+    expect(find.text('加入 VPN'), findsOneWidget);
+    for (final x in ['線路', '主機', '狀態']) {
+      expect(find.text(x), findsNothing, reason: x);
+    }
+    await open(t, '一般');
+    for (final x in ['線路', '網域規則', '常用服務', '多跳出口', '新裝置', '分流', '全局']) {
+      expect(find.text(x), findsNothing, reason: x);
+    }
+    await open(t, '客廳電視');
+    expect(find.text('上網方式'), findsNothing);
+    await t.pageBack();
+    await t.pumpAndSettle();
+    await open(t, '進階');
+    expect(find.text('國內網站直連'), findsNothing);
+    await leave(t);
+  });
+
+  testWidgets('a VPN of its own: added, moved to another place, used, removed', (t) async {
+    fakeRouter(demoAnswers(vpn: 'own', region: 'HK'), log);
+    await show(t, RouterPage(controller: c, router: demoRouter));
+    Future<void> tried() async {
+      await t.pump(const Duration(seconds: 3));
+      await t.pumpAndSettle();
+    }
+
+    await open(t, '地點');
+    await open(t, '香港');
+    await tried();
+    expect(
+      jsonEncode([log.last.$1, log.last.$2]),
+      jsonEncode([
+        'vpn',
+        {'id': 's1', 'place': 'hk-hkg.example'},
+      ]),
+    );
+    await open(t, 'Surfshark');
+    await open(t, 'VPN-HUB');
+    await tried();
+    expect(
+      jsonEncode([log.last.$1, log.last.$2]),
+      jsonEncode([
+        'vpn',
+        {'use': 'hub'},
+      ]),
+    );
+    await open(t, '加入 VPN');
+    await open(t, 'Surfshark');
+    await open(t, '加入');
+    expect(find.text('請貼上私鑰'), findsOneWidget);
+    await t.enterText(find.byType(TextField), 'KEY=');
+    await open(t, '加入');
+    await tried();
+    expect(
+      jsonEncode([log.last.$1, log.last.$2]),
+      jsonEncode([
+        'vpn',
+        {
+          'add': {'kind': 'surfshark', 'text': 'KEY=', 'name': ''},
+        },
+      ]),
+    );
+    await t.tap(find.byIcon(Icons.more_vert).last);
+    await t.pumpAndSettle();
+    await open(t, '移除');
+    await t.tap(find.descendant(of: find.byType(AlertDialog), matching: find.text('移除')));
+    await t.pumpAndSettle();
+    expect(
+      jsonEncode([log.last.$1, log.last.$2]),
+      jsonEncode([
+        'vpn',
+        {'remove': 'w1'},
+      ]),
+    );
+    await t.pageBack();
+    await t.pumpAndSettle();
+    // Outside China the switch for its sites is off and stays off.
+    await open(t, '進階');
+    expect(find.text('你不處於中國境內'), findsOneWidget);
+    final n = log.length;
+    await open(t, '國內網站直連');
+    expect(log.length, n);
+    expect(find.text('自動回報封鎖'), findsNothing);
+    await leave(t);
+  });
+
+  testWidgets('an OpenVPN file that wants a login', (t) async {
+    fakeRouter(demoAnswers(), log);
+    await show(t, AddVpnPage(controller: c, api: RouterClient(demoRouter)));
+    await open(t, 'WireGuard 或 OpenVPN 檔案');
+    await t.enterText(find.byType(TextField).first, 'client\nremote a.example 1194\nauth-user-pass\n');
+    await t.pumpAndSettle();
+    await t.enterText(find.descendant(of: find.widgetWithText(FieldRow, '用戶名'), matching: find.byType(TextField)), 'me');
+    await open(t, '加入');
+    await t.pump(const Duration(seconds: 3));
+    await t.pumpAndSettle();
+    expect((log.last.$2! as Map)['add']['username'], 'me');
+    await leave(t);
+  });
+
+  test('what a device is', () {
+    for (final (name, mac, kind) in [
+      ('媽媽 iPhone', '02:00:00:00:00:01', 'phone'),
+      ('客廳電視', '02:00:00:00:00:02', 'tv'),
+      ('NAS', '00:00:00:00:00:01', 'nas'),
+      ('', 'b8:27:eb:00:00:01', 'computer'),
+      ('', '02:00:00:00:00:01', 'phone'),
+      ('x', '00:00:00:00:00:01', 'other'),
+    ]) {
+      expect(deviceKind(name, mac), kind, reason: name);
+    }
   });
 
   testWidgets('Wi-Fi: one name for all bands, or each its own', (t) async {

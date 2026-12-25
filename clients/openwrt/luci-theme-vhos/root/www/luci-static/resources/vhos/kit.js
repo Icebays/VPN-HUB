@@ -43,7 +43,7 @@ const KINDS = {
 const NAME_RULES = [
 	[ 'tablet',   /平板|ipad|galaxy-?tab|\btab[-_ ]|matepad|mipad|xiaomi-?pad|kindle|fire-?hd/i ],
 	[ 'nas',      /\bnas\b|synology|diskstation|qnap|truenas|unraid|openmediavault/i ],
-	[ 'console',  /遊戲機|playstation|\bps[345]\b|ps[345]-|xbox|nintendo|switch-?lite|^switch|steam-?deck/i ],
+	[ 'console',  /遊戲機|playstation|\bps[345]\b|ps[345]-|xbox|nintendo|switch-?lite|(?:^|\s)switch|steam-?deck/i ],
 	[ 'tv',       /電視|機頂盒|\btv\b|-tv|tv-|smarttv|chromecast|roku|apple-?tv|fire-?tv|firestick|shield|bravia|webos|tizen|mibox|mi-?box|xiaomi-?tv|hisense|tcl/i ],
 	[ 'phone',    /手機|iphone|android|galaxy|\bsm-[a-z]\d|pixel|redmi|xiaomi|\bmi-?\d|poco|huawei|honor|oppo|vivo|oneplus|realme|nokia|motorola|moto-|nothing-?phone|meizu/i ],
 	[ 'computer', /電腦|筆電|macbook|imac|mac-?mini|mac-?studio|mac-?pro|desktop-|laptop-|thinkpad|surface|windows|ubuntu|debian|fedora|\barch\b|manjaro|\bmint\b|raspberrypi|\bpi\b|-pc\b|^pc-|workstation/i ],
@@ -65,7 +65,7 @@ const OUI = {
 
 const PROTO = {
 	'vless-reality': 'VLESS-Reality', 'hysteria2': 'Hysteria2', 'shadowsocks': 'Shadowsocks',
-	'vmess-ws': 'VMess-WS', 'wireguard': 'WireGuard', 'openvpn': 'OpenVPN'
+	'vmess-ws': 'VMess-WS', 'vless': 'VLESS', 'vmess': 'VMess', 'trojan': 'Trojan', 'tuic': 'TUIC', 'anytls': 'AnyTLS', 'wireguard': 'WireGuard', 'openvpn': 'OpenVPN'
 };
 
 const MODES = [ [ 'global', '全部經 VPN' ], [ 'split', '分流' ], [ 'direct', '直接' ] ];
@@ -303,15 +303,36 @@ return baseclass.extend({
 	hasVpn() { return document.body.dataset.vpn == '1'; },
 
 	vpnState(s, exit) {
-		if (!s.configured) return [ 'off', '未有訂閱', '匯入訂閱之後，全屋裝置就可以經 VPN 上網' ];
+		if (!s.configured) return [ 'off', '未加入 VPN', '加入之後，全屋裝置就可以經 VPN 上網' ];
 		if (!s.enabled) return [ 'off', '已關閉', '所有裝置現在直接上網' ];
 		if (!s.running) return [ 'bad', '未運行', '路由器的 VPN 程式沒有啟動' ];
 		const c = (s.state || {}).condition;
 		if (c == 'offline') return [ 'bad', '路由器沒有網絡', '檢查寬頻線和寬頻機' ];
 		if (c == 'serverUnreachable') return [ 'bad', '連不到主機', '路由器上到網，但每條線路都沒有回應' ];
 		const l = this.line(s);
+		if (s.source == 'own' && s.vpn) exit = s.vpn.place;
 		const via = exit ? '經 ' + ([ regionName(exit.country), exit.city ].filter((x, i, a) => x && a.indexOf(x) == i).join(' ') || exit.country_name || exit.id) : '';
 		return [ 'ok', '已連接', [ via, l ? l.name : '', l && l.delay != null ? l.delay + ' 毫秒' : '' ].filter(x => x).join('，') ];
+	},
+
+	/* Mainland sites around the VPN: of use, and to be had, only on a mainland network.
+	   A router that could not find out where it is leaves it to the person. */
+	bypass(s, fn) {
+		const away = s.region && s.region != 'CN';
+		const t = this.toggle('國內網站直接上網', !away && s.bypass_cn, fn, away ? '你不處於中國境內' : '只影響用「分流」的裝置');
+		if (away) { t.input.disabled = true; t.classList.add('off'); }
+		return t;
+	},
+
+	/* Where a VPN of one's own goes out: 日本 Tokyo */
+	place(p) { return p ? [ regionName(p.country) || p.country_name, p.city ].filter((x, i, a) => x && a.indexOf(x) == i).join(' ') : ''; },
+
+	/* A change of VPN is tried first; resolves once it works, else says why not. */
+	tried() {
+		return new Promise(r => window.setTimeout(r, 2000)).then(() => this.api('import')).then(j => {
+			if (j.state == 'running') return this.tried();
+			if (j.state == 'failed' || j.error) throw new Error(j.error || '這個 VPN 用不到，已還原之前的設定');
+		});
 	},
 
 	modes(hop) { return hop ? MODES.concat([ HOP_MODE ]) : MODES; },

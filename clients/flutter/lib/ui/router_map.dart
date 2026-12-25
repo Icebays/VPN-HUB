@@ -52,7 +52,10 @@ class RouterMap extends StatefulWidget {
 
 class _RouterMapState extends State<RouterMap> with SingleTickerProviderStateMixin {
   static const _rounds = 4;
-  late final _flow = AnimationController(vsync: this, duration: const Duration(milliseconds: 2600 * _rounds));
+  late final _flow = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 2600 * _rounds),
+  );
   bool _started = false;
 
   @override
@@ -69,10 +72,10 @@ class _RouterMapState extends State<RouterMap> with SingleTickerProviderStateMix
     super.dispose();
   }
 
-  Widget _node(MapSpot s, IconData icon, String title, String detail, {double size = 68, bool bad = false}) {
+  Widget _node(MapSpot s, IconData icon, String title, String detail, {required double width, double size = 68, bool bad = false}) {
     final t = Theme.of(context).textTheme, on = widget.picked == s;
     return SizedBox(
-      width: 112,
+      width: width,
       child: Semantics(
         button: true,
         selected: on,
@@ -118,17 +121,22 @@ class _RouterMapState extends State<RouterMap> with SingleTickerProviderStateMix
       constraints: const BoxConstraints(maxWidth: 560),
       child: Padding(
         padding: const EdgeInsets.only(top: 14),
-        child: CustomPaint(
-          painter: _FlowPainter(_flow, rounds: _rounds, online: widget.online, wire: Hue.accent, bad: Hue.coral),
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              _node(MapSpot.devices, Icons.devices, tr('裝置'), widget.devices),
-              _node(MapSpot.router, Icons.router_outlined, tr('路由器'), widget.router, size: 92, bad: widget.trouble),
-              _node(MapSpot.internet, Icons.public, tr('互聯網'), widget.internet, bad: !widget.online),
-            ],
-          ),
+        child: LayoutBuilder(
+          builder: (_, box) {
+            final width = math.min(112.0, box.maxWidth / 3);
+            return CustomPaint(
+              painter: _FlowPainter(_flow, rounds: _rounds, online: widget.online, wire: Hue.accent, bad: Hue.coral, side: width / 2),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  _node(MapSpot.devices, Icons.devices, tr('裝置'), widget.devices, width: width),
+                  _node(MapSpot.router, Icons.router_outlined, tr('路由器'), widget.router, width: width, size: 92, bad: widget.trouble),
+                  _node(MapSpot.internet, Icons.public, tr('互聯網'), widget.internet, width: width, bad: !widget.online),
+                ],
+              ),
+            );
+          },
         ),
       ),
     ),
@@ -136,21 +144,24 @@ class _RouterMapState extends State<RouterMap> with SingleTickerProviderStateMix
 }
 
 class _FlowPainter extends CustomPainter {
-  _FlowPainter(this.flow, {required this.rounds, required this.online, required this.wire, required this.bad}) : super(repaint: flow);
+  _FlowPainter(this.flow, {required this.rounds, required this.online, required this.wire, required this.bad, required this.side}) : super(repaint: flow);
   final AnimationController flow;
   final int rounds;
   final bool online;
   final Color wire, bad;
 
+  /// The middle of the outer circles, from the edge.
+  final double side;
+
   @override
   void paint(Canvas canvas, Size size) {
-    const y = 46.0, side = 56.0;
+    const y = 46.0;
     final mid = size.width / 2;
     final line = Paint()
       ..color = wire.withValues(alpha: .45)
       ..strokeWidth = 1.8;
     // The circles are painted over the ends.
-    canvas.drawLine(const Offset(side, y), Offset(mid, y), line);
+    canvas.drawLine(Offset(side, y), Offset(mid, y), line);
     if (online) {
       canvas.drawLine(Offset(mid, y), Offset(size.width - side, y), line);
     } else {
@@ -172,7 +183,7 @@ class _FlowPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_FlowPainter old) => old.online != online || old.wire != wire;
+  bool shouldRepaint(_FlowPainter old) => old.online != online || old.wire != wire || old.side != side;
 }
 
 /// The devices around the router: a full line is a cable, a dashed one Wi-Fi.
@@ -217,17 +228,12 @@ class DeviceOrbit extends StatelessWidget {
           child: Stack(
             children: [
               Positioned.fill(
-                child: CustomPaint(
-                  painter: _SpokePainter(centre, [for (final (i, d) in shown.indexed) (at(i), d.onWifi, d.online)], Hue.accent),
-                ),
+                child: CustomPaint(painter: _SpokePainter(centre, [for (final (i, d) in shown.indexed) (at(i), d.onWifi, d.online)], Hue.accent)),
               ),
               Positioned.fromRect(
                 rect: Rect.fromCircle(center: centre, radius: 40),
                 child: DecoratedBox(
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    color: Hue.fill,
-                  ),
+                  decoration: BoxDecoration(shape: BoxShape.circle, color: Hue.fill),
                   child: const Icon(Icons.router_outlined, size: 38, color: Hue.onFill),
                 ),
               ),
@@ -320,7 +326,8 @@ class OrbitLegend extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final style = Theme.of(context).textTheme.bodySmall?.copyWith(color: Hue.muted);
-    Widget line(bool wifi) => CustomPaint(size: const Size(30, 10), painter: _SpokePainter(const Offset(0, 5), [(const Offset(30, 5), wifi, true)], Hue.accent));
+    Widget line(bool wifi) =>
+        CustomPaint(size: const Size(30, 10), painter: _SpokePainter(const Offset(0, 5), [(const Offset(30, 5), wifi, true)], Hue.accent));
     return Row(
       mainAxisAlignment: MainAxisAlignment.center,
       children: [

@@ -205,21 +205,21 @@ bypass_now() {
 # Every 12 hours, and at once after the address changed. True: it is another
 # country than before.
 region_refresh() { # [force]
-	st=$(ubus call network.interface.wan status 2>/dev/null)
-	addr=$(echo "$st" | jsonfilter -e '@["ipv4-address"][0].address' 2>/dev/null)
-	was="" at=0 old=""
-	[ -f "$REGION_FILE" ] && read -r was at old < "$REGION_FILE"
-	now=$(date +%s)
-	[ "$1" = force ] || [ "$addr" != "$old" ] || [ $((now - ${at:-0})) -gt 43200 ] || return 1
+	r_st=$(ubus call network.interface.wan status 2>/dev/null)
+	r_addr=$(echo "$r_st" | jsonfilter -e '@["ipv4-address"][0].address' 2>/dev/null)
+	r_was="" r_at=0 r_old=""
+	[ -f "$REGION_FILE" ] && read -r r_was r_at r_old < "$REGION_FILE"
+	r_now=$(date +%s)
+	[ "$1" = force ] || [ "$r_addr" != "$r_old" ] || [ $((r_now - ${r_at:-0})) -gt 43200 ] || return 1
 	# Not more than one try in ten minutes where it cannot be asked.
 	mkdir -p "$RUN"
-	[ "$1" = force ] || [ $((now - $(cat "$RUN/region_try" 2>/dev/null || echo 0))) -gt 600 ] || return 1
-	echo "$now" > "$RUN/region_try"
+	[ "$1" = force ] || [ $((r_now - $(cat "$RUN/region_try" 2>/dev/null || echo 0))) -gt 600 ] || return 1
+	echo "$r_now" > "$RUN/region_try"
 	for u in $REGION_LOOKUP; do
-		cc=$(around -4 -fsS -m 6 "$u" 2>/dev/null | sed -n 's/^loc=\([A-Z][A-Z]\)$/\1/p')
-		[ -n "$cc" ] || continue
-		echo "$cc $now $addr" > "$REGION_FILE"
-		[ "$cc" != "$was" ]; return
+		r_cc=$(around -4 -fsS -m 6 "$u" 2>/dev/null | sed -n 's/^loc=\([A-Z][A-Z]\)$/\1/p')
+		[ -n "$r_cc" ] || continue
+		echo "$r_cc $r_now $r_addr" > "$REGION_FILE"
+		[ "$r_cc" != "$r_was" ]; return
 	done
 	return 1
 }
@@ -543,10 +543,10 @@ cmd_check() { # [quiet]
 	[ "$ENABLED" = 0 ] && exit 0
 	# Moved into or out of mainland China: other rules.
 	if [ "$1" = quiet ]; then
-		bypass_now && was=1 || was=0
+		bypass_now && before=1 || before=0
 		region_refresh
-		bypass_now && now=1 || now=0
-		[ $was = $now ] || cmd_update force
+		bypass_now && after=1 || after=0
+		[ $before = $after ] || cmd_update force
 	fi
 	running || { cmd_update; return; }
 	mkdir -p "$RUN"

@@ -33,6 +33,11 @@ class NodeInfo {
         'hysteria2': 'Hysteria2',
         'shadowsocks': 'Shadowsocks',
         'vmess-ws': 'VMess-WS',
+        'vless': 'VLESS',
+        'vmess': 'VMess',
+        'trojan': 'Trojan',
+        'tuic': 'TUIC',
+        'anytls': 'AnyTLS',
         'wireguard': 'WireGuard',
         'openvpn': 'OpenVPN',
       }[p] ??

@@ -201,10 +201,12 @@ Future<bool> pickExit(
   required Future<List<HopExit>> Function() load,
   required String? current,
   required Future<HopExit?> Function(String id) save,
+  String Function(int countries)? title,
+  bool optional = true,
 }) async {
   final messenger = ScaffoldMessenger.maybeOf(context);
   void say(String m, {bool bad = false}) => messenger?.showSnackBar(SnackBar(content: Text(m), backgroundColor: bad ? Hue.coral : null));
-  final World? world = await World.load().then<World?>((w) => w, onError: (_) => null);
+  final World? world = World.loaded ?? await World.load().then<World?>((w) => w, onError: (_) => null);
   String countryName(String? code) => code == null ? '' : world?.countryName(Spot(country: code)) ?? code;
   String label(HopExit? e) => hopExitLabel(e, e?.country == null ? null : countryName(e!.country));
   List<HopExit> list;
@@ -217,7 +219,8 @@ Future<bool> pickExit(
   if (!context.mounted) return false;
   final id = await Navigator.of(context).push<String>(
     MaterialPageRoute(
-      builder: (_) => _ExitPicker(exits: list, current: current, label: label, countryName: countryName),
+      builder: (_) =>
+          _ExitPicker(exits: list, current: current, label: label, countryName: countryName, title: title ?? (n) => tr('選擇出口國家（{}）', [n]), optional: optional),
     ),
   );
   if (id == null) return false;
@@ -239,7 +242,11 @@ Future<bool> pickExit(
 /// country picks its least busy server, or opens to show its cities.
 /// Searching lists matching cities directly.
 class _ExitPicker extends StatefulWidget {
-  const _ExitPicker({required this.exits, required this.current, required this.label, required this.countryName});
+  const _ExitPicker({required this.exits, required this.current, required this.label, required this.countryName, required this.title, required this.optional});
+  final String Function(int countries) title;
+
+  /// "None" can be picked too.
+  final bool optional;
   final List<HopExit> exits;
   final String? current;
   final String Function(HopExit?) label;
@@ -300,8 +307,8 @@ class _ExitPickerState extends State<_ExitPicker> {
     final t = Theme.of(context).textTheme;
     return Scaffold(
       appBar: AppBar(
-        title: Text(tr('選擇出口國家（{}）', [_byCountry.length])),
-        actions: [if (widget.current != null) TextButton(onPressed: () => Navigator.pop(context, ''), child: Text(tr('取消多跳')))],
+        title: Text(widget.title(_byCountry.length)),
+        actions: [if (widget.optional && widget.current != null) TextButton(onPressed: () => Navigator.pop(context, ''), child: Text(tr('取消多跳')))],
       ),
       body: Column(
         children: [

@@ -6,6 +6,7 @@ import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
 import 'package:path_provider/path_provider.dart';
 
+import 'core/device_kind.dart';
 import 'i18n.dart';
 
 /// A VPN-HUB OpenWrt client router seen on the local network.
@@ -114,6 +115,12 @@ class LanDevice {
   /// usage (3.6 or later).
   final Map<String, dynamic> raw;
 
+  /// What it is, by its name: phone, tablet, computer, nas, tv…
+  late final String kind = deviceKind('$name $hostname'.trim(), mac);
+
+  /// On the router's Wi-Fi rather than a cable (4.0 or later).
+  bool get onWifi => raw['wifi'] != null;
+
   bool get paused => raw['paused'] == true;
 
   /// Offline right now by the pause or the schedule.
@@ -170,7 +177,8 @@ class RouterException implements Exception {
   final String message;
   final int status;
 
-  /// `pin`: another certificate than the one paired with.
+  /// `pin`: another certificate than the one paired with; `login`: the
+  /// OpenVPN file wants a user name and a password.
   final String? code;
   @override
   String toString() => message;
@@ -355,8 +363,8 @@ class RouterClient {
   Future<dynamic> _call(String method, String op, [Object? body, Duration timeout = const Duration(seconds: 6)]) async {
     await _upgradeToTls();
     final (status, data) = await _request(method, router.host, op, body: body, token: router.token, pin: router.pin, timeout: timeout);
-    if (status >= 300) throw RouterException(_error(status, data), status: status);
-    return const {'services', 'diagnose', 'notices', 'ddns', 'import', 'upgrade', 'hop', 'system'}.contains(op) ? _words(data) : data;
+    if (status >= 300) throw RouterException(_error(status, data), status: status, code: data is Map ? data['need'] as String? : null);
+    return const {'services', 'diagnose', 'notices', 'ddns', 'import', 'upgrade', 'hop', 'system', 'vpn'}.contains(op) ? _words(data) : data;
   }
 
   /// The router writes in Traditional Chinese: its own texts in the
@@ -390,7 +398,7 @@ class RouterClient {
       'restore',
       'notices',
     },
-    ...{'password', 'reset', 'import', 'setup', 'setup_wan', 'setup_finish'},
+    ...{'password', 'reset', 'import', 'vpn', 'setup', 'setup_wan', 'setup_finish'},
   };
 
   Future<Map<String, dynamic>> get(String op) async => (await _call('GET', op, null, const Duration(seconds: 20))) as Map<String, dynamic>;
@@ -401,6 +409,34 @@ class RouterClient {
   /// `vpnhub-client status --json` of the router.
   Future<Map<String, dynamic>> status() async => (await _call('GET', 'status')) as Map<String, dynamic>;
   Future<void> check() => _call('POST', 'check');
+
+  /// Is there a VPN on this router: a hub's, or one of its own?
+  static bool hasVpn(Map<String, dynamic>? s) => s?['configured'] as bool? ?? (s?['hub'] as String? ?? '').isNotEmpty;
+
+  /// Known to be outside mainland China, where the rules for its sites are
+  /// of no use.
+  static bool abroad(Map<String, dynamic>? s) => !const {'', 'CN'}.contains(s?['region'] as String? ?? '');
+
+  /// Sends a change of the router's VPN ([op] `import` or `vpn`) and waits
+  /// until the router has tried it. It keeps the old one when it fails.
+  Future<void> changeVpn(String op, Map<String, Object?> body) async {
+    var j = await post(op, body);
+    if (op == 'vpn') j = {'state': 'running'};
+    for (var i = 0; i < 60 && j['state'] == 'running'; i++) {
+      await Future<void>.delayed(const Duration(seconds: 2));
+      try {
+        j = await get('import');
+      } on RouterException {
+        rethrow;
+      } catch (_) {
+        // The router's network restarts with the VPN.
+      }
+    }
+    if (j['state'] != 'done') throw RouterException((j['error'] as String?)?.isNotEmpty == true ? j['error'] as String : tr('導入未完成，請稍後再看'));
+  }
+
+  /// The places the router's own VPN [id] has.
+  Future<List<Map<String, dynamic>>> vpnPlaces(String id) async => ((await post('vpn', {'places': id}))['places'] as List).cast<Map<String, dynamic>>();
   Future<void> update() => _call('POST', 'update');
   Future<void> select(String node) => _call('POST', 'select', {'node': node});
   Future<void> settings(Map<String, Object> values) => _call('POST', 'settings', values);

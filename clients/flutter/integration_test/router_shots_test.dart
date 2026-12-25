@@ -12,9 +12,11 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:vpnhub/controller.dart';
 import 'package:vpnhub/router_client.dart';
 import 'package:vpnhub/ui/plat.dart';
+import 'package:vpnhub/ui/router_map.dart';
 import 'package:vpnhub/ui/router_more.dart';
 import 'package:vpnhub/ui/router_page.dart';
 import 'package:vpnhub/ui/router_setup.dart';
+import 'package:vpnhub/ui/router_vpn.dart';
 import 'package:vpnhub/ui/router_wifi.dart';
 import 'package:vpnhub/ui/settings_kit.dart';
 import 'package:vpnhub/ui/theme.dart';
@@ -36,8 +38,8 @@ void main() {
     final api = RouterClient(demoRouter);
     final key = GlobalKey();
 
-    Future<void> shot(String name, Widget page, {double height = 860, bool setup = false, Future<void> Function()? then}) async {
-      fakeRouter(demoAnswers(setup: setup));
+    Future<void> shot(String name, Widget page, {double height = 860, bool setup = false, String vpn = 'hub', Future<void> Function()? then}) async {
+      fakeRouter(demoAnswers(setup: setup, vpn: vpn, region: vpn == 'own' ? 'HK' : 'CN'));
       for (final mode in Brightness.values) {
         screenshotMode = mode;
         final size = Size(400, height);
@@ -77,6 +79,30 @@ void main() {
     for (final (i, n) in ['overview', 'general', 'advanced'].indexed) {
       await shot('router-$n', RouterPage(key: ValueKey(n), controller: c, router: demoRouter, tab: i));
     }
+    for (final spot in [MapSpot.devices, MapSpot.internet]) {
+      await shot('router-${spot.name}', RouterPage(key: ValueKey(spot), controller: c, router: demoRouter, spot: spot));
+    }
+    await shot(
+      'router-none',
+      RouterPage(controller: c, router: demoRouter),
+      vpn: '',
+    );
+    await shot(
+      'router-own',
+      RouterPage(controller: c, router: demoRouter),
+      vpn: 'own',
+    );
+    await shot(
+      'router-own-advanced',
+      RouterPage(controller: c, router: demoRouter, tab: 2),
+      vpn: 'own',
+    );
+    await shot(
+      'router-vpns',
+      RouterVpnPage(controller: c, api: api, status: const {}),
+      vpn: 'own',
+    );
+    await shot('router-add', AddVpnPage(controller: c, api: api));
     await shot('router-wifi', WifiPage(api: api));
     await shot('router-wan', WanPage(api: api));
     await shot('router-ports', PortsPage(api: api, devices: const []));

@@ -419,7 +419,9 @@ def rules():
         rt('ucode /usr/share/vpnhub-client/compose.uc /tmp/p.json /tmp/o.json')
         if os.environ.get('SING_BOX'):
             rt('sing-box check -c /tmp/o.json')
-        return json.loads(rt('cat /tmp/o.json'))['route']['rules']
+        r = json.loads(rt('cat /tmp/o.json'))['route']['rules']
+        eq((r[0]['inbound'], r[0]['outbound']), (['around'], 'direct'), 'the router itself around the VPN')
+        return r[1:]
     n = len(compose())
     s = good('services', {'id': 'netflix', 'target': 'direct'})['services'][0]
     eq((s['id'], s['target']), ('netflix', 'direct'), 'service set')
@@ -723,7 +725,7 @@ def lines():
 
     # New connections to the hub's lines, by port.
     ns(WAN, 'nft', """table inet seen { set s { type inet_proto . inet_service; flags dynamic; counter; }
-chain c { type filter hook prerouting priority -150; ip saddr 203.0.113.2 th dport != { 53, 80, 8443 } ct state new add @s { meta l4proto . th dport }
+chain c { type filter hook prerouting priority -150; ip saddr 203.0.113.2 th dport != { 53, 80, 8443 } ct state new meta l4proto { tcp, udp } add @s { meta l4proto . th dport }
 }
 set cut { type inet_service; flags interval; }
 chain x { type filter hook prerouting priority -140; th dport @cut drop
@@ -734,12 +736,15 @@ chain x { type filter hook prerouting priority -140; th dport @cut drop
         j = json.loads(ns(WAN, 'nft', '-j', 'list', 'set', 'inet', 'seen', 's'))
         ns(WAN, 'nft', 'flush', 'set', 'inet', 'seen', 's')
         got = [e['elem']['val']['concat'] for x in j['nftables'] for e in x.get('set', {}).get('elem', [])]
+        if os.environ.get("VERBOSE"): print("      seen", got)
         return sorted({port for _, port in got})
     vless = [o['server_port'] for o in p['outbounds'] if o['type'] == 'vless']
     due = lambda: rt('echo 0 > /tmp/vpnhub-client/next')
     due()
+    core = rt('pidof sing-box')
     vc('check quiet')
     vc('check quiet')
+    eq(rt('pidof sing-box'), core, 'a check does not restart the VPN')
     eq(seen(), vless[:1], 'only the line in use is tested')
 
     ns(WAN, 'nft', 'add', 'element', 'inet', 'seen', 'cut', '{ %s }' % ', '.join(map(str, vless)))

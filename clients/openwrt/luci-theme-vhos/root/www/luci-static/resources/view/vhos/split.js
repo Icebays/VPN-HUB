@@ -41,7 +41,7 @@ return view.extend({
 				kit.select(to, s.target, (v, el) => kit.api('services', { id: s.id, target: v }).then(() => { s.target = v; }, e => { el.value = s.target; kit.fail(e); })) ]))), '指定某個服務永遠經 VPN，或者永遠直接上網。'),
 			h('div', {}, [
 				kit.card('網域', [ domains('proxy', '永遠經 VPN'), domains('direct', '永遠直接'), hop ? domains('hop', '永遠經多跳') : null ], '子域名也包括在內，也可以填 IP 或網段。'),
-				kit.card('國內網站', kit.toggle('國內網站直接上網', st.bypass_cn, (v) => kit.api('settings', { bypass_cn: v }), '只影響用「分流」的裝置'))
+				kit.card('國內網站', kit.bypass(st, (v) => kit.api('settings', { bypass_cn: v })))
 			])
 		]));
 	},

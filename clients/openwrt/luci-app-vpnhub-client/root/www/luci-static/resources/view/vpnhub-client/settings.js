@@ -10,6 +10,10 @@
 function ddnsStatus() {
 	return fs.exec_direct('/usr/bin/vpnhub-client', [ 'ddns', 'status', '--json' ], 'json').catch(function() { return null; });
 }
+// The country of this router's broadband, '' when not known.
+function region() {
+	return fs.exec_direct('/usr/bin/vpnhub-client', [ 'status', '--json' ], 'json').then(function(s) { return s.region || ''; }).catch(function() { return ''; });
+}
 function ago(ts) {
 	var m = Math.round((Date.now() / 1000 - ts) / 60);
 	if (m < 1) return '剛剛';
@@ -31,9 +35,10 @@ function ddnsText(st) {
 }
 
 return view.extend({
-	load: function() { return ddnsStatus(); },
+	load: function() { return Promise.all([ ddnsStatus(), region() ]); },
 
-	render: function(ddns) {
+	render: function(data) {
+		var ddns = data[0], away = data[1] && data[1] != 'CN';
 		var m = new form.Map('vpnhub_client', 'VPN-HUB 客戶端設定',
 			'訂閱在「狀態」頁匯入。修改「國內網站直連」會重新下載設定並重啟連接。');
 		var s = m.section(form.NamedSection, 'main', 'vpnhub');
@@ -61,8 +66,9 @@ return view.extend({
 		o.default = '1';
 		o.rmempty = false;
 
-		o = s.option(form.Flag, 'bypass_cn', '國內網站直連', '中國大陸網站和 IP 不經過代理。');
+		o = s.option(form.Flag, 'bypass_cn', '國內網站直連', away ? '你不處於中國境內' : '中國大陸網站和 IP 不經過代理。');
 		o.default = '1';
+		o.readonly = away;
 		o.rmempty = false;
 
 		o = s.option(form.DummyValue, 'sub_url', '訂閱網址');

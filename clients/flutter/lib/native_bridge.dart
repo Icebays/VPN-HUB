@@ -369,7 +369,7 @@ class NativeBridge {
         final (devices, rules, mode) = await r.lan();
         return {
           'devices': [
-            for (final d in devices) {...d.raw, 'label': d.label, 'mode': d.mode.name},
+            for (final d in devices) {...d.raw, 'label': d.label, 'mode': d.mode.name, 'kind': d.kind},
           ],
           'rules': rules.toJson(),
           'default_mode': mode?.name,
@@ -396,7 +396,12 @@ class NativeBridge {
       case 'profileLink':
         return c.linkOf(_profile(a['profile']));
       case 'importProfile':
-        return r.post('import', {'link': await c.linkOf(_profile(a['profile']))});
+        await r.changeVpn('import', {'link': await c.linkOf(_profile(a['profile']))});
+      // A change of the router's VPN, answered once it was tried.
+      case 'changeVpn':
+        await r.changeVpn(a['name'] == 'import' ? 'import' : 'vpn', (a['body'] as Map).cast<String, Object?>());
+      case 'vpnPlaces':
+        return _hop({'enabled': true, 'exits': await r.vpnPlaces(a['vpn'] as String)});
       case 'check':
         await r.check();
       case 'update':
