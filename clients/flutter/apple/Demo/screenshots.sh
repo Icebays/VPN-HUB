@@ -251,6 +251,8 @@ if use "$iphone"; then
   shoot router-none light stopped manage medium -router r1 -routerVpn none
   shoot router-own dark stopped manage medium -router r1 -routerVpn own
   shoot router-own-advanced light stopped manage medium -router r1 -routerVpn own -region HK -routerTab 2
+  shoot router-server light stopped manage medium -router r1 -routerVpn none -routerMode server
+  shoot router-mode dark stopped manage medium -router r1 -routerPage mode -toServer YES
   shoot router-vpns light stopped manage medium -router r1 -routerPage vpns
   shoot router-add light stopped manage medium -router r1 -routerPage add
   shoot router-add-surfshark light stopped manage medium -router r1 -routerPage add -vpnForm surfshark
@@ -333,6 +335,7 @@ macshot manage-dark dark stopped manage
 macshot server-light light stopped manage -server s1
 macshot router-dark dark stopped manage -router r1
 macshot router-devices light stopped manage -router r1 -routerSpot 0
+macshot router-mode light stopped manage -router r1 -routerPage mode -toServer YES
 macshot router-vpns light stopped manage -router r1 -routerPage vpns
 macshot router-wifi light stopped manage -router r1 -routerPage wifi
 macshot hop-dark dark connected home -hop YES

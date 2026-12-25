@@ -255,7 +255,7 @@ struct PairRouterView: View {
 
 /// The pages behind the rows.
 enum RouterPage: String {
-    case wifi, guest, qr, wan, services, ports, ddns, vpns, password, reset, notices, backups, diagnose
+    case wifi, guest, qr, wan, services, ports, ddns, vpns, mode, password, reset, notices, backups, diagnose
 }
 
 /// A paired router: 總覽 (how it is), 一般 (what people change) and 進階.
@@ -323,6 +323,8 @@ struct RouterMainView: View {
     /// What the map shows; `-routerSpot N` in the demo.
     @State private var spot = MapSpot(rawValue: UserDefaults.standard.object(forKey: "routerSpot") == nil ? 1 : UserDefaults.standard.integer(forKey: "routerSpot")) ?? .router
     @State private var device: LanDevice?
+    /// As a server: how it is.
+    @State private var server: RouterMode?
     @State private var addingVpn = false
     @State private var moving = false
     /// The router is trying another place.
@@ -483,6 +485,9 @@ struct RouterMainView: View {
 
     // MARK: What the router has
 
+    /// A VPN-HUB server; it is that or a client, one at a time.
+    private var isServer: Bool { status?["mode"] as? String == "server" }
+
     /// A VPN: a hub's, or one of the router's own.
     private var hasVpn: Bool {
         status?["configured"] as? Bool ?? !(status?["hub"] as? String ?? "").isEmpty
@@ -531,6 +536,7 @@ struct RouterMainView: View {
         case .ports: RouterPortsView(routerID: routerID, devices: devices)
         case .ddns: RouterDdnsView(routerID: routerID)
         case .vpns: RouterVpnView(routerID: routerID)
+        case .mode: RouterModeView(routerID: routerID)
         case .password: RouterPasswordView(routerID: routerID)
         case .reset: RouterResetView(routerID: routerID, name: name)
         case .notices: RouterNoticesView(routerID: routerID)
@@ -564,7 +570,7 @@ struct RouterMainView: View {
                 RouterMap(
                     picked: $spot,
                     devices: L("\(devices.filter(\.online).count) 部在線"),
-                    router: hasVpn ? "VPN \(cond.0)" : L("已開機 \(spanText(int(sys["uptime"])))"),
+                    router: hasVpn ? "VPN \(cond.0)" : isServer ? L("伺服器") : L("已開機 \(spanText(int(sys["uptime"])))"),
                     internet: wanText(w),
                     online: w["up"] as? Bool == true,
                     trouble: hasVpn && cond.1 == .red
@@ -605,7 +611,9 @@ struct RouterMainView: View {
     /// The VPN, or the one way to add one.
     @ViewBuilder
     private func vpnNow(_ s: [String: Any]) -> some View {
-        if hasVpn {
+        if isServer {
+            RouterServerSection(mode: server)
+        } else if hasVpn {
             let enabled = s["enabled"] as? Bool != false
             let cond = condition(s)
             Section {
@@ -903,6 +911,7 @@ struct RouterMainView: View {
         }
         if hasVpn { vpnSection(s) }
         Section(L("系統")) {
+            if let m = s["mode"] as? String { link(L("這部路由器用作"), .mode, value: modeName(m)) }
             if sys != nil {
                 link(L("通知"), .notices)
                 link(L("備份"), .backups)
@@ -1013,6 +1022,7 @@ struct RouterMainView: View {
                     old = true
                 } catch {}
             }
+            if s?["mode"] as? String == "server", let m = try? await model.routerGet(routerID, "mode") { server = RouterMode(m) }
             status = s
             error = nil
             // Older routers have no LAN API: keep the page without it.

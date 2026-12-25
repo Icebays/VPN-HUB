@@ -29,19 +29,19 @@ sh -c "$(wget -qO- https://raw.githubusercontent.com/icebays/vpn-hub/main/client
 
 在路由器執行 `. /etc/openwrt_release; echo $DISTRIB_ARCH` 查 CPU，在電腦下載對應的檔案。OpenWrt 24.10 或更舊（opkg）和 25.12 或更新（apk）都用同一個檔案。
 
-| `DISTRIB_ARCH` 開頭 | 路由器當客戶端（全屋翻牆） | 路由器當伺服器 |
-|---|---|---|
-| `x86_64` | [VPN-HUB-Client-OpenWrt-amd64](https://github.com/icebays/vpn-hub/releases/download/files-@TAG@/VPN-HUB-Client-OpenWrt-amd64.tar.gz) | [VPN-HUB-Server-OpenWrt-amd64](https://github.com/icebays/vpn-hub/releases/download/files-@TAG@/VPN-HUB-Server-OpenWrt-amd64.tar.gz) |
-| `aarch64_` | [VPN-HUB-Client-OpenWrt-arm64](https://github.com/icebays/vpn-hub/releases/download/files-@TAG@/VPN-HUB-Client-OpenWrt-arm64.tar.gz) | [VPN-HUB-Server-OpenWrt-arm64](https://github.com/icebays/vpn-hub/releases/download/files-@TAG@/VPN-HUB-Server-OpenWrt-arm64.tar.gz) |
-| `arm_cortex-a7`、`arm_cortex-a9`、`arm_cortex-a15` 等 | [VPN-HUB-Client-OpenWrt-armv7](https://github.com/icebays/vpn-hub/releases/download/files-@TAG@/VPN-HUB-Client-OpenWrt-armv7.tar.gz) | [VPN-HUB-Server-OpenWrt-armv7](https://github.com/icebays/vpn-hub/releases/download/files-@TAG@/VPN-HUB-Server-OpenWrt-armv7.tar.gz) |
-| `mipsel_` | [VPN-HUB-Client-OpenWrt-mipsle-softfloat](https://github.com/icebays/vpn-hub/releases/download/files-@TAG@/VPN-HUB-Client-OpenWrt-mipsle-softfloat.tar.gz) | [VPN-HUB-Server-OpenWrt-mipsle-softfloat](https://github.com/icebays/vpn-hub/releases/download/files-@TAG@/VPN-HUB-Server-OpenWrt-mipsle-softfloat.tar.gz) |
-| `mips_` | [VPN-HUB-Client-OpenWrt-mips-softfloat](https://github.com/icebays/vpn-hub/releases/download/files-@TAG@/VPN-HUB-Client-OpenWrt-mips-softfloat.tar.gz) | [VPN-HUB-Server-OpenWrt-mips-softfloat](https://github.com/icebays/vpn-hub/releases/download/files-@TAG@/VPN-HUB-Server-OpenWrt-mips-softfloat.tar.gz) |
+| `DISTRIB_ARCH` 開頭 | 安裝包（客戶端和伺服器都在內） |
+|---|---|
+| `x86_64` | [VPN-HUB-OpenWrt-amd64](https://github.com/icebays/vpn-hub/releases/download/files-@TAG@/VPN-HUB-OpenWrt-amd64.tar.gz) |
+| `aarch64_` | [VPN-HUB-OpenWrt-arm64](https://github.com/icebays/vpn-hub/releases/download/files-@TAG@/VPN-HUB-OpenWrt-arm64.tar.gz) |
+| `arm_cortex-a7`、`arm_cortex-a9`、`arm_cortex-a15` 等 | [VPN-HUB-OpenWrt-armv7](https://github.com/icebays/vpn-hub/releases/download/files-@TAG@/VPN-HUB-OpenWrt-armv7.tar.gz) |
+| `mipsel_` | [VPN-HUB-OpenWrt-mipsle-softfloat](https://github.com/icebays/vpn-hub/releases/download/files-@TAG@/VPN-HUB-OpenWrt-mipsle-softfloat.tar.gz) |
+| `mips_` | [VPN-HUB-OpenWrt-mips-softfloat](https://github.com/icebays/vpn-hub/releases/download/files-@TAG@/VPN-HUB-OpenWrt-mips-softfloat.tar.gz) |
 
 上載到路由器 `/tmp`，解壓後按檔案內的 `使用方法.txt` 安裝：
 
 ```sh
-cd /tmp && tar -xzf VPN-HUB-Client-OpenWrt-arm64.tar.gz
-sh VPN-HUB-Client-OpenWrt-arm64/install.sh 'vpnhub://import?...'
+cd /tmp && tar -xzf VPN-HUB-OpenWrt-arm64.tar.gz
+sh VPN-HUB-OpenWrt-arm64/install.sh 'vpnhub://import?...'
 ```
 
 </details>

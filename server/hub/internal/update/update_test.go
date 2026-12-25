@@ -114,7 +114,7 @@ func TestCheckAndInstall(t *testing.T) {
 	if st.Latest != "v1.2.9" || st.Kind != Hotfix || st.Notes != "fix" {
 		t.Fatalf("status %+v", st)
 	}
-	if err := u.Apply(context.Background()); err != nil {
+	if err := u.Apply(context.Background(), ""); err != nil {
 		t.Fatal(err)
 	}
 	select {
@@ -135,7 +135,7 @@ func TestCheckAndInstall(t *testing.T) {
 	}
 	sums = "0000  " + AssetName() + "\n"
 	u.st.State = "idle"
-	if err := u.Apply(context.Background()); err == nil {
+	if err := u.Apply(context.Background(), ""); err == nil {
 		t.Fatal("tampered archive accepted")
 	}
 	if b, _ := os.ReadFile(exe); string(b) != "old" {
@@ -148,7 +148,7 @@ func TestCheckAndInstall(t *testing.T) {
 	saved := filepath.Join(dir, "data", "bin", "vpnhub")
 	exePath = func() (string, error) { return saved, nil }
 	u.st.State = "idle"
-	if err := u.Apply(context.Background()); err != nil {
+	if err := u.Apply(context.Background(), ""); err != nil {
 		t.Fatal(err)
 	}
 	if b, _ := os.ReadFile(saved); !bytes.Equal(b, bin) {
@@ -247,5 +247,53 @@ func TestInstallLegacyName(t *testing.T) {
 	}
 	if b, _ := os.ReadFile(exe); !bytes.Equal(b, bin) {
 		t.Fatalf("got %q", b)
+	}
+}
+
+// Any newer release can be picked, never the same or an older one.
+func TestPickVersion(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewEncoder(w).Encode([]map[string]any{
+			{"tag_name": "v1.2.4", "body": "four"}, {"tag_name": "v1.3.0"}, {"tag_name": "files-v1.3.0", "prerelease": true},
+			{"tag_name": "v1.4.0-rc1", "prerelease": true}, {"tag_name": "v1.2.3"}, {"tag_name": "v1.2.10"}, {"tag_name": "v1.1.0"}, {"tag_name": "v9.0.0", "draft": true},
+		})
+	}))
+	defer srv.Close()
+	set := core.UpdateSettings{Repo: "o/r"}
+	u := New("v1.2.3", func() core.UpdateSettings { return set }, nil)
+	u.API = srv.URL
+	st, err := u.Check(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := ""
+	for _, v := range st.Versions {
+		got += v.Tag + " " + v.Kind + ","
+	}
+	if got != "v1.3.0 major,v1.2.10 hotfix,v1.2.4 hotfix," || st.Versions[2].Notes != "four" {
+		t.Fatalf("versions %s", got)
+	}
+	for _, c := range []struct{ in, tag, skip string }{
+		{"", "v1.3.0", ""}, {"v1.3.0", "v1.3.0", ""}, {"v1.2.10", "v1.2.10", "v1.3.0"}, {"1.2.4", "v1.2.4", "v1.3.0"},
+	} {
+		if tag, skip, err := u.Pick(c.in); err != nil || tag != c.tag || skip != c.skip {
+			t.Errorf("Pick(%q) = %s, %s, %v", c.in, tag, skip, err)
+		}
+	}
+	for _, bad := range []string{"v1.2.3", "v1.2.2", "v1.1.0", "v0.9.0", "v1.4.0-rc1", "v9.0.0", "files-v1.3.0", "../x"} {
+		if tag, _, err := u.Pick(bad); err == nil {
+			t.Errorf("Pick(%q) = %s", bad, tag)
+		}
+		u.st.CanApply = true
+		if err := u.Apply(context.Background(), bad); err == nil {
+			t.Errorf("Apply(%q) accepted", bad)
+		}
+	}
+	// A release passed over stays so until a newer one is out.
+	for skip, want := range map[string]string{"": "", "v1.2.10": "", "v1.3.0": "v1.3.0"} {
+		set.Skip = skip
+		if st := u.Status(); st.Skip != want {
+			t.Errorf("skip %q: %q", skip, st.Skip)
+		}
 	}
 }

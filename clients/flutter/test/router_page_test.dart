@@ -110,6 +110,46 @@ void main() {
     await leave(t);
   });
 
+  testWidgets('client or server: one at a time', (t) async {
+    fakeRouter(demoAnswers(), log);
+    await show(t, RouterPage(controller: c, router: demoRouter));
+    await open(t, '進階');
+    await open(t, '這部路由器用作');
+    expect(find.text('更改'), findsNothing);
+    await open(t, '伺服器');
+    await t.tap(find.text('更改'));
+    await t.pumpAndSettle();
+    expect(find.text('管理密碼最少 8 個字'), findsOneWidget);
+    await t.enterText(find.byType(TextField).last, 'a password');
+    await t.tap(find.text('更改'));
+    await t.pumpAndSettle();
+    await t.tap(find.descendant(of: find.byType(AlertDialog), matching: find.text('更改')));
+    await t.pumpAndSettle();
+    expect(log.last.$1, 'mode');
+    expect(log.last.$2, {'mode': 'server', 'host': 'home.example.com', 'password': 'a password'});
+    expect(find.text('這部路由器現在是伺服器'), findsOneWidget);
+    await leave(t);
+
+    // A server: its own card, nothing about a VPN; back to a client.
+    log.clear();
+    fakeRouter(demoAnswers(vpn: '', mode: 'server'), log);
+    await show(t, RouterPage(controller: c, router: demoRouter));
+    for (final x in ['home.example.com', '管理面板', '運行中']) {
+      expect(find.text(x), findsOneWidget, reason: x);
+    }
+    expect(find.text('加入 VPN'), findsNothing);
+    await open(t, '進階');
+    await open(t, '這部路由器用作');
+    await open(t, '客戶端');
+    expect(find.byType(TextField), findsNothing);
+    await t.tap(find.text('更改'));
+    await t.pumpAndSettle();
+    await t.tap(find.descendant(of: find.byType(AlertDialog), matching: find.text('更改')));
+    await t.pumpAndSettle();
+    expect(log.last.$2, {'mode': 'client'});
+    await leave(t);
+  });
+
   testWidgets('a VPN of its own: added, moved to another place, used, removed', (t) async {
     fakeRouter(demoAnswers(vpn: 'own', region: 'HK'), log);
     await show(t, RouterPage(controller: c, router: demoRouter));

@@ -564,7 +564,7 @@ jobs:
             cpu=${f#artifacts/vpnhub-linux-}
             mv "$f" "files/VPN-HUB-Server-Linux-$cpu"
           done
-          mv artifacts/VPN-HUB-*-OpenWrt-*.tar.gz files/
+          mv artifacts/VPN-HUB-*OpenWrt-*.tar.gz files/
           leftover=$(ls artifacts)
           if [ -n "$leftover" ]; then echo "unexpected files: $leftover"; exit 1; fi
           { (cd apps && sha256sum -- *); (cd files && sha256sum -- *); } > "$RUNNER_TEMP/SHA256SUMS"

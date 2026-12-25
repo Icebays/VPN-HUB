@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/services.dart';
+import 'package:url_launcher/url_launcher.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../controller.dart';
@@ -330,6 +331,9 @@ class _ServerPageState extends State<ServerPage> with _Calls<ServerPage> {
   Map<String, dynamic>? _settings;
   Map<String, dynamic>? _update;
   String? _updateNote;
+
+  /// The version to update to, when it is not the newest.
+  String? _version;
   String? _error;
   bool _working = false;
   Timer? _timer;
@@ -412,10 +416,14 @@ class _ServerPageState extends State<ServerPage> with _Calls<ServerPage> {
   }
 
   Future<void> _updateAction(String when) async {
-    if (when == 'now' && !await confirm(tr('現在更新伺服器？'), tr('服務會中斷幾秒，已連接的用戶會自動重連。'), tr('立即更新'))) return;
+    if (when == 'now' && !await confirm(_version == null ? tr('現在更新伺服器？') : tr('現在更新伺服器到 {}？', [_version]), tr('服務會中斷幾秒，已連接的用戶會自動重連。'), tr('立即更新'))) return;
     await act(
       () async {
-        final u = await api('POST', when == 'check' ? '/api/update/check' : '/api/update/apply', when == 'check' ? const {} : {'when': when});
+        final u = await api(
+          'POST',
+          when == 'check' ? '/api/update/check' : '/api/update/apply',
+          when == 'check' ? const {} : {'when': when, 'version': ?_version},
+        );
         if (mounted) setState(() => _update = u as Map<String, dynamic>?);
       },
       switch (when) {
@@ -702,6 +710,7 @@ class _ServerPageState extends State<ServerPage> with _Calls<ServerPage> {
                 Text(tr('目前版本 {}', [u['current'] ?? '']), style: t.bodySmall),
                 if (u['can_apply'] == false && u['kind'] != 'none' && u['reason'] != null) Text('${u['reason']}', style: t.bodySmall),
                 if ((u['error'] as String?)?.isNotEmpty == true) Text('${u['error']}', style: TextStyle(color: Hue.coral)),
+                ..._versions(u, t),
                 const SizedBox(height: 10),
                 Wrap(
                   spacing: 8,
@@ -711,7 +720,7 @@ class _ServerPageState extends State<ServerPage> with _Calls<ServerPage> {
                       FilledButton(onPressed: () => _updateAction('now'), child: Text(tr('立即更新'))),
                       if (u['scheduled_at'] != null && _time(u['scheduled_at']) != null)
                         OutlinedButton(onPressed: () => _updateAction('cancel'), child: Text(tr('取消排程')))
-                      else if (u['kind'] == 'major')
+                      else if ((_picked(u)?['kind'] ?? u['kind']) == 'major')
                         OutlinedButton(onPressed: () => _updateAction('tonight'), child: Text(tr('在維護時段更新'))),
                     ],
                     OutlinedButton(onPressed: () => _updateAction('check'), child: Text(tr('檢查更新'))),
@@ -776,9 +785,53 @@ class _ServerPageState extends State<ServerPage> with _Calls<ServerPage> {
     ]);
   }
 
+  static List<Map<String, dynamic>> _newer(Map<String, dynamic> u) => ((u['versions'] as List?) ?? const []).cast<Map<String, dynamic>>();
+
+  /// The version the buttons are about: picked, scheduled, or the newest.
+  Map<String, dynamic>? _picked(Map<String, dynamic> u) {
+    final all = _newer(u), want = _version ?? (u['scheduled_at'] == null ? null : u['target']);
+    return all.where((v) => v['tag'] == want).firstOrNull ?? all.firstOrNull;
+  }
+
+  /// Which version, when there is a choice. There is no way back to an old one.
+  List<Widget> _versions(Map<String, dynamic> u, TextTheme t) {
+    final all = _newer(u), v = _picked(u);
+    final busy = u['state'] == 'installing' || u['state'] == 'restarting';
+    if (v == null || busy) return const [];
+    return [
+      if (all.length > 1) ...[
+        const SizedBox(height: 6),
+        Row(
+          children: [
+            Expanded(child: Text(tr('要安裝的版本'))),
+            DropdownButton<String>(
+              value: v['tag'] as String,
+              items: [
+                for (final x in all) DropdownMenuItem(value: x['tag'] as String, child: Text(x == all.first ? tr('{}（最新）', [x['tag']]) : '${x['tag']}')),
+              ],
+              onChanged: (tag) => setState(() => _version = tag == all.first['tag'] ? null : tag),
+            ),
+          ],
+        ),
+        Text(tr('只可以更新到較新的版本，不可以裝回舊版。'), style: t.bodySmall),
+      ],
+      if (u['skip'] != null)
+        Padding(
+          padding: const EdgeInsets.only(top: 4),
+          child: Text(tr('{} 不會自動安裝，之後的新版本才會。', [u['latest']]), style: t.bodySmall),
+        ),
+      if ((v['url'] as String?)?.isNotEmpty == true)
+        TextButton(
+          style: TextButton.styleFrom(padding: EdgeInsets.zero),
+          onPressed: () => launchUrl(Uri.parse(v['url'] as String), mode: LaunchMode.externalApplication),
+          child: Text(tr('{} 有甚麼新東西', [v['tag']])),
+        ),
+    ];
+  }
+
   String _updateHead(Map<String, dynamic> u) {
-    if (u['state'] == 'installing') return tr('正在下載並安裝 {}…', [u['latest']]);
-    if (u['state'] == 'restarting') return tr('已安裝 {}，正在重新啟動…', [u['latest']]);
+    if (u['state'] == 'installing') return tr('正在下載並安裝 {}…', [u['target'] ?? u['latest']]);
+    if (u['state'] == 'restarting') return tr('已安裝 {}，正在重新啟動…', [u['target'] ?? u['latest']]);
     final kind = u['kind'];
     if (kind == null || kind == 'none') return u['latest'] == null ? tr('按「檢查更新」查看新版本') : tr('已是最新版本');
     return tr('{} {}可用', [u['latest'], kind == 'hotfix' ? tr('修正版') : tr('功能更新')]);

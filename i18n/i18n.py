@@ -186,7 +186,7 @@ def used():
     add(app, "services.json", [s["name"] for s in json.loads(read("clients/openwrt/files/services.json"))])
     add(app, "vpnhub-router-api", re.findall(r'fail "[^"]*" "([^"]*)"', re.sub(r"\$\{?\w+\}?", "{}", read("clients/openwrt/vpnhub-router-api"))))
     client = read("clients/openwrt/vpnhub-client")
-    add(app, "vpnhub-client", shell_texts(client, r'(?:err|errs|msg|DD_ERR)="'))
+    add(app, "vpnhub-client", shell_texts(client, r'(?:err|errs|msg|why|DD_ERR)="'))
     add(app, "vpnhub-client", shell_texts(client, r'(?:import_state failed|up_fail|try_lines) "'))
     client = re.sub(r"\$\{?\w+\}?", "{}", client)
     a = client.index("ddns_check_conf() {")

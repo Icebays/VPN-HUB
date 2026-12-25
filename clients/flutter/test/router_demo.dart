@@ -10,9 +10,30 @@ const _mac = '02:00:00:00:00:0';
 const _tokyo = {'id': 'jp-tok.example', 'country': 'JP', 'country_name': 'Japan', 'city': 'Tokyo'};
 
 /// [vpn]: `hub`, `own` (Surfshark on the router itself) or empty for none.
-Map<String, Object?> demoAnswers({bool setup = false, bool pending = false, String vpn = 'hub', String region = 'CN'}) => {
+Map<String, Object?> demoAnswers({
+  bool setup = false,
+  bool pending = false,
+  String vpn = 'hub',
+  String region = 'CN',
+  String mode = 'client',
+  bool serverSet = false,
+}) => {
   'hello': {'vpnhub_router': 1, 'id': 'r1', 'name': '客廳 OpenWrt', 'model': 'GL.iNet GL-MT6000', 'paired': true, 'configured': !setup, 'setup': setup},
+  'mode': {
+    'mode': mode,
+    'state': 'done',
+    'error': '',
+    'server': {
+      'ready': true,
+      'set': serverSet || mode == 'server',
+      'running': mode == 'server',
+      'host': 'home.example.com',
+      'panel': mode == 'server' ? 'https://home.example.com:8443/x/' : '',
+      'users': mode == 'server' ? 3 : 0,
+    },
+  },
   'status': {
+    'mode': mode,
     'enabled': true,
     'running': vpn != '',
     'configured': vpn != '',

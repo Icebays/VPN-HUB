@@ -410,6 +410,9 @@ class NativeBridge {
       // A change of the router's VPN, answered once it was tried.
       case 'changeVpn':
         await r.changeVpn(a['name'] == 'import' ? 'import' : 'vpn', (a['body'] as Map).cast<String, Object?>());
+      // Client or server, answered once it is.
+      case 'become':
+        await r.become(a['mode'] as String, host: a['host'] as String?, password: a['password'] as String?);
       case 'vpnPlaces':
         return _hop({'enabled': true, 'exits': await r.vpnPlaces(a['vpn'] as String)});
       case 'check':

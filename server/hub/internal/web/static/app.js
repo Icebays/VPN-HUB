@@ -587,6 +587,7 @@ async function showUser(id) {
 }
 
 // ---------- updates ----------
+let pickedVersion = ""; // empty: the newest
 function renderUpdate(u) {
   const box = $("#update-box");
   if (!box) return;
@@ -594,18 +595,25 @@ function renderUpdate(u) {
   const btn = (when, text, cls = "") => `<button class="btn sm ${cls}" type="button" data-update="${when}">${esc(text)}</button>`;
   const checked = u.checked_at && !String(u.checked_at).startsWith("0001") ? `上次檢查：${fmtAgo(u.checked_at)}` : "尚未檢查";
   let head, body = "", actions = btn("check", "檢查更新");
-  if (u.state === "installing") head = `正在下載並安裝 ${esc(u.latest)}…`;
-  else if (u.state === "restarting") head = `已安裝 ${esc(u.latest)}，正在重新啟動…`;
+  if (u.state === "installing") head = `正在下載並安裝 ${esc(u.target || u.latest)}…`;
+  else if (u.state === "restarting") head = `已安裝 ${esc(u.target || u.latest)}，正在重新啟動…`;
   else if (!u.kind || u.kind === "none") head = u.latest ? "已是最新版本" : "按「檢查更新」查看 GitHub 上的新版本";
   else {
-    head = `${esc(u.latest)} ${u.kind === "hotfix" ? "修正版" : "功能更新"}可用`;
-    if (u.notes) body = `<pre class="notes">${esc(u.notes.slice(0, 1200))}</pre>`;
-    if (u.url) body += `<a class="update-link" href="${esc(u.url)}" target="_blank" rel="noopener">在 GitHub 查看發佈說明</a>`;
+    const name = (k) => (k === "hotfix" ? "修正版" : "功能更新");
+    const all = u.versions || [];
+    const v = all.find((x) => x.tag === (pickedVersion || (u.scheduled_at && u.target))) || all[0] || u;
+    pickedVersion = v === all[0] ? "" : v.tag || "";
+    head = `${esc(u.latest)} ${name(u.kind)}可用`;
+    if (all.length > 1) body = `<label class="field">要安裝的版本<select id="update-version">${all.map((x, i) =>
+      `<option value="${esc(x.tag)}" ${x === v ? "selected" : ""}>${esc(x.tag)}，${name(x.kind)}，${esc(new Date(x.published_at).toLocaleDateString("zh-Hant"))}${i ? "" : "（最新）"}</option>`).join("")}</select><small>只可以更新到較新的版本，不可以裝回舊版。</small></label>`;
+    if (v.notes) body += `<pre class="notes">${esc(v.notes.slice(0, 1200))}</pre>`;
+    if (v.url) body += `<a class="update-link" href="${esc(v.url)}" target="_blank" rel="noopener">在 GitHub 查看發佈說明</a>`;
+    if (u.skip) body += `<p class="note">${esc(u.latest)} 不會自動安裝，之後的新版本才會。想裝的話，按下面的按鈕。</p>`;
     if (u.can_apply) {
       if (u.scheduled_at) {
-        head += `，將於 ${esc(fmtTime(u.scheduled_at))} 安裝`;
+        head += `，將於 ${esc(fmtTime(u.scheduled_at))} 安裝 ${esc(u.target || "")}`;
         actions = btn("now", "立即更新", "primary") + btn("cancel", "取消排程") + actions;
-      } else if (u.kind === "major") {
+      } else if (v.kind === "major") {
         actions = btn("tonight", `在維護時段更新（${esc((u.window || "").split("-")[0])}）`, "primary") + btn("now", "立即更新") + actions;
       } else {
         actions = btn("now", "立即更新", "primary") + actions;
@@ -616,13 +624,14 @@ function renderUpdate(u) {
   const err = u.error ? `<p class="note bad">${esc(u.error)}</p>` : "";
   box.innerHTML = `<div class="update-head"><b>${head}</b><span>目前版本 ${esc(u.current)}，${checked}</span></div>${body}${reason}${err}<div class="update-actions">${actions}</div>`;
   $$("[data-update]", box).forEach((b) => b.addEventListener("click", () => updateAction(b.dataset.update, b)));
+  $("#update-version", box)?.addEventListener("change", (e) => { pickedVersion = e.target.value; renderUpdate(u); $("#update-version").focus(); });
   if (u.state === "restarting") waitForRestart(u.current);
 }
 async function updateAction(when, b) {
-  if (when === "now" && !(await ask("現在更新？", "服務會中斷幾秒，已連接的用戶會自動重連。", "立即更新"))) return;
+  if (when === "now" && !(await ask(pickedVersion ? `現在更新到 ${pickedVersion}？` : "現在更新？", "服務會中斷幾秒，已連接的用戶會自動重連。", "立即更新"))) return;
   b.disabled = true;
   try {
-    const u = when === "check" ? await api("POST", "update/check") : await api("POST", "update/apply", { when });
+    const u = when === "check" ? await api("POST", "update/check") : await api("POST", "update/apply", { when, version: pickedVersion });
     renderUpdate(u);
     if (when === "tonight") toast("已排程，將在維護時段安裝");
     if (when === "cancel") toast("已取消排程");

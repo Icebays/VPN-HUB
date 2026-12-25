@@ -20,7 +20,9 @@ public final class DemoBackend: Backend {
     private var lanRouter = true
     /// `-setup YES`: the router is new.
     private let setup = UserDefaults.standard.bool(forKey: "setup")
+    /// `-routerMode server`: the router is a server.
     /// `-routerVpn own` or `none`: the router's VPN, a hub's by default.
+    private let routerMode = UserDefaults.standard.string(forKey: "routerMode") ?? "client"
     private let routerVpn = UserDefaults.standard.string(forKey: "routerVpn") ?? "hub"
     /// `-region HK`: where the router is.
     private let region = UserDefaults.standard.string(forKey: "region") ?? "CN"
@@ -437,7 +439,7 @@ public final class DemoBackend: Backend {
         switch (method, path) {
         case ("GET", "/api/status"):
             value = [
-                "version": "v3.2.0", "name": "香港 HKT", "public_host": "203.0.113.10", "firewall": "nftables",
+                "version": "v3.6.2", "name": "香港 HKT", "public_host": "203.0.113.10", "firewall": "nftables",
                 "direct_mode": false, "sing_box": ["running": true],
                 "next_rotation": iso(now.addingTimeInterval(3 * 3600 + 1200)), "users": 4, "active_users": 3,
                 "protocols": [
@@ -475,7 +477,9 @@ public final class DemoBackend: Backend {
                 user("u4", "test", online: false, protos: [], down: 0, up: 0, total: 0, enabled: false, seen: 86400 * 9),
             ]
         case ("GET", "/api/update"), ("POST", "/api/update/check"):
-            value = ["current": "v3.2.0", "latest": "v3.2.0", "kind": "none", "state": "idle", "can_apply": true,
+            value = ["current": "v3.6.2", "latest": "v3.7.0", "kind": "major", "state": "idle", "can_apply": true,
+                     "versions": [["tag": "v3.7.0", "kind": "major", "url": "https://github.com/icebays/vpn-hub/releases"],
+                                  ["tag": "v3.6.3", "kind": "hotfix", "url": "https://github.com/icebays/vpn-hub/releases"]] as [[String: Any]],
                      "checked_at": iso(now.addingTimeInterval(-5400)), "window": "03:00-05:00"]
         case ("GET", "/api/tls"):
             value = [
@@ -502,7 +506,7 @@ public final class DemoBackend: Backend {
 
     private func routerCall(_ op: String, _ args: [String: Any]) throws -> Any? {
         switch op {
-        case "changeVpn":
+        case "changeVpn", "become":
             return nil
         case "vpnPlaces":
             return ["enabled": true, "exits": Self.vpnPlaces] as [String: Any]
@@ -510,7 +514,7 @@ public final class DemoBackend: Backend {
             let own = routerVpn == "own"
             let one: [[String: Any]] = [["tag": "Surfshark", "proto": "wireguard", "network": "udp", "port": 51820, "delay": 48]]
             return [
-                "running": routerVpn != "none", "enabled": true, "configured": routerVpn != "none", "source": routerVpn == "none" ? "" : routerVpn,
+                "mode": routerMode, "running": routerVpn != "none", "enabled": true, "configured": routerVpn != "none", "source": routerVpn == "none" ? "" : routerVpn,
                 "current": own ? "Surfshark" : "hy2", "selection": "smart", "preference": "balanced", "region": region,
                 "bypass_cn": region == "CN", "auto_report": true, "hub": own ? "Surfshark" : (routerVpn == "none" ? "" : "hk.example.net"),
                 "vpn": own ? Self.surfshark(active: true) : NSNull(),
@@ -580,6 +584,11 @@ public final class DemoBackend: Backend {
 
     private func demoRouter(_ op: String) -> [String: Any] {
         switch op {
+        case "mode":
+            let on = routerMode == "server"
+            return ["mode": routerMode, "state": "done", "error": "", "server": [
+                "ready": true, "set": on, "running": on, "host": "home.example.com", "panel": on ? "https://home.example.com:8443/" : "", "users": on ? 3 : 0,
+            ] as [String: Any]]
         case "system":
             return [
                 "name": "客廳 OpenWrt", "model": "GL.iNet GL-MT6000", "firmware": "OpenWrt 24.10.4 r28959", "uptime": 1_112_400,

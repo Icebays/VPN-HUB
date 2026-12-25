@@ -9,6 +9,7 @@ import '../geo.dart';
 import '../models.dart';
 import '../router_client.dart';
 import 'router_map.dart';
+import 'router_mode.dart';
 import 'router_more.dart';
 import 'router_rules.dart';
 import 'router_setup.dart';
@@ -145,7 +146,7 @@ class _RouterPageState extends State<RouterPage> {
   late final RouterClient _api = widget.controller.routerClient(widget.router);
   late int _tab = widget.tab;
   late MapSpot _spot = widget.spot;
-  Json? _s, _sys;
+  Json? _s, _sys, _mode;
   String? _error;
 
   /// The router's VPN-HUB is from before this page (no `system`).
@@ -199,9 +200,11 @@ class _RouterPageState extends State<RouterPage> {
       } on RouterException catch (e) {
         if (e.status == 404) _old = true;
       }
+      final mode = RouterClient.isServer(s) ? await _api.get('mode').then<Json?>((v) => v, onError: (_) => _mode) : null;
       if (!mounted) return;
       setState(() {
         _s = s;
+        _mode = mode;
         _sys = sys ?? _sys;
         _error = null;
         if (lan != null) {
@@ -509,7 +512,11 @@ class _RouterPageState extends State<RouterPage> {
           picked: _spot,
           onPick: (v) => setState(() => _spot = v),
           devices: tr('{} 部在線', [online]),
-          router: vpn ? 'VPN $text' : tr('已開機 {}', [spanText(sys['uptime'] as num? ?? 0)]),
+          router: vpn
+              ? 'VPN $text'
+              : RouterClient.isServer(s)
+              ? tr('伺服器')
+              : tr('已開機 {}', [spanText(sys['uptime'] as num? ?? 0)]),
           internet: wanText(w),
           online: w['up'] == true,
           trouble: vpn && colour == Hue.coral,
@@ -542,6 +549,7 @@ class _RouterPageState extends State<RouterPage> {
 
   /// The VPN, or the one way to add one.
   List<Widget> _vpnNow(Json s, bool vpn) {
+    if (RouterClient.isServer(s)) return serverNow(_mode);
     if (!vpn) {
       return [
         Group(
@@ -829,6 +837,12 @@ class _RouterPageState extends State<RouterPage> {
       Group(
         title: tr('系統'),
         children: [
+          if (s['mode'] != null)
+            SetRow(
+              tr('這部路由器用作'),
+              value: modeName(s['mode']),
+              onTap: () => _open(RouterModePage(api: _api)),
+            ),
           if (sys != null) ...[
             SetRow(tr('通知'), onTap: () => _open(NoticesPage(api: _api))),
             SetRow(

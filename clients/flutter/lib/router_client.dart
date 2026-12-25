@@ -383,6 +383,7 @@ class RouterClient {
   static const ops = {
     ...{
       'system',
+      'mode',
       'wifi',
       'guest',
       'confirm',
@@ -412,6 +413,26 @@ class RouterClient {
 
   /// Is there a VPN on this router: a hub's, or one of its own?
   static bool hasVpn(Map<String, dynamic>? s) => s?['configured'] as bool? ?? (s?['hub'] as String? ?? '').isNotEmpty;
+
+  /// Is this router a VPN-HUB server? It is that or a client, one at a time.
+  static bool isServer(Map<String, dynamic>? s) => s?['mode'] == 'server';
+
+  /// Makes it the other one and waits until it is. [host] and [password]
+  /// set a new server up.
+  Future<void> become(String mode, {String? host, String? password}) async {
+    var j = await post('mode', {'mode': mode, 'host': ?host, 'password': ?password});
+    for (var i = 0; i < 60 && j['state'] == 'running'; i++) {
+      await Future<void>.delayed(const Duration(seconds: 2));
+      try {
+        j = await get('mode');
+      } on RouterException {
+        rethrow;
+      } catch (_) {
+        // The router's network restarts with the VPN.
+      }
+    }
+    if (j['state'] != 'done') throw RouterException((j['error'] as String?)?.isNotEmpty == true ? j['error'] as String : tr('更改未完成，請稍後再看'));
+  }
 
   /// Known to be outside mainland China, where the rules for its sites are
   /// of no use.

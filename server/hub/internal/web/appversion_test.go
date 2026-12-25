@@ -189,3 +189,42 @@ func TestMinVersion(t *testing.T) {
 		}
 	}
 }
+
+// The panel can install any newer release, and what was passed over stays so.
+func TestUpdateToAPickedVersion(t *testing.T) {
+	github := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`[{"tag_name":"v3.8.0"},{"tag_name":"v3.7.0"},{"tag_name":"v3.6.1"},{"tag_name":"v3.6.0"}]`))
+	}))
+	defer github.Close()
+	s, _ := appVersionServer(t)
+	s.Updater = update.New("v3.6.1", func() (u core.UpdateSettings) {
+		s.Hub.Store.Read(func(set *core.Settings, _ *core.State) { u = set.Update })
+		return u
+	}, func() {})
+	s.Updater.API = github.URL
+	apply := func(body string) (int, update.Status) {
+		w := httptest.NewRecorder()
+		s.handleUpdateApply(w, httptest.NewRequest(http.MethodPost, "/api/update/apply", strings.NewReader(body)))
+		var st update.Status
+		_ = json.Unmarshal(w.Body.Bytes(), &st)
+		return w.Code, st
+	}
+	for _, v := range []string{"v3.6.0", "v3.6.1", "v3.7.1"} {
+		for _, when := range []string{"now", "tonight"} {
+			if code, _ := apply(`{"when":"` + when + `","version":"` + v + `"}`); code != http.StatusConflict {
+				t.Errorf("%s %s: %d", when, v, code)
+			}
+		}
+	}
+	for _, c := range []struct{ body, target, skip string }{
+		{`{"when":"tonight","version":"v3.7.0"}`, "v3.7.0", "v3.8.0"},
+		{`{"when":"tonight","version":"v3.8.0"}`, "", ""},
+		{`{"when":"cancel"}`, "", "v3.8.0"},
+		{`{"when":"tonight"}`, "", ""},
+	} {
+		code, st := apply(c.body)
+		if code != 200 || st.Target != c.target || st.Skip != c.skip || len(st.Versions) != 2 || (st.ScheduledAt == nil) != strings.Contains(c.body, "cancel") {
+			t.Errorf("%s: %d %+v", c.body, code, st)
+		}
+	}
+}
