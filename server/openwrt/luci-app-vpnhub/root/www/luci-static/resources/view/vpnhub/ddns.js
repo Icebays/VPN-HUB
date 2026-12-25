@@ -127,7 +127,7 @@ return view.extend({
 				rows.zone, cf, rows.token, rows.server, rows.username, rows.password, rows.url,
 				row('同時更新 IPv6', check('ipv6', d.ipv6)),
 				row('檢查間隔', text('interval', d.interval ? dur(d.interval) : '5m'), '最短 1m'),
-				row('作為公開地址', check('public', d.use_as_public_host), '客戶端訂閱改用這個域名連接')
+				row('作為公開地址', check('public', d.use_as_public_host), '客戶端訂閱改用這個域名連接；關閉後會改回公網 IP')
 			]))
 		]);
 	},
@@ -141,8 +141,10 @@ return view.extend({
 			username: v('username'), password: document.getElementById('dd-password').value, server: v('server'),
 			url: v('url'), ipv6: on('ipv6'), interval: v('interval') || '5m', use_as_public_host: on('public')
 		});
-		return api('PUT', '/api/settings', s).then(function() {
-			ui.addNotification(null, E('p', '已儲存'), 'info');
+		return api('PUT', '/api/settings', s).then(function(r) {
+			var host = r && r.public_host;
+			ui.addNotification(null, E('p', host && host !== s.public_host ? '已儲存，公開地址已改為 ' + host : '已儲存'), 'info');
+			if (host) s.public_host = host;
 			window.setTimeout(function() { api('GET', '/api/ddns').then(this.statusBox.bind(this)); }.bind(this), 3000);
 		}.bind(this)).catch(function(e) { ui.addNotification(null, E('p', e.message), 'danger'); });
 	},

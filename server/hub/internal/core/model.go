@@ -116,6 +116,8 @@ type DDNSSettings struct {
 	Interval Duration `json:"interval,omitempty"`
 	// UseAsPublicHost makes Domain the address in every subscription.
 	UseAsPublicHost bool `json:"use_as_public_host,omitempty"`
+	// PreviousHost is the address Domain took the place of.
+	PreviousHost string `json:"previous_host,omitempty"`
 }
 
 // UpdateSettings controls updates from GitHub releases. A hotfix (same

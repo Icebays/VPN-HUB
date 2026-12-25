@@ -94,11 +94,14 @@ func cmdDDNS(args []string) error {
 		d.Enabled = true
 	}
 	start := time.Now()
-	if err := call(*dir, "PUT", "/api/settings", s, nil); err != nil {
+	var saved struct {
+		PublicHost string `json:"public_host"`
+	}
+	if err := call(*dir, "PUT", "/api/settings", s, &saved); err != nil {
 		return err
 	}
 	if !s.DDNS.Enabled {
-		fmt.Println("DDNS off")
+		fmt.Println("DDNS off; public address:", saved.PublicHost)
 		return nil
 	}
 	// The server checks right after a change; show the outcome.
