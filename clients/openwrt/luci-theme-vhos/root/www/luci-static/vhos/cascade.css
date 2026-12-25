@@ -20,6 +20,7 @@
 	--text: #0B1430;
 	--muted: #5E6986;
 	--accent: #1B2D5B;
+	--dash: #2F62F0;
 	--fill: #1B2D5B;
 	--on-fill: #FFFFFF;
 	--ok: #12935F;
@@ -77,6 +78,7 @@
 	--text: #F3F4F7;
 	--muted: #8E94A3;
 	--accent: #A3B8F0;
+	--dash: #5E8DFF;
 	--fill: #26418A;
 	--ok: #35D49A;
 	--amber: #F2B84B;
@@ -156,8 +158,9 @@ fieldset { border: 0; margin: 0 0 1em; padding: 0; min-width: 0; }
 	background: var(--deck); border-right: 1px solid var(--line);
 	scrollbar-width: thin; scrollbar-color: var(--line) transparent;
 }
-.vh-brand { display: flex; align-items: center; gap: 12px; padding: 4px 10px 6px; color: var(--text); text-decoration: none !important; min-width: 0; }
-.vh-brand img { width: 32px; height: 32px; flex: none; border-radius: 8px; }
+.vh-brand { display: grid; justify-items: start; gap: 7px; padding: 4px 10px 6px; color: var(--text); text-decoration: none !important; min-width: 0; }
+.vh-brand .word { height: 26px; width: auto; fill: currentColor; }
+.vh-brand .dash { fill: var(--dash); }
 .vh-brand span { display: grid; min-width: 0; line-height: 1.2; }
 .vh-brand b { font-size: 17px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .vh-brand small { color: var(--muted); font-size: 12.5px; letter-spacing: .04em; }
@@ -755,7 +758,7 @@ form.inline { display: inline; margin: 0; }
 	animation: vh-rise .7s .9s var(--ease) both;
 }
 .vh-login-card .vh-brand { padding: 0; }
-.vh-login-card .vh-brand img { width: 36px; height: 36px; }
+.vh-login-card .vh-brand .word { height: 30px; }
 .vh-login-card h1 { font-size: 23px; margin: 4px 0 2px; }
 .vh-field { display: grid; gap: 6px; color: var(--muted); font-size: 13.5px; }
 .vh-field input { max-width: none; height: 44px; font-size: 16px; }

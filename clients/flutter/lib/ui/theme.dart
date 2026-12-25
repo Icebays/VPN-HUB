@@ -1,4 +1,3 @@
-import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:material_ui/material_ui.dart';
@@ -262,71 +261,6 @@ class SectionTitle extends StatelessWidget {
       ],
     ),
   );
-}
-
-/// The app logo: a shield with three linked nodes (the hub). Same
-/// drawing as the launcher icon and the admin panel's mark.
-class BrandMark extends StatelessWidget {
-  const BrandMark({super.key, required this.size, this.color, this.ink, this.tile = false});
-  final double size;
-
-  /// Shield colour and the colour of the hub cut into it.
-  final Color? color, ink;
-
-  /// Draw on a rounded navy tile, like the launcher icon.
-  final bool tile;
-
-  @override
-  Widget build(BuildContext context) => CustomPaint(
-    size: Size.square(size),
-    painter: _MarkPainter(color: color ?? (tile ? Colors.white : Hue.text), ink: tile ? const Color(0xFF0B1D52) : ink ?? Hue.bg, tile: tile),
-  );
-}
-
-/// Shield outline in a 100 × 100 box.
-Path shieldPath(double u) => Path()
-  ..moveTo(50 * u, 8 * u)
-  ..cubicTo(62 * u, 15 * u, 74 * u, 18 * u, 84 * u, 19 * u)
-  ..cubicTo(85 * u, 30 * u, 85 * u, 42 * u, 84 * u, 51 * u)
-  ..cubicTo(81 * u, 72 * u, 67 * u, 85 * u, 50 * u, 93 * u)
-  ..cubicTo(33 * u, 85 * u, 19 * u, 72 * u, 16 * u, 51 * u)
-  ..cubicTo(15 * u, 42 * u, 15 * u, 30 * u, 16 * u, 19 * u)
-  ..cubicTo(26 * u, 18 * u, 38 * u, 15 * u, 50 * u, 8 * u)
-  ..close();
-
-class _MarkPainter extends CustomPainter {
-  _MarkPainter({required this.color, required this.ink, required this.tile});
-  final Color color, ink;
-  final bool tile;
-
-  @override
-  void paint(Canvas canvas, Size s) {
-    var u = s.width / 100;
-    if (tile) {
-      final r = RRect.fromRectAndRadius(Offset.zero & s, Radius.circular(s.width * .23));
-      canvas.drawRRect(r, Paint()..shader = ui.Gradient.linear(Offset.zero, Offset(0, s.height), const [Color(0xFF16307A), Color(0xFF081644)]));
-      canvas.save();
-      canvas.translate(s.width * .17, s.height * .17);
-      u *= .66;
-    }
-    canvas.drawPath(shieldPath(u), Paint()..color = color);
-    // Hub: three nodes on a ring around the centre, joined to it.
-    final c = Offset(50 * u, 49 * u);
-    final hub = Paint()
-      ..color = ink
-      ..strokeWidth = 4.6 * u
-      ..strokeCap = StrokeCap.round;
-    for (final a in [-90.0, 30.0, 150.0]) {
-      final d = Offset(math.cos(a * math.pi / 180), math.sin(a * math.pi / 180));
-      canvas.drawLine(c, c + d * 19 * u, hub);
-      canvas.drawCircle(c + d * 19 * u, 7 * u, Paint()..color = ink);
-    }
-    canvas.drawCircle(c, 8.5 * u, Paint()..color = ink);
-    if (tile) canvas.restore();
-  }
-
-  @override
-  bool shouldRepaint(_MarkPainter old) => old.color != color || old.ink != ink || old.tile != tile;
 }
 
 /// Page heading with an optional one-line explanation.

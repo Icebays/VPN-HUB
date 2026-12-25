@@ -235,6 +235,11 @@ if use "$iphone"; then
   shoot status-light light connected home small -statusCard YES -hop YES
   shoot status-dark dark stopped home medium -statusCard YES
   shoot profiles-light light connected profiles medium
+  # The opening animation, moments of it.
+  for t in 0.0 0.4 1.0 1.4 1.55; do
+    shoot "opening-$t" light stopped home medium -opening "$t"
+  done
+  shoot opening-dark dark stopped home medium -opening 1.4
   shoot settings-dark dark connected settings medium
   shoot manage-light light stopped manage medium
   shoot server-light light stopped manage medium -server s1

@@ -10,6 +10,7 @@ import '../controller.dart';
 import '../core/diagnosis.dart';
 import '../geo.dart';
 import '../models.dart';
+import 'brand.dart';
 import 'flag.dart';
 import 'glass.dart';
 import 'hop_page.dart';
@@ -746,20 +747,7 @@ class _Header extends StatelessWidget {
   Widget build(BuildContext context) {
     return SizedBox(
       height: 52,
-      child: Row(
-        children: [
-          if (sidebar)
-            Text(tr('連接'), style: Theme.of(context).textTheme.headlineSmall)
-          else ...[
-            const BrandMark(size: 34, tile: true),
-            const SizedBox(width: 10),
-            Text(
-              'VPN-HUB',
-              style: TextStyle(fontFamily: 'Barlow', fontSize: 19, fontWeight: FontWeight.w700, letterSpacing: .8, color: Hue.text),
-            ),
-          ],
-        ],
-      ),
+      child: Row(children: [if (sidebar) Text(tr('連接'), style: Theme.of(context).textTheme.headlineSmall) else const Wordmark(height: 24)]),
     );
   }
 }
@@ -871,7 +859,7 @@ class _Empty extends StatelessWidget {
     padding: const EdgeInsets.only(top: 72),
     child: Column(
       children: [
-        const BrandMark(size: 88, tile: true),
+        const Wordmark(height: 44),
         const SizedBox(height: 22),
         Text(tr('還沒有訂閱'), style: Theme.of(context).textTheme.titleLarge),
         const SizedBox(height: 8),

@@ -32,7 +32,7 @@
 		<meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)">
 		<meta name="theme-color" content="#F1F3F8" media="(prefers-color-scheme: light)">
 		<link rel="preload" href="{{ media }}/fonts/barlow-sc-500.woff2" as="font" type="font/woff2" crossorigin>
-		<link rel="stylesheet" href="{{ media }}/cascade.css?v=1.1.0">
+		<link rel="stylesheet" href="{{ media }}/cascade.css?v=1.2.0">
 		<link rel="icon" href="{{ media }}/logo.svg" sizes="any">
 		<link rel="apple-touch-icon" href="{{ media }}/logo.svg">
 		{% if (node?.css): %}
@@ -50,7 +50,7 @@
 		<div class="vh-shell">
 			<aside class="vh-side" id="vh-side" aria-label="{{ _('Menu') }}">
 				<a class="vh-brand" href="{{ dispatcher.build_url() }}">
-					<img src="{{ media }}/logo.svg" alt="" width="32" height="32">
+					{% include('wordmark') %}
 					<span><b>{{ hostname }}</b><small>vhOS</small></span>
 				</a>
 				<ul class="vh-modes" id="modemenu" style="display:none"></ul>

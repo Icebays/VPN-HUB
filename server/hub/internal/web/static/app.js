@@ -304,8 +304,11 @@ function alertItems(s) {
 async function loadDashboard() {
   const [s, u] = await Promise.all([api("GET", "status"), api("GET", "update").catch(() => null)]);
   s.update = u;
-  $("#site-name").textContent = s.name;
-  $("#site-name-m").textContent = s.name;
+  // The logo already says VPN-HUB; a name of your own stands next to it.
+  for (const el of [$("#site-name"), $("#site-name-m")]) {
+    el.textContent = s.name;
+    el.hidden = s.name === "VPN-HUB";
+  }
   document.title = s.name + " · 管理面板";
   const sb = s.sing_box || {};
   const enabled = s.protocols.filter((p) => p.enabled).length;

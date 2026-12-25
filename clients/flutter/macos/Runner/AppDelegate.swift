@@ -65,9 +65,7 @@ class AppDelegate: FlutterAppDelegate {
 
   private func refreshIcon() {
     guard let button = statusItem?.button else { return }
-    let image = NSImage(systemSymbolName: model.statusSymbol, accessibilityDescription: model.statusText)
-    image?.isTemplate = true
-    button.image = image
+    button.image = model.statusImage
     button.toolTip = model.statusText
   }
 
