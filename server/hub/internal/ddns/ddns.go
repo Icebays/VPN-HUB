@@ -224,7 +224,7 @@ func (u *Updater) finish(ip4, ip6, msg string, err error) {
 }
 
 func fingerprint(set core.DDNSSettings) string {
-	set.Interval, set.UseAsPublicHost = 0, false
+	set.Interval, set.UseAsPublicHost, set.PreviousHost = 0, false, ""
 	b, _ := json.Marshal(set)
 	h := sha256.Sum256(b)
 	return hex.EncodeToString(h[:8])

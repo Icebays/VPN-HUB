@@ -108,7 +108,7 @@
 
 ## v3.0.1 更新
 
-- **DDNS 動態域名**：所有伺服器（Linux、Docker、OpenWrt）和 OpenWrt 路由器客戶端都可以自動更新域名，家用寬頻換 IP 也不用改設定。支援 Cloudflare、DuckDNS、dynv6、No-IP、Dynu、DNSPod（騰訊雲）、阿里雲、其他 DynDNS2 服務和自訂網址，可同時更新 IPv6。設定方法見 [DDNS 動態域名](#ddns-動態域名)。
+- **DDNS 動態域名**：所有伺服器（Linux、Docker、OpenWrt）和 OpenWrt 路由器客戶端都可以自動更新域名，家用寬頻換 IP 也不用改設定。關閉 DDNS 後，公開地址會自動改回公網 IP。支援 Cloudflare、DuckDNS、dynv6、No-IP、Dynu、DNSPod（騰訊雲）、阿里雲、其他 DynDNS2 服務和自訂網址，可同時更新 IPv6。設定方法見 [DDNS 動態域名](#ddns-動態域名)。
 - **下載頁面重新整理**：一部裝置一個檔案，檔名寫明是客戶端還是伺服器、用在哪種裝置：
 
   | 以前 | 現在 |

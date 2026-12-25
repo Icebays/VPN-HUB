@@ -709,7 +709,7 @@ async function loadSettings() {
         ${sw("up_major", up.auto_major, "在維護時段自動安裝功能更新")}
         ${inp("up_window", up.window || "03:00-05:00", "維護時段（伺服器時間）", "text", "例如 03:00-05:00")}</div>`) +
     group("伺服器", "客戶端連接時使用的名稱和地址。更換 IP 後在這裏修改，訂閱會自動更新。",
-      inp("name", s.name, "名稱（顯示在客戶端）") + inp("public_host", s.public_host, "公開 IP 或域名") +
+      inp("name", s.name, "名稱（顯示在客戶端）") + inp("public_host", s.public_host, "公開 IP 或域名（留空自動用公網 IP）") +
       `<label class="field">伺服器位置（App 地圖）<input name="location" value="${esc(s.location || "")}" maxlength="3" placeholder="留空自動偵測" autocapitalize="characters"><small id="loc-hint">國家代碼（例如 HK、JP）或機場代碼（例如 HKG、NRT）；留空自動偵測。</small></label>`, "grid-2") +
     group("DDNS 動態域名", "家用寬頻或雲伺服器換 IP 後自動更新域名，客戶端用域名連接就不怕 IP 變。",
       `<div id="ddns-box" class="update-box" aria-live="polite"><p class="muted">正在讀取 DDNS 狀態…</p></div>
@@ -812,6 +812,19 @@ function renderDDNS(d) {
   const err = d.error ? `<p class="note bad">${esc(d.error)}</p>` : "";
   const actions = d.enabled ? `<div class="update-actions"><button class="btn sm" type="button" id="ddns-now">立即更新</button></div>` : "";
   box.innerHTML = `<div class="update-head"><b>${head}</b><span>${bits.join("，") || (d.enabled ? "" : "填好下面的資料並儲存即可開始。")}</span></div>${err}${actions}`;
+  // Off, but the address is still its name: nothing keeps that right now.
+  const name = settings && settings.ddns && settings.ddns.domain;
+  if (!d.enabled && name && settings.public_host === name) {
+    box.insertAdjacentHTML("beforeend", `<p class="note bad">公開地址仍然是 ${esc(name)}，IP 改變後用戶會連不上。</p><div class="update-actions"><button class="btn sm" type="button" id="ddns-ip">改用公網 IP</button></div>`);
+    $("#ddns-ip", box).addEventListener("click", async (e) => {
+      e.target.disabled = true;
+      try { const r = await api("PUT", "settings", { ...structuredClone(settings), public_host: "" }); toast(`公開地址已改為 ${r.public_host}`); await loadSettings(); }
+      catch (err) { toast(err.message, true); e.target.disabled = false; }
+    });
+  }
+  // The certificate (and passkeys) are for that name: left to the admin.
+  if (!d.enabled && name && settings.panel.domain === name && !settings.panel.public_url)
+    box.insertAdjacentHTML("beforeend", `<p class="note">面板和訂閱網址仍然用面板網域 ${esc(name)}，因為證書是它的。想連網址也改用 IP，請在「面板與防火牆」清空「面板網域」（通行密鑰會用不到）。</p>`);
   const b = $("#ddns-now", box);
   if (b) b.addEventListener("click", async () => {
     b.disabled = true;
@@ -853,7 +866,8 @@ $("#settings-form").addEventListener("submit", async (e) => {
   btn.disabled = true;
   try {
     const r = await api("PUT", "settings", s);
-    toast(r.restart_needed ? "已儲存。面板設定需重新啟動 vpnhub 才生效" : "已儲存並套用");
+    const moved = r.public_host && r.public_host !== s.public_host ? `公開地址已改為 ${r.public_host}。` : "";
+    toast((r.restart_needed ? "已儲存。面板設定需重新啟動 vpnhub 才生效" : "已儲存並套用") + (moved && "。" + moved));
     await loadSettings();
   } catch (err) { toast(err.message, true); }
   finally { btn.disabled = false; }

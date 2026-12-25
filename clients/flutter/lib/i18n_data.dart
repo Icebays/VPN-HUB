@@ -1371,4 +1371,5 @@ const i18nTable = <String, List<String>>{
   '這個指令要在 OpenWrt 路由器上執行': ['这个指令要在 OpenWrt 路由器上执行', '呢個指令要喺 OpenWrt 路由器度執行', 'Run this command on an OpenWrt router'],
   '下載不到校驗檔': ['下载不到校验文件', '下載唔到校驗檔', 'Could not download the checksums'],
   '要指明版本': ['要指明版本', '要指明版本', 'A version is needed'],
+  '找不到這部主機的公網 IP，請在「公開 IP 或域名」填上再儲存': ['找不到这部主机的公网 IP，请在“公开 IP 或域名”填上再保存', '搵唔到呢部主機嘅公網 IP，請喺「公開 IP 或域名」填返再儲存', 'Could not find this host’s public IP. Enter it under “Public IP or domain” and save again'],
 };

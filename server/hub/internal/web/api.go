@@ -449,9 +449,9 @@ func (s *Server) handleSettingsPut(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, err)
 		return
 	}
-	// With DDNS the name follows the server's IP: subscriptions use it.
-	if next.DDNS.Enabled && next.DDNS.UseAsPublicHost && next.DDNS.Domain != "" {
-		next.PublicHost = next.DDNS.Domain
+	if err := s.settlePublicHost(r.Context(), s.settings(), &next); err != nil {
+		writeErr(w, http.StatusBadRequest, err)
+		return
 	}
 	if next.Panel.TLS == "file" {
 		if _, err := loadOwnCert(next); err != nil {
@@ -499,7 +499,7 @@ func (s *Server) handleSettingsPut(w http.ResponseWriter, r *http.Request) {
 	if s.DDNS != nil {
 		s.DDNS.Kick()
 	}
-	writeJSON(w, http.StatusOK, map[string]bool{"ok": true, "restart_needed": restartNeeded})
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "restart_needed": restartNeeded, "public_host": next.PublicHost})
 }
 
 func (s *Server) handlePassword(w http.ResponseWriter, r *http.Request) {
