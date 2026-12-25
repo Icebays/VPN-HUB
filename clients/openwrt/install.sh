@@ -88,7 +88,7 @@ for p in ca-bundle curl kmod-tun kmod-nft-tproxy kmod-nft-socket kmod-nft-nat uc
 # LuCI files, the server and a slim sing-box) is in the "files-<tag>" release
 # beside it. Releases before v3.0.1 kept a sing-box-slim archive in the
 # release itself.
-release_file() { # <name> <output file> [name in releases before v3.0.1]
+release_file() { # <name> <output file> [its name in older releases]
   if [ -z "${RELEASE_TAG:-}" ]; then
     RELEASE_TAG=$VERSION
     if [ "$RELEASE_TAG" = latest ]; then
@@ -97,6 +97,7 @@ release_file() { # <name> <output file> [name in releases before v3.0.1]
     fi
   fi
   curl -fsL --retry 3 -o "$2" "https://github.com/$REPO/releases/download/files-$RELEASE_TAG/$1" ||
+    { [ -n "${3:-}" ] && curl -fsL --retry 3 -o "$2" "https://github.com/$REPO/releases/download/files-$RELEASE_TAG/$3"; } ||
     curl -fsL --retry 3 -o "$2" "https://github.com/$REPO/releases/download/$RELEASE_TAG/${3:-$1}"
 }
 
