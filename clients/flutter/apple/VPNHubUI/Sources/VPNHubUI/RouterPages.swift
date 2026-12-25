@@ -921,6 +921,7 @@ struct RouterDdnsView: View {
                 FieldLine(ali ? "AccessKey ID" : L("用戶名"), field("username"))
                 FieldLine(ali ? "AccessKey Secret" : L("密碼"), field("password"), prompt: j?["has_password"] as? Bool == true ? L("不變") : "", kind: .secret)
             } else {
+                if provider == "cloudflare" { CloudflareTokenLink() }
                 FieldLine(provider == "dnspod" ? "ID,Token" : "Token", field("token"), prompt: j?["has_token"] as? Bool == true ? L("不變") : "", kind: .secret)
             }
         }

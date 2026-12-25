@@ -713,6 +713,7 @@ async function loadSettings() {
         <div data-dd="dyndns2">${inp("dd_server", dd.server || "", "更新伺服器", "text", "例如 members.dyndns.org")}</div>
         <div data-dd="noip dynu dyndns2 aliyun">${inp("dd_user", dd.username || "", "用戶名")}</div>
         <div data-dd="noip dynu dyndns2 aliyun">${inp("dd_pass", dd.password || "", "密碼", "password")}</div>
+        <p class="muted" data-dd="cloudflare" style="grid-column:1/-1">${CF_TOKEN}</p>
         <p class="muted" data-dd="aliyun" style="grid-column:1/-1">${ALIYUN_HINT}</p>
         <div data-dd="custom">${inp("dd_url", dd.url || "", "更新網址", "text", "{ip}、{type}、{domain} 會被替換，例如 https://example.com/update?ip={ip}")}</div>
         ${inp("dd_interval", dd.interval ? prettyDur(dd.interval) : "5m", "檢查間隔", "text", "最短 1m")}
@@ -779,6 +780,8 @@ const DDNS_PROVIDERS = [
   ["dyndns2", "其他 DynDNS2 服務"], ["custom", "自訂網址"],
 ];
 const providerName = (v) => (DDNS_PROVIDERS.find(([k]) => k === v) || [v, v])[1];
+// Opens Cloudflare with the two permissions filled in (DNS edit, zone read).
+const CF_TOKEN = `<a class="btn sm" href="https://dash.cloudflare.com/profile/api-tokens?permissionGroupKeys=%5B%7B%22key%22%3A%22dns%22%2C%22type%22%3A%22edit%22%7D%2C%7B%22key%22%3A%22zone%22%2C%22type%22%3A%22read%22%7D%5D&amp;accountId=*&amp;zoneId=all&amp;name=VPN-HUB" target="_blank" rel="noopener">到 Cloudflare 建立 Token</a> <span>權限已填好，登入後確認建立，再把 Token 複製貼上。</span>`;
 const ALIYUN_HINT = "在阿里雲 RAM 控制台新增一個子用戶，權限只加 AliyunDNSFullAccess，再為它建立 AccessKey。不要用主帳戶的 AccessKey。";
 function renderDDNS(d) {
   const box = $("#ddns-box");
@@ -925,6 +928,7 @@ async function loadTLS(warning = "") {
             <label class="field" data-way="aliyun">AccessKey Secret<input name="password" type="password" placeholder="${ac.provider ? "留空就用上次的" : ""}"></label>
             <label class="field" data-way="dnspod">主域名（可留空）<input name="zone" placeholder="example.com" autocapitalize="off" spellcheck="false"></label>
           </div>
+          <p class="muted" data-way="cloudflare">${CF_TOKEN}</p>
           <p class="muted" data-way="ddns cloudflare duckdns">不用開端口，網域也可以開啟 Cloudflare 的橙色雲。</p>
           <p class="muted" data-way="dnspod">Token 格式是 ID,Token。不用開端口。</p>
           <p class="muted" data-way="aliyun">${ALIYUN_HINT}</p>

@@ -21,6 +21,9 @@ var FIELDS = {
 	url: [ 'custom' ]
 };
 
+// Cloudflare's page for a new token, the two permissions filled in.
+var CF_TOKEN = 'https://dash.cloudflare.com/profile/api-tokens?permissionGroupKeys=%5B%7B%22key%22%3A%22dns%22%2C%22type%22%3A%22edit%22%7D%2C%7B%22key%22%3A%22zone%22%2C%22type%22%3A%22read%22%7D%5D&accountId=*&zoneId=all&name=VPN-HUB';
+
 function api(method, path, body) {
 	var args = [ 'api', method, path ];
 	if (body !== undefined) args.push(JSON.stringify(body));
@@ -102,7 +105,9 @@ return view.extend({
 			password: row('密碼', text('password', d.password, 'password')),
 			url: row('更新網址', text('url', d.url, 'text', 'https://example.com/update?ip={ip}'), '{ip}、{type}、{domain} 會被替換')
 		};
+		var cf = row('', E('a', { 'class': 'btn cbi-button', 'href': CF_TOKEN, 'target': '_blank', 'rel': 'noopener' }, '到 Cloudflare 建立 Token'), '權限已填好，登入後確認建立，再把 Token 複製貼上。');
 		var show = function() {
+			cf.style.display = prov.value == 'cloudflare' ? '' : 'none';
 			Object.keys(rows).forEach(function(k) { rows[k].style.display = FIELDS[k].indexOf(prov.value) >= 0 ? '' : 'none'; });
 			var ali = prov.value == 'aliyun';
 			rows.username.firstChild.textContent = ali ? 'AccessKey ID' : '用戶名';
@@ -119,7 +124,7 @@ return view.extend({
 				row('啟用', check('enabled', d.enabled)),
 				row('服務商', prov),
 				row('域名', text('domain', d.domain, 'text', 'vpn.example.com'), '例如 vpn.example.com 或 myname.duckdns.org'),
-				rows.zone, rows.token, rows.server, rows.username, rows.password, rows.url,
+				rows.zone, cf, rows.token, rows.server, rows.username, rows.password, rows.url,
 				row('同時更新 IPv6', check('ipv6', d.ipv6)),
 				row('檢查間隔', text('interval', d.interval ? dur(d.interval) : '5m'), '最短 1m'),
 				row('作為公開地址', check('public', d.use_as_public_host), '客戶端訂閱改用這個域名連接')

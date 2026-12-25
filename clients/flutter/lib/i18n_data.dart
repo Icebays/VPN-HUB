@@ -1248,4 +1248,6 @@ const i18nTable = <String, List<String>>{
   'Let\'s Encrypt 連不到這部伺服器的 80 端口，請檢查防火牆和網域指向，或改用 DNS 驗證': ['Let\'s Encrypt 连不到这台服务器的 80 端口，请检查防火墙和域名指向，或改用 DNS 验证', 'Let\'s Encrypt 連唔到呢部伺服器嘅 80 端口，請檢查防火牆同網域指去邊，或者改用 DNS 驗證', 'Let\'s Encrypt could not reach port 80 on this server. Check the firewall and where the domain points, or verify with DNS.'],
   'Let\'s Encrypt 查不到這個網域的 DNS 記錄，請檢查網域是否正確': ['Let\'s Encrypt 查不到这个域名的 DNS 记录，请检查域名是否正确', 'Let\'s Encrypt 查唔到呢個網域嘅 DNS 記錄，請檢查網域有冇打錯', 'Let\'s Encrypt found no DNS records for this domain. Check the name.'],
   'Let\'s Encrypt 沒有及時回應，請再試一次': ['Let\'s Encrypt 没有及时回应，请再试一次', 'Let\'s Encrypt 冇及時回應，請再試一次', 'Let\'s Encrypt did not answer in time. Try again.'],
+  '到 Cloudflare 建立 Token': ['到 Cloudflare 创建 Token', '去 Cloudflare 整 Token', 'Create a token at Cloudflare'],
+  '權限已填好，登入後確認建立，再把 Token 複製貼上。': ['权限已填好，登录后确认创建，再把 Token 复制粘贴。', '權限已經填好，登入之後確認，再將 Token 複製貼上。', 'The permissions are filled in. Sign in, confirm, then copy the token and paste it here.'],
 };

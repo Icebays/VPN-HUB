@@ -6233,5 +6233,15 @@
 "Let's Encrypt 没有及时回应，请再试一次",
 "Let's Encrypt 冇及時回應，請再試一次",
 "Let's Encrypt did not answer in time. Try again."
+],
+"到 Cloudflare 建立 Token": [
+"到 Cloudflare 创建 Token",
+"去 Cloudflare 整 Token",
+"Create a token at Cloudflare"
+],
+"權限已填好，登入後確認建立，再把 Token 複製貼上。": [
+"权限已填好，登录后确认创建，再把 Token 复制粘贴。",
+"權限已經填好，登入之後確認，再將 Token 複製貼上。",
+"The permissions are filled in. Sign in, confirm, then copy the token and paste it here."
 ]
 }

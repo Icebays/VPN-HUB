@@ -12,7 +12,7 @@ import 'hop_page.dart';
 import 'nfc_sheet.dart';
 import 'passkey_flow.dart';
 import 'router_page.dart';
-import 'settings_kit.dart' show FieldRow, Group, PickRow, SetRow;
+import 'settings_kit.dart' show CloudflareTokenLink, FieldRow, Group, PickRow, SetRow;
 import 'theme.dart';
 import '../i18n.dart';
 
@@ -1625,8 +1625,10 @@ class _CertificatePageState extends State<CertificatePage> with _Calls<Certifica
           if (_way == 'aliyun') ...[
             FieldRow('AccessKey ID', _f['username']!, enabled: !busy),
             FieldRow('AccessKey Secret', _f['password']!, secret: true, hint: again, enabled: !busy),
-          ] else if (_way != 'http' && _way != 'ddns')
+          ] else if (_way != 'http' && _way != 'ddns') ...[
+            if (_way == 'cloudflare') const CloudflareTokenLink(),
             FieldRow('Token', _f['token']!, secret: true, hint: again, enabled: !busy),
+          ],
         ],
       ),
       const SizedBox(height: 18),

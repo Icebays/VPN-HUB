@@ -444,8 +444,10 @@ class _DdnsPageState extends RouterFormState<DdnsPage> {
               if (user) ...[
                 FieldRow(ali ? 'AccessKey ID' : tr('用戶名'), _f['username']!),
                 FieldRow(ali ? 'AccessKey Secret' : tr('密碼'), _f['password']!, secret: true, hint: j['has_password'] == true ? tr('不變') : null),
-              ] else
+              ] else ...[
+                if (_provider == 'cloudflare') const CloudflareTokenLink(),
                 FieldRow(_provider == 'dnspod' ? 'ID,Token' : 'Token', _f['token']!, secret: true, hint: j['has_token'] == true ? tr('不變') : null),
+              ],
             ],
             SwitchRow('IPv6', value: _v6, onChanged: (v) => setState(() => _v6 = v)),
           ],

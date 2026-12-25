@@ -107,6 +107,13 @@ return view.extend({
 		var dep = function(opt, provs) { provs.forEach(function(p) { opt.depends('provider', p); }); };
 		o = s.option(form.Value, 'zone', '主域名', '可留空，會自動判斷');
 		dep(o, [ 'cloudflare', 'dnspod', 'aliyun' ]);
+		// Cloudflare's page for a new token, the two permissions filled in.
+		o = s.option(form.DummyValue, '_cf', ' ', '權限已填好，登入後確認建立，再把 Token 複製貼上。');
+		o.renderWidget = function() {
+			return E('a', { 'class': 'btn cbi-button', 'target': '_blank', 'rel': 'noopener',
+				'href': 'https://dash.cloudflare.com/profile/api-tokens?permissionGroupKeys=%5B%7B%22key%22%3A%22dns%22%2C%22type%22%3A%22edit%22%7D%2C%7B%22key%22%3A%22zone%22%2C%22type%22%3A%22read%22%7D%5D&accountId=*&zoneId=all&name=VPN-HUB' }, '到 Cloudflare 建立 Token');
+		};
+		dep(o, [ 'cloudflare' ]);
 		o = s.option(form.Value, 'token', 'API Token', 'Cloudflare：有 DNS 編輯權限的 API Token；DNSPod：ID,Token');
 		o.password = true;
 		dep(o, [ 'cloudflare', 'duckdns', 'dynv6', 'dnspod' ]);
