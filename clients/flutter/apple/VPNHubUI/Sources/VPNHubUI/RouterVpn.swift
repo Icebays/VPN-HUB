@@ -57,7 +57,7 @@ struct VpnTrying: View {
     var body: some View {
         HStack(spacing: 12) {
             ProgressView().controlSize(.small)
-            Text(L("路由器正在連接並測試，約半分鐘。"))
+            Text(L("路由器正在連接並測試，最多約一分鐘。"))
         }
     }
 }

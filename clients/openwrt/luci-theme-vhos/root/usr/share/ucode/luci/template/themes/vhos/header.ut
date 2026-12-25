@@ -42,6 +42,7 @@
 		<meta name="theme-color" content="#F1F3F8" media="(prefers-color-scheme: light)">
 		<link rel="preload" href="{{ media }}/fonts/barlow-sc-500.woff2" as="font" type="font/woff2" crossorigin>
 		<link rel="stylesheet" href="{{ media }}/cascade.css?v=2.0.0">
+		<script src="{{ media }}/opening.js"></script>
 		<link rel="icon" href="{{ media }}/logo.svg" sizes="any">
 		<link rel="apple-touch-icon" href="{{ media }}/logo.svg">
 		{% if (node?.css): %}

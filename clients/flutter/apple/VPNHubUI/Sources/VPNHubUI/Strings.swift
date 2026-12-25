@@ -1250,7 +1250,6 @@ IP 要在 {}/{} 之內	IP 要在 {}/{} 之内	IP 要在 {}/{} 之內	The IP must
 這部裝置現在沒有 IP	这部设备现在没有 IP	呢部裝置而家冇 IP	This device has no IP right now
 這個 IP 已經固定給另一部裝置	这个 IP 已经固定给另一部设备	呢個 IP 已經固定咗俾另一部裝置	This IP is already reserved for another device
 有線	有线	有線	Cable
-路由器正在連接並測試，約半分鐘。	路由器正在连接并测试，约半分钟。	路由器連緊同測試緊，大約半分鐘。	The router is connecting and testing, about half a minute.
 {} 部在線	{} 台在线	{} 部在線	{} online
 已開機 {}	已开机 {}	開咗機 {}	Up {}
 其他裝置	其他设备	其他裝置	Other devices
@@ -1372,4 +1371,9 @@ NordVPN 沒有給出金鑰，請確認訂閱仍然有效	NordVPN 没有给出密
 下載不到校驗檔	下载不到校验文件	下載唔到校驗檔	Could not download the checksums
 要指明版本	要指明版本	要指明版本	A version is needed
 找不到這部主機的公網 IP，請在「公開 IP 或域名」填上再儲存	找不到这部主机的公网 IP，请在“公开 IP 或域名”填上再保存	搵唔到呢部主機嘅公網 IP，請喺「公開 IP 或域名」填返再儲存	Could not find this host’s public IP. Enter it under “Public IP or domain” and save again
+路由器正在連接並測試，最多約一分鐘。	路由器正在连接并测试，最多约一分钟。	路由器連緊同測試緊，最多大約一分鐘。	The router is connecting and testing. This takes up to about a minute.
+VPN 伺服器有回應，但經它上不到網，請換一個地點或稍後再試	VPN 服务器有回应，但经它上不了网，请换一个地点或稍后再试	VPN 伺服器有回應，但經佢上唔到網，請換個地點或者遲啲再試	The VPN server answers, but there is no internet through it. Pick another location or try again later
+Surfshark 沒有回應這組私鑰。請在它的網站「手動設定」重新產生一組金鑰，再貼上新的私鑰；仍然不行就是這個網絡封鎖了 WireGuard	Surfshark 没有回应这组私钥。请在它的网站“手动设置”重新生成一组密钥，再粘贴新的私钥；仍然不行就是这个网络封锁了 WireGuard	Surfshark 冇回應呢組私鑰。請喺佢網站嘅「手動設定」重新整一組金鑰，再貼新嘅私鑰；仲係唔得就係呢個網絡封鎖咗 WireGuard	Surfshark did not answer this private key. Generate a new key pair under Manual setup on its website and paste the new private key. If that fails too, this network blocks WireGuard
+WireGuard 伺服器沒有回應：金鑰已失效，或者這個網絡封鎖了 WireGuard	WireGuard 服务器没有回应：密钥已失效，或者这个网络封锁了 WireGuard	WireGuard 伺服器冇回應：金鑰失效咗，或者呢個網絡封鎖咗 WireGuard	The WireGuard server did not answer: the key is no longer valid, or this network blocks WireGuard
+VPN 伺服器沒有回應這組金鑰。請確認貼上的是私鑰（Private key），不是公鑰（Public key）；如果是私鑰，請重新產生一組再試	VPN 服务器没有回应这组密钥。请确认粘贴的是私钥（Private key），不是公钥（Public key）；如果是私钥，请重新生成一组再试	VPN 伺服器冇回應呢組金鑰。請睇清楚貼嘅係私鑰（Private key），唔係公鑰（Public key）；如果係私鑰，請重新整一組再試	The VPN server did not answer this key. Check that you pasted the private key, not the public key; if it is the private key, generate a new pair and try again
 """#

@@ -65,18 +65,128 @@ function ago(ts) {
 	return m < 1 ? '剛剛' : m + ' 分鐘前';
 }
 
+// The router's own API (the one the app uses): "<status>\n<json>".
+function api(op, body) {
+	return fs.exec(BIN, [ 'api', op ].concat(body ? [ JSON.stringify(body) ] : [])).then(function(r) {
+		var out = r.stdout || '', j = null;
+		try { j = JSON.parse(out.substring(out.indexOf('\n') + 1)); } catch (e) { /* below */ }
+		if (!j) throw new Error((r.stderr || out || '路由器沒有回應').trim().substring(0, 200));
+		if (parseInt(out) >= 300) throw new Error(j.error || out);
+		return j;
+	});
+}
+// Kinds of VPN, what to paste for each, and how to get it.
+var OWN = {
+	surfshark: [ 'Surfshark', '私鑰（Private key）', '在 my.surfshark.com 的「手動設定」選 WireGuard，產生一組金鑰，把私鑰貼到這裡。' ],
+	nordvpn: [ 'NordVPN', 'Access token', '在 my.nordaccount.com 的 NordVPN 選「手動設定」，產生一個 access token，貼到這裡。' ],
+	file: [ 'WireGuard 或 OpenVPN 檔案', '檔案內容', '貼上任何服務商的 .conf 或 .ovpn 檔案的全部內容。' ],
+	links: [ '分享連結或訂閱網址', '連結', '每行一條，或者一個訂閱網址。支援 Shadowsocks、VLESS、VMess、Trojan、Hysteria2、TUIC、AnyTLS。' ]
+};
+
+// The boxes to type in; clear() empties them.
+var FIELDS = [ 'vh-link', 'vh-kind', 'vh-text', 'vh-user', 'vh-pass' ];
+function clear() { FIELDS.forEach(function(id) { var e = document.getElementById(id); if (e && id != 'vh-kind') e.value = ''; }); }
+
 return view.extend({
-	load: function() { return fs.exec_direct(BIN, [ 'status', '--json' ], 'json'); },
+	load: function() {
+		return Promise.all([ fs.exec_direct(BIN, [ 'status', '--json' ], 'json'), api('vpn').catch(function() { return null; }) ]).then(function(r) {
+			r[0].own = r[1];
+			return r[0];
+		});
+	},
+
+	// Sends a change of the VPN and follows it: the router keeps the old
+	// one when the new one does not work.
+	changeVpn: function(body) {
+		var self = this;
+		var follow = function() {
+			return new Promise(function(r) { window.setTimeout(r, 2000); }).then(function() { return api('import'); }).then(function(j) {
+				if (j.state == 'running') return follow();
+				if (j.error) throw new Error(j.error);
+			});
+		};
+		return api('vpn', body).then(function() {
+			ui.addTimeLimitedNotification(null, E('p', '正在連接並測試，最多約一分鐘'), 6000, 'info');
+			return follow();
+		}).then(function() {
+			ui.addTimeLimitedNotification(null, E('p', '已連接'), 4000, 'info');
+			clear();
+			return self.refresh();
+		}).catch(fail);
+	},
+
+	addVpn: function() {
+		var v = function(id) { return document.getElementById(id).value; };
+		var kind = v('vh-kind'), text = v('vh-text').trim();
+		if (!text) return fail(new Error('請貼上' + OWN[kind][1]));
+		return this.changeVpn({ add: { kind: kind, text: text, username: v('vh-user'), password: v('vh-pass') } });
+	},
+
+	removeVpn: function(v) {
+		return ask('移除「' + v.name + '」？', v.active ? '它正在使用。移除之後，全屋裝置會直接上網。' : '之後要用就要重新加入。', '移除', true).then(function(yes) {
+			if (!yes) return;
+			return api('vpn', { remove: v.id }).then(function() { return new Promise(function(r) { window.setTimeout(r, v.active ? 2500 : 0); }); })
+				.then(this.refresh.bind(this)).catch(fail);
+		}.bind(this));
+	},
+
+	// A VPN of the person's own on this router: the list, and adding one.
+	ownBox: function(s) {
+		var o = s.own;
+		if (!o) return '';
+		var kind = E('select', { 'id': 'vh-kind', 'class': 'cbi-input-select' }, Object.keys(OWN).map(function(k) { return E('option', { 'value': k }, OWN[k][0]); }));
+		var help = E('p', { 'class': 'cbi-section-descr' }), label = E('label', { 'class': 'cbi-value-title', 'for': 'vh-text' });
+		var text = E('textarea', { 'id': 'vh-text', 'class': 'cbi-input-textarea', 'rows': 4, 'spellcheck': 'false', 'autocapitalize': 'off', 'style': 'width:100%' });
+		var login = E('div', { 'style': 'display:none' }, [
+			E('input', { 'id': 'vh-user', 'class': 'cbi-input-text', 'placeholder': '用戶名', 'autocomplete': 'off' }), ' ',
+			E('input', { 'id': 'vh-pass', 'class': 'cbi-input-text', 'type': 'password', 'placeholder': '密碼', 'autocomplete': 'new-password' })
+		]);
+		var show = function() {
+			help.textContent = OWN[kind.value][2];
+			label.textContent = OWN[kind.value][1];
+			login.style.display = /^\s*auth-user-pass/m.test(text.value) ? '' : 'none';
+		};
+		kind.addEventListener('change', show);
+		text.addEventListener('input', show);
+		text.addEventListener('change', show);
+		show();
+		return E('div', { 'class': 'cbi-section', 'style': 'margin-top:2em' }, [
+			E('h3', {}, '加入 Surfshark、WireGuard 或其他 VPN'),
+			o.list.length ? E('table', { 'class': 'table' }, o.list.map(function(v) {
+				var p = v.place;
+				return E('tr', { 'class': 'tr' + (v.active ? ' vh-cur' : '') }, [
+					E('td', { 'class': 'td left' }, [ v.name, p ? '（' + (p.city || p.country_name || p.country) + '）' : '', ' ', v.active ? E('span', { 'class': 'vh-badge vh-ok' }, '使用中') : '' ]),
+					E('td', { 'class': 'td cbi-section-actions' }, [
+						v.active ? '' : E('button', { 'class': 'btn cbi-button', 'click': ui.createHandlerFn(this, 'changeVpn', { use: v.id }) }, '使用'), ' ',
+						E('button', { 'class': 'btn cbi-button cbi-button-negative', 'click': ui.createHandlerFn(this, 'removeVpn', v) }, '移除')
+					])
+				]);
+			}, this)) : '',
+			E('div', { 'style': 'margin:8px 0' }, kind), help, label, text, login,
+			E('div', { 'class': 'right', 'style': 'margin-top:8px' }, E('button', { 'class': 'btn cbi-button cbi-button-apply', 'click': ui.createHandlerFn(this, 'addVpn') }, '加入並測試'))
+		]);
+	},
 
 	refresh: function() {
 		return this.load().then(function(s) {
 			var n = document.getElementById('vh-root');
-			if (n) n.replaceWith(this.body(s));
+			if (!n) return;
+			// What is being typed stays.
+			var was = FIELDS.map(function(id) { var e = document.getElementById(id); return e && [ id, e.value, e == document.activeElement ? e.selectionStart || 0 : -1 ]; });
+			n.replaceWith(this.body(s));
+			was.forEach(function(w) {
+				var e = w && document.getElementById(w[0]);
+				if (!e) return;
+				e.value = w[1];
+				if (w[0] == 'vh-kind' || w[0] == 'vh-text') e.dispatchEvent(new Event('change'));
+				if (w[2] >= 0) { e.focus(); if (e.setSelectionRange) e.setSelectionRange(w[2], w[2]); }
+			});
 		}.bind(this));
 	},
 
 	action: function(args, msg) {
 		return run(args).then(function() {
+			if (args[0] == 'import') clear();
 			if (msg) ui.addTimeLimitedNotification(null, E('p', msg), 3000, 'info');
 			return this.refresh();
 		}.bind(this)).catch(fail);
@@ -187,7 +297,7 @@ return view.extend({
 	},
 
 	body: function(s) {
-		if (!s.configured) return E('div', { 'id': 'vh-root' }, [ this.importBox(true), this.appBox(s), this.upgradeBox() ]);
+		if (!s.configured) return E('div', { 'id': 'vh-root' }, [ this.importBox(true), this.ownBox(s), this.appBox(s), this.upgradeBox() ]);
 		var st = s.state || {};
 		var cond = COND[s.running ? st.condition || 'unknown' : 'unknown'] || COND.unknown;
 		var nodes = st.nodes || [];
@@ -195,7 +305,7 @@ return view.extend({
 
 		var info = E('table', { 'class': 'table' }, [
 			[ '狀態', E('span', { 'class': 'vh-badge ' + (s.running ? 'vh-ok' : s.enabled ? 'vh-bad' : 'vh-off') }, s.running ? '已連接' : s.enabled ? '未運行' : '已停用') ],
-			[ '伺服器', s.hub ],
+			[ s.source == 'own' ? 'VPN' : '伺服器', s.hub ],
 			[ '網絡狀況', [ E('span', { 'class': 'vh-badge ' + cond[0] }, cond[1]), cond[2] ? E('div', { 'class': 'vh-muted', 'style': 'margin-top:4px' }, cond[2]) : '' ] ],
 			[ '目前線路', cur ? cur + ' · ' + (MODE[s.selection] || s.selection) : '—' ],
 			[ '上次偵測', ago(st.checked) ]
@@ -247,7 +357,8 @@ return view.extend({
 			events.length ? E('div', { 'class': 'cbi-section' }, [ E('h3', {}, '最近動態'), E('ul', { 'class': 'vh-ev' }, events) ]) : '',
 			this.appBox(s),
 			this.upgradeBox(),
-			this.importBox(false)
+			this.importBox(false),
+			this.ownBox(s)
 		]);
 	},
 
@@ -255,6 +366,9 @@ return view.extend({
 		poll.add(function() {
 			// While an update runs, follow it (no GitHub lookups).
 			if (this.up && this.up.state == 'installing') return this.checkUpgrade('state');
+			// Not while something is being typed or tried.
+			var typed = [ 'vh-link', 'vh-text' ].some(function(id) { var n = document.getElementById(id); return n && (n.value || n == document.activeElement); });
+			if (typed || document.activeElement && document.activeElement.id == 'vh-kind') return;
 			return this.refresh();
 		}.bind(this), 10);
 		this.checkUpgrade(true);

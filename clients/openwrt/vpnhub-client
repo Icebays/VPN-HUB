@@ -222,7 +222,7 @@ region_refresh() { # [force]
 	r_now=$(date +%s)
 	[ "$1" = force ] || [ "$r_addr" != "$r_old" ] || [ $((r_now - ${r_at:-0})) -gt 43200 ] || return 1
 	# Not more than one try in ten minutes where it cannot be asked.
-	mkdir -p "$RUN"
+	mkdir -p "$RUN" "$CONF_DIR"
 	[ "$1" = force ] || [ $((r_now - $(cat "$RUN/region_try" 2>/dev/null || echo 0))) -gt 600 ] || return 1
 	echo "$r_now" > "$RUN/region_try"
 	for u in $REGION_LOOKUP; do
@@ -296,14 +296,48 @@ try_lines() {
 	esac
 }
 
+# UDP flows of the router: "<own port> <server's port> <answered 0|1>".
+udp_flows() {
+	awk '$3 == "udp" { s = d = ""; for (i = 4; i <= NF && d == ""; i++) { if ($i ~ /^sport=/) s = substr($i, 7); if ($i ~ /^dport=/) d = substr($i, 7) }
+		print s, d, ($0 ~ /UNREPLIED/ ? 0 : 1) }' /proc/net/nf_conntrack 2>/dev/null
+}
+
+# A WireGuard server says nothing at all to a key it does not know.
+# why_not <flows before>: a clearer err for the VPN that did not work.
+why_not() {
+	[ "$(jsonfilter -i "$RUN/info.json" -e '@.nodes[0].proto' 2>/dev/null)" = wireguard ] && [ "${err#路由器}" = "$err" ] || return 0
+	port=$(jsonfilter -i "$RUN/info.json" -e '@.nodes[0].port')
+	case "$(udp_flows | awk -v p="$port" 'FNR == NR { was[$1 " " $2] = 1; next } $2 == p && !(($1 " " $2) in was) { n++; ok += $3 } END { print (!n ? "?" : ok ? "yes" : "no") }' "$1" -)" in
+		yes) err="VPN 伺服器有回應，但經它上不到網，請換一個地點或稍後再試"; return ;;
+		no) ;;
+		*) return ;;
+	esac
+	if ucode "$OWN_UC" public-key; then
+		err="VPN 伺服器沒有回應這組金鑰。請確認貼上的是私鑰（Private key），不是公鑰（Public key）；如果是私鑰，請重新產生一組再試"
+	elif [ "$(ucode "$OWN_UC" about | jsonfilter -e '@.kind')" = surfshark ]; then
+		err="Surfshark 沒有回應這組私鑰。請在它的網站「手動設定」重新產生一組金鑰，再貼上新的私鑰；仍然不行就是這個網絡封鎖了 WireGuard"
+	else
+		err="WireGuard 伺服器沒有回應：金鑰已失效，或者這個網絡封鎖了 WireGuard"
+	fi
+}
+
 # own-try: own.uc has written another VPN; keep it if it works.
 cmd_own_try() {
 	import_state running ""
 	err=""
+	mkdir -p "$RUN"
+	udp_flows > "$RUN/flows"
 	[ "$ENABLED" != 0 ] || { cfg_set enabled 1; uci -q commit vpnhub_client; load_config; }
 	rm -f "$RUN/findings" "$STATE" "$RUN/lines"
 	if cmd_update force >/dev/null 2>&1; then
 		try_lines "這個 VPN 連不到，請檢查金鑰、檔案或者連結"
+		if [ -n "$err" ] && [ "${err#路由器}" = "$err" ] && ucode "$OWN_UC" other; then
+			event info "第一部伺服器沒有回應，改試另一部"
+			err=""
+			cmd_update force >/dev/null 2>&1
+			try_lines "這個 VPN 連不到，請檢查金鑰、檔案或者連結"
+		fi
+		[ -z "$err" ] || why_not "$RUN/flows"
 	else
 		err="這個 VPN 的設定不能使用"
 	fi
@@ -317,14 +351,18 @@ cmd_own_try() {
 	fi
 	ucode "$OWN_UC" undo
 	load_config
+	# Names asked for through the dead tunnel would stay without an answer.
+	fresh_dns() { ! pidof dnsmasq >/dev/null || /etc/init.d/dnsmasq restart >/dev/null 2>&1; }
 	if configured; then
 		event warn "$err，已還原之前的 VPN"
-		import_state failed "$err，已還原之前的 VPN"
 		cmd_update force >/dev/null 2>&1
+		fresh_dns
+		import_state failed "$err，已還原之前的 VPN"
 		cmd_check >/dev/null 2>&1
 	else
 		event warn "$err"
 		cmd_forget
+		fresh_dns
 		import_state failed "$err"
 	fi
 	return 1

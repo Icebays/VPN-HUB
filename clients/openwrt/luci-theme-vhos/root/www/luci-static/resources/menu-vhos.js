@@ -16,8 +16,8 @@ const LEVELS = [
 	{ id: 'advanced', title: '進階', pages: { guest: 'guest', ports: 'port', ddns: 'name', split: 'split', hop: 'hop', backup: 'settings' } }
 ];
 
-/* Not shown before there is a subscription. */
-const VPN_PAGES = [ 'vpn', 'split', 'hop' ];
+/* Not shown before there is a VPN; the page to add one is (not on a server). */
+const VPN_PAGES = [ 'split', 'hop' ];
 
 const icons = {
 	status: 'M4 13h3l2-6 4 12 2-6h5',
@@ -83,7 +83,7 @@ return baseclass.extend({
 			return;
 
 		const path = L.env.dispatchpath;
-		const pages = ui.menu.getChildren(easy).filter(p => kit.hasVpn() || VPN_PAGES.indexOf(p.name) < 0 || p.name == path[2]);
+		const pages = ui.menu.getChildren(easy).filter(p => kit.hasVpn() || p.name == path[2] || VPN_PAGES.indexOf(p.name) < 0 && !(p.name == 'vpn' && kit.isServer()));
 		const inside = path[1] == 'vhos';
 		const here = inside ? LEVELS.filter(l => l.pages[path[2]])[0] : null;
 		const first = (l) => pages.filter(p => l.pages[p.name])[0];
@@ -108,7 +108,7 @@ return baseclass.extend({
 		tabs.classList.add('vh-tabs-' + here.id);
 		pages.filter(p => here.pages[p.name]).forEach(p => {
 			tabs.appendChild(kit.h('a', { href: L.url('admin/vhos', p.name), 'aria-current': p.name == path[2] ? 'page' : null },
-				[ kit.icon(here.pages[p.name]), kit.h('span', {}, p.title) ]));
+				[ kit.icon(here.pages[p.name]), kit.h('span', {}, p.name == 'vpn' && !kit.hasVpn() ? '加入 VPN' : p.title) ]));
 		});
 		tabs.hidden = false;
 		const on = tabs.querySelector('[aria-current]');

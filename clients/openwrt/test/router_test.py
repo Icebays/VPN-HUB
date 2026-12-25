@@ -790,7 +790,7 @@ def own_vpn():
         return json.loads(text)
 
     def tried():
-        wait(lambda: good('import')['state'] != 'running', 60, 'the VPN to be tried')
+        wait(lambda: good('import')['state'] != 'running', 90, 'the VPN to be tried')
         return good('import')
     vc('forget')
     rt('uci -q delete vpnhub_client.main.sub_url; uci set vpnhub_client.main.bypass_cn=1; uci commit vpnhub_client; rm -f /etc/vpnhub-client/region')
@@ -839,15 +839,35 @@ def own_vpn():
 
     # Surfshark: near this router, or the place picked.
     pub = re.search(r'PublicKey = (\S+)', wg)[1]
-    places = [{'country': n, 'countryCode': c, 'location': n, 'connectionName': f'{c.lower()}.example', 'pubKey': pub, 'load': l, 'coordinates': {'latitude': 1, 'longitude': 2}}
+    places = [{'country': n, 'countryCode': c, 'location': n, 'connectionName': '203.0.113.9' if c == 'HK' else f'{c.lower()}.example', 'pubKey': pub, 'load': l, 'coordinates': {'latitude': 1, 'longitude': 2}}
               for n, c, l in (('Japan', 'JP', 9), ('Hong Kong', 'HK', 50), ('Norway', 'NO', 1))]
     sh('docker', 'exec', '-i', WAN, 'sh', '-c', 'mkdir -p /srv/v4/server/clusters; cat > /srv/v4/server/clusters/generic', inp=json.dumps(places).encode())
     hub("printf 'fl=1\\nloc=HK\\nwarp=off\\n' > /srv/trace")
     eq(vc('region').strip(), 'HK', 'region')
-    j = vpn({'add': {'kind': 'surfshark', 'text': key}})
+    key, known, lost = (re.findall(r': (\S+)', sh(os.environ['SING_BOX'], 'generate', 'wg-keypair')) for _ in '123')
+    j = vpn({'add': {'kind': 'surfshark', 'text': lost[0]}})
     eq((j['list'][-1]['kind'], j['list'][-1]['place']['country']), ('surfshark', 'HK'), 'Surfshark')
     eq(len(vpn({'places': j['list'][-1]['id']}, '200')['places']), 3, 'places')
-    eq(tried()['state'], 'failed', 'Surfshark that does not answer')
+    j = tried()
+    assert j['state'] == 'failed' and 'Surfshark 沒有回應這組私鑰' in j['error'], j
+
+    # A public key instead of the private one.
+    vpn({'add': {'kind': 'surfshark', 'text': base64.b64encode(b'\1' * 32).decode()}})
+    j = tried()
+    assert '公鑰' in j['error'], j
+
+    # A key its server knows, right after one that failed.
+    srv = {'endpoints': [{'type': 'wireguard', 'tag': 'wg', 'listen_port': 51820, 'address': ['10.14.0.1/16'], 'private_key': key[0],
+                          'peers': [{'public_key': known[1], 'allowed_ips': ['10.14.0.2/32']}]}], 'outbounds': [{'type': 'direct'}]}
+    sh('docker', 'exec', '-i', WAN, 'sh', '-c', 'cat > /tmp/shark.json', inp=json.dumps(srv).encode())
+    sh('docker', 'exec', '-d', WAN, 'sing-box', 'run', '-c', '/tmp/shark.json')
+    sh('docker', 'exec', '-i', WAN, 'sh', '-c', 'cat > /srv/v4/server/clusters/generic', inp=json.dumps([{**p, 'pubKey': key[1]} for p in places]).encode())
+    j = vpn({'add': {'kind': 'surfshark', 'text': known[0]}})
+    eq(tried(), {'state': 'done', 'error': ''}, 'Surfshark')
+    eq((current(), surf()), ('Surfshark Hong Kong', True), 'Surfshark')
+    vpn({'use': v['list'][2]['id']})
+    eq(tried()['state'], 'done', 'back to the file')
+    vpn({'remove': j['list'][-1]['id']}, '200')
 
     # Mainland sites go around the VPN in mainland China only.
     lists = 'for t in geosite-cn geoip-cn; do printf SRS > /etc/vpnhub-client/$t.srs; done; '

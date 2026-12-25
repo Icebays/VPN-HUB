@@ -309,7 +309,7 @@ import)
 		need_client
 		json_get_var link link
 		case "$link" in vpnhub://import\?*|http*://*/s/*) ;; *) fail "400 Bad Request" "連結無效，要以 vpnhub:// 開頭" ;; esac
-		[ "$(jsonfilter -i "$RUN/import.json" -e '@.state' 2>/dev/null)" = running ] && pidof vpnhub-client >/dev/null && fail "409 Conflict" "上一次導入還未完成"
+		[ "$(jsonfilter -i "$RUN/import.json" -e '@.state' 2>/dev/null)" = running ] && pgrep -f 'vpnhub-client (own-try|import-safe)' >/dev/null && fail "409 Conflict" "上一次導入還未完成"
 		printf '{"state":"running","error":""}\n' > "$RUN/import.json"
 		( $CLIENT import-safe "$link" </dev/null >/dev/null 2>&1 & )
 	fi
@@ -342,7 +342,11 @@ mode)
 	;;
 vpn)
 	need_auth
-	[ "$REQUEST_METHOD" != POST ] || need_client
+	if [ "$REQUEST_METHOD" = POST ]; then
+		need_client
+		# Which server is near is only known once the country is.
+		[ -f "$CONF_DIR/region" ] || "$CLIENT" region >/dev/null 2>&1 </dev/null
+	fi
 	ROUTER=$OWN
 	router vpn
 	;;
