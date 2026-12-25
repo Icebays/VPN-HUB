@@ -235,12 +235,28 @@ if use "$iphone"; then
   shoot status-light light connected home small -statusCard YES -hop YES
   shoot status-dark dark stopped home medium -statusCard YES
   shoot profiles-light light connected profiles medium
+  # The opening animation, moments of it.
+  for t in 0.0 0.4 1.0 1.4 1.55; do
+    shoot "opening-$t" light stopped home medium -opening "$t"
+  done
+  shoot opening-dark dark stopped home medium -opening 1.4
   shoot settings-dark dark connected settings medium
   shoot manage-light light stopped manage medium
   shoot server-light light stopped manage medium -server s1
+  shoot server-updates light stopped manage medium -server s1 -serverUpdates YES
   shoot user-light light stopped manage medium -server s1 -user u1
   shoot certificate-light light stopped manage medium -server s1 -certificate YES
   shoot router-light light stopped manage medium -router r1
+  shoot router-devices light stopped manage medium -router r1 -routerSpot 0
+  shoot router-internet dark stopped manage medium -router r1 -routerSpot 2
+  shoot router-none light stopped manage medium -router r1 -routerVpn none
+  shoot router-own dark stopped manage medium -router r1 -routerVpn own
+  shoot router-own-advanced light stopped manage medium -router r1 -routerVpn own -region HK -routerTab 2
+  shoot router-server light stopped manage medium -router r1 -routerVpn none -routerMode server
+  shoot router-mode dark stopped manage medium -router r1 -routerPage mode -toServer YES
+  shoot router-vpns light stopped manage medium -router r1 -routerPage vpns
+  shoot router-add light stopped manage medium -router r1 -routerPage add
+  shoot router-add-surfshark light stopped manage medium -router r1 -routerPage add -vpnForm surfshark
   shoot router-general light stopped manage medium -router r1 -routerTab 1
   shoot router-advanced dark stopped manage medium -router r1 -routerTab 2
   for p in wifi wan ports qr diagnose notices; do
@@ -318,6 +334,10 @@ macshot home-dark dark stopped home
 macshot settings-light light connected settings
 macshot manage-dark dark stopped manage
 macshot server-light light stopped manage -server s1
+macshot server-updates light stopped manage -server s1 -serverUpdates YES
 macshot router-dark dark stopped manage -router r1
+macshot router-devices light stopped manage -router r1 -routerSpot 0
+macshot router-mode light stopped manage -router r1 -routerPage mode -toServer YES
+macshot router-vpns light stopped manage -router r1 -routerPage vpns
 macshot router-wifi light stopped manage -router r1 -routerPage wifi
 macshot hop-dark dark connected home -hop YES

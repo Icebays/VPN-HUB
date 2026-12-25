@@ -5,11 +5,15 @@ import 'package:material_ui/material_ui.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../controller.dart';
+import '../geo.dart';
 import '../models.dart';
 import '../router_client.dart';
+import 'router_map.dart';
+import 'router_mode.dart';
 import 'router_more.dart';
 import 'router_rules.dart';
 import 'router_setup.dart';
+import 'router_vpn.dart';
 import 'router_wifi.dart';
 import 'scan_page.dart';
 import 'plat.dart';
@@ -126,10 +130,13 @@ Widget routerPage(AppController c, PairedRouter r) =>
 
 /// A paired router: 總覽 (how it is), 一般 (what people change) and 進階.
 class RouterPage extends StatefulWidget {
-  const RouterPage({super.key, required this.controller, required this.router, this.tab = 0});
+  const RouterPage({super.key, required this.controller, required this.router, this.tab = 0, this.spot = MapSpot.router});
   final AppController controller;
   final PairedRouter router;
   final int tab;
+
+  /// What the overview shows first.
+  final MapSpot spot;
 
   @override
   State<RouterPage> createState() => _RouterPageState();
@@ -138,7 +145,8 @@ class RouterPage extends StatefulWidget {
 class _RouterPageState extends State<RouterPage> {
   late final RouterClient _api = widget.controller.routerClient(widget.router);
   late int _tab = widget.tab;
-  Json? _s, _sys;
+  late MapSpot _spot = widget.spot;
+  Json? _s, _sys, _mode;
   String? _error;
 
   /// The router's VPN-HUB is from before this page (no `system`).
@@ -171,6 +179,8 @@ class _RouterPageState extends State<RouterPage> {
       if (_up?['state'] == 'installing') _loadUpgrade(offline: true);
     });
     _loadHop();
+    // The names of the countries.
+    World.load().then((_) => mounted ? setState(() {}) : null, onError: (_) {});
     _loadUpgrade();
   }
 
@@ -190,9 +200,11 @@ class _RouterPageState extends State<RouterPage> {
       } on RouterException catch (e) {
         if (e.status == 404) _old = true;
       }
+      final mode = RouterClient.isServer(s) ? await _api.get('mode').then<Json?>((v) => v, onError: (_) => _mode) : null;
       if (!mounted) return;
       setState(() {
         _s = s;
+        _mode = mode;
         _sys = sys ?? _sys;
         _error = null;
         if (lan != null) {
@@ -312,6 +324,8 @@ class _RouterPageState extends State<RouterPage> {
       context,
       d,
       bypassCn: _s?['bypass_cn'] != false,
+      abroad: RouterClient.abroad(_s),
+      vpn: RouterClient.hasVpn(_s),
       mine: _myIps.contains(d.ip),
       multiHop: _rules.multiHop,
       net: !_old && _sys != null,
@@ -346,6 +360,29 @@ class _RouterPageState extends State<RouterPage> {
       ),
       tr('已加入 {}', [d]),
     );
+  }
+
+  /// Its own VPN, when that is the one in use.
+  Json? get _own => _s?['source'] == 'own' ? (_s?['vpn'] as Map?)?.cast<String, dynamic>() : null;
+
+  Future<void> _addVpn() => _open(AddVpnPage(controller: widget.controller, api: _api));
+  Future<void> _vpns() => _open(RouterVpnPage(controller: widget.controller, api: _api, status: _s!));
+
+  Future<void> _place() async {
+    final v = _own!;
+    await pickVpnPlace(
+      context,
+      _api,
+      v['id'] as String,
+      current: (v['place'] as Map?)?['id'] as String?,
+      trying: () {
+        setState(() => _working = true);
+        _say(tr('路由器正在連接並測試，約半分鐘。'));
+      },
+    );
+    if (!mounted) return;
+    setState(() => _working = false);
+    await _load();
   }
 
   Future<void> _reboot() async {
@@ -451,12 +488,11 @@ class _RouterPageState extends State<RouterPage> {
   }
 
   List<Widget> _overview(Json s) {
+    final sys = _sys, vpn = RouterClient.hasVpn(s);
     final (text, colour) = _condition(s);
-    final sys = _sys;
     final w = (sys?['wan'] as Map?)?.cast<String, dynamic>();
-    final used = (sys?['today'] as List?) ?? const [0, 0];
-    final notice = (sys?['notice'] as Map?)?.cast<String, dynamic>();
     final pending = (sys?['pending'] as Map?)?.cast<String, dynamic>();
+    final online = _devices.where((d) => d.online).length;
     return [
       if (pending != null)
         Group(
@@ -471,56 +507,131 @@ class _RouterPageState extends State<RouterPage> {
             ),
           ],
         ),
+      if (sys != null && w != null) ...[
+        RouterMap(
+          picked: _spot,
+          onPick: (v) => setState(() => _spot = v),
+          devices: tr('{} 部在線', [online]),
+          router: vpn
+              ? 'VPN $text'
+              : RouterClient.isServer(s)
+              ? tr('伺服器')
+              : tr('已開機 {}', [spanText(sys['uptime'] as num? ?? 0)]),
+          internet: wanText(w),
+          online: w['up'] == true,
+          trouble: vpn && colour == Hue.coral,
+        ),
+        ...switch (_spot) {
+          MapSpot.devices => _aroundRouter(),
+          MapSpot.router => _routerNow(s, sys, vpn),
+          MapSpot.internet => _internet(sys, w),
+        },
+      ] else
+        ..._vpnNow(s, vpn),
+    ];
+  }
+
+  List<Widget> _aroundRouter() {
+    final (_, rest) = DeviceOrbit.split(_devices);
+    final t = Theme.of(context).textTheme;
+    if (_devices.isEmpty) {
+      return [
+        Group(children: [SetRow(tr('未見到任何裝置'))]),
+      ];
+    }
+    return [
+      const SizedBox(height: 18),
+      DeviceOrbit(devices: _devices, onTap: _working ? null : _editDevice),
+      const OrbitLegend(),
+      if (rest.isNotEmpty) Group(title: tr('其他裝置'), children: [for (final d in rest) _device(d, t)]),
+    ];
+  }
+
+  /// The VPN, or the one way to add one.
+  List<Widget> _vpnNow(Json s, bool vpn) {
+    if (RouterClient.isServer(s)) return serverNow(_mode);
+    if (!vpn) {
+      return [
+        Group(
+          footer: tr('加入之後，全屋裝置就可以經 VPN 上網。'),
+          children: [SetRow(tr('加入 VPN'), chevron: true, onTap: _addVpn)],
+        ),
+      ];
+    }
+    final (text, colour) = _condition(s);
+    final v = _own;
+    return [
       Group(
         children: [
           SwitchRow('VPN', value: s['enabled'] != false, onChanged: _working ? null : (v) => _set('enabled', v, v ? tr('已啟用') : tr('已停用'))),
           SetRow(tr('狀態'), value: text, valueColor: colour),
-          SetRow(tr('線路'), value: _line(s), onTap: () => setState(() => _tab = 1)),
-          if ((s['hub'] as String? ?? '').isNotEmpty) SetRow(tr('主機'), value: s['hub'] as String),
+          if (v?['places'] == true)
+            SetRow(tr('地點'), value: vpnPlace(v?['place']), onTap: _working ? null : _place)
+          else
+            SetRow(tr('線路'), value: _line(s), onTap: () => setState(() => _tab = 1)),
+          if ((s['hub'] as String? ?? '').isNotEmpty)
+            SetRow(v == null ? tr('主機') : 'VPN', value: s['hub'] as String, onTap: _old || _sys == null ? null : _vpns),
         ],
       ),
-      if (sys != null && w != null) ...[
-        Group(
-          title: tr('寬頻'),
-          children: [
+    ];
+  }
+
+  List<Widget> _routerNow(Json s, Json sys, bool vpn) {
+    final notice = (sys['notice'] as Map?)?.cast<String, dynamic>();
+    return [
+      ..._vpnNow(s, vpn),
+      Group(
+        children: [
+          if (sys['wifi'] == true)
             SetRow(
-              tr('狀態'),
-              value: wanText(w),
-              valueColor: w['up'] == true ? Hue.ok : Hue.coral,
-              onTap: () => _open(WanPage(api: _api)),
+              tr('Wi-Fi 二維碼'),
+              value: (sys['ssids'] as List?)?.firstOrNull as String?,
+              onTap: () => _open(WifiQrPage(api: _api)),
             ),
-            if (w['up'] == true) SetRow('IP', value: '${w['ip']}${w['public'] == true ? '' : tr('（內網）')}'),
-            if (w['up'] == true) SetRow(tr('連接時間'), value: spanText(w['uptime'] as num? ?? 0)),
-          ],
-        ),
-        Group(
-          title: tr('今日'),
-          children: [
-            SetRow(tr('下載'), value: bytesText(used[1] as num)),
-            SetRow(tr('上載'), value: bytesText(used[0] as num)),
-            SetRow(tr('在線裝置'), value: '${sys['online']}', onTap: () => setState(() => _tab = 1)),
-          ],
-        ),
-        Group(
-          children: [
-            SetRow(tr('診斷網絡'), onTap: () => _open(DiagnosePage(api: _api))),
-            if (sys['wifi'] == true) SetRow(tr('Wi-Fi 二維碼'), onTap: () => _open(WifiQrPage(api: _api))),
-            SetRow(
-              tr('通知'),
-              value: notice?['title'] as String?,
-              onTap: () => _open(NoticesPage(api: _api)),
-            ),
-          ],
-        ),
-        Group(
-          title: tr('路由器'),
-          children: [
-            if ((sys['model'] as String? ?? '').isNotEmpty) SetRow(tr('型號'), value: sys['model'] as String),
-            SetRow(tr('系統'), value: (sys['firmware'] as String? ?? '').split(' ').take(2).join(' ')),
-            SetRow(tr('開機時間'), value: spanText(sys['uptime'] as num? ?? 0)),
-          ],
-        ),
-      ],
+          SetRow(
+            tr('通知'),
+            value: notice?['title'] as String?,
+            onTap: () => _open(NoticesPage(api: _api)),
+          ),
+        ],
+      ),
+      Group(
+        title: tr('路由器'),
+        children: [
+          if ((sys['model'] as String? ?? '').isNotEmpty) SetRow(tr('型號'), value: sys['model'] as String),
+          SetRow(tr('系統'), value: (sys['firmware'] as String? ?? '').split(' ').take(2).join(' ')),
+          SetRow(tr('開機時間'), value: spanText(sys['uptime'] as num? ?? 0)),
+        ],
+      ),
+    ];
+  }
+
+  List<Widget> _internet(Json sys, Json w) {
+    final used = (sys['today'] as List?) ?? const [0, 0];
+    return [
+      Group(
+        title: tr('寬頻'),
+        children: [
+          SetRow(
+            tr('狀態'),
+            value: wanText(w),
+            valueColor: w['up'] == true ? Hue.ok : Hue.coral,
+            onTap: () => _open(WanPage(api: _api)),
+          ),
+          if (w['up'] == true) SetRow('IP', value: '${w['ip']}${w['public'] == true ? '' : tr('（內網）')}'),
+          if (w['up'] == true) SetRow(tr('連接時間'), value: spanText(w['uptime'] as num? ?? 0)),
+        ],
+      ),
+      Group(
+        title: tr('今日'),
+        children: [
+          SetRow(tr('下載'), value: bytesText(used[1] as num)),
+          SetRow(tr('上載'), value: bytesText(used[0] as num)),
+        ],
+      ),
+      Group(
+        children: [SetRow(tr('診斷網絡'), onTap: () => _open(DiagnosePage(api: _api)))],
+      ),
     ];
   }
 
@@ -533,7 +644,7 @@ class _RouterPageState extends State<RouterPage> {
     final running = s['running'] == true;
     final cur = s['current'] as String? ?? '';
     final selection = s['selection'] as String? ?? 'smart';
-    final sys = _sys;
+    final sys = _sys, vpn = RouterClient.hasVpn(s), own = _own != null;
     final sorted = [..._devices]
       ..sort((a, b) {
         final on = (b.online ? 1 : 0) - (a.online ? 1 : 0);
@@ -556,7 +667,7 @@ class _RouterPageState extends State<RouterPage> {
         children: [
           if (sorted.isEmpty) SetRow(tr('未見到任何裝置')),
           for (final d in sorted) _device(d, t),
-          if (_defaultMode != null)
+          if (vpn && _defaultMode != null)
             PickRow<DeviceMode>(
               tr('新裝置'),
               options: {
@@ -567,65 +678,68 @@ class _RouterPageState extends State<RouterPage> {
             ),
         ],
       ),
-      Group(
-        title: tr('線路'),
-        trailing: TextButton(onPressed: _working ? null : () => _do(_api.check, tr('路由器正在偵測，約 15 秒')), child: Text(tr('偵測'))),
-        children: [
-          PickRow<String>(
-            tr('選擇方式'),
-            options: {'smart': tr('智能'), 'auto': tr('最低延遲'), 'manual': tr('手動')},
-            value: selection,
-            onChanged: _working
-                ? null
-                : (v) => v == 'manual' ? _say(tr('在下面點選一條線路就是手動')) : _do(() => _api.select(v), v == 'smart' ? tr('已改為智能選擇') : tr('已改為最低延遲')),
-          ),
-          for (final n in nodes)
-            SetRow(
-              NodeInfo.protoLabel(n['proto'] as String? ?? ''),
-              detail: '${(n['network'] as String? ?? '').toUpperCase()} ${n['port']}${n['suspect'] == true ? tr('  疑似被封') : ''}',
-              value: (n['delay'] as num? ?? -1) < 0 ? tr('逾時') : '${n['delay']} ms',
-              valueColor: (n['delay'] as num? ?? -1) < 0 ? Hue.coral : null,
-              leading: Icon(Icons.check, size: 20, color: n['tag'] == cur ? Hue.accent : Colors.transparent),
-              chevron: false,
-              onTap: !running || n['tag'] == cur || _working ? null : () => _do(() => _api.select(n['tag'] as String), tr('已切換（手動模式）')),
+      if (vpn) ...[
+        Group(
+          title: tr('線路'),
+          trailing: TextButton(onPressed: _working ? null : () => _do(_api.check, tr('路由器正在偵測，約 15 秒')), child: Text(tr('偵測'))),
+          children: [
+            PickRow<String>(
+              tr('選擇方式'),
+              options: {'smart': tr('智能'), 'auto': tr('最低延遲'), 'manual': tr('手動')},
+              value: selection,
+              onChanged: _working
+                  ? null
+                  : (v) => v == 'manual' ? _say(tr('在下面點選一條線路就是手動')) : _do(() => _api.select(v), v == 'smart' ? tr('已改為智能選擇') : tr('已改為最低延遲')),
             ),
-        ],
-      ),
-      Group(
-        children: [
-          _hopRow(),
-          if (sys != null)
-            SetRow(
-              tr('常用服務'),
-              onTap: () => _open(ServicesPage(api: _api, multiHop: _rules.multiHop)),
-            ),
-        ],
-      ),
-      Group(
-        title: tr('網域規則'),
-        trailing: TextButton(onPressed: _working ? null : _addDomain, child: Text(tr('新增'))),
-        footer: tr('設為直連的裝置不受規則影響。'),
-        children: [
-          if (_rules.proxy.isEmpty && _rules.direct.isEmpty && _rules.hop.isEmpty) SetRow(tr('沒有規則')),
-          for (final (list, to) in [(_rules.proxy, tr('經 VPN')), (_rules.direct, tr('不經 VPN')), (_rules.hop, tr('多跳'))])
-            for (final d in list)
+            for (final n in nodes)
               SetRow(
-                d,
-                value: to,
-                trailing: IconButton(
-                  tooltip: tr('刪除'),
-                  onPressed: _working ? null : () => _saveRules(_rules.without(d), tr('已刪除 {}', [d])),
-                  icon: const Icon(Icons.close, size: 20),
-                ),
+                own ? n['tag'] as String : NodeInfo.protoLabel(n['proto'] as String? ?? ''),
+                detail:
+                    '${own ? '${NodeInfo.protoLabel(n['proto'] as String? ?? '')} ' : ''}${(n['network'] as String? ?? '').toUpperCase()} ${n['port']}${n['suspect'] == true ? tr('  疑似被封') : ''}',
+                value: (n['delay'] as num? ?? -1) < 0 ? tr('逾時') : '${n['delay']} ms',
+                valueColor: (n['delay'] as num? ?? -1) < 0 ? Hue.coral : null,
+                leading: Icon(Icons.check, size: 20, color: n['tag'] == cur ? Hue.accent : Colors.transparent),
+                chevron: false,
+                onTap: !running || n['tag'] == cur || _working ? null : () => _do(() => _api.select(n['tag'] as String), tr('已切換（手動模式）')),
               ),
-        ],
-      ),
+          ],
+        ),
+        Group(
+          children: [
+            if (!own) _hopRow(),
+            if (sys != null)
+              SetRow(
+                tr('常用服務'),
+                onTap: () => _open(ServicesPage(api: _api, multiHop: _rules.multiHop)),
+              ),
+          ],
+        ),
+        Group(
+          title: tr('網域規則'),
+          trailing: TextButton(onPressed: _working ? null : _addDomain, child: Text(tr('新增'))),
+          footer: tr('設為直連的裝置不受規則影響。'),
+          children: [
+            if (_rules.proxy.isEmpty && _rules.direct.isEmpty && _rules.hop.isEmpty) SetRow(tr('沒有規則')),
+            for (final (list, to) in [(_rules.proxy, tr('經 VPN')), (_rules.direct, tr('不經 VPN')), (_rules.hop, tr('多跳'))])
+              for (final d in list)
+                SetRow(
+                  d,
+                  value: to,
+                  trailing: IconButton(
+                    tooltip: tr('刪除'),
+                    onPressed: _working ? null : () => _saveRules(_rules.without(d), tr('已刪除 {}', [d])),
+                    icon: const Icon(Icons.close, size: 20),
+                  ),
+                ),
+          ],
+        ),
+      ],
     ];
   }
 
   Widget _device(LanDevice d, TextTheme t) {
     final (_, down) = d.usage('today');
-    final state = d.blocked ? (d.paused ? tr('已暫停') : tr('定時斷網')) : d.mode.label;
+    final state = d.blocked ? (d.paused ? tr('已暫停') : tr('定時斷網')) : (RouterClient.hasVpn(_s) ? d.mode.label : null);
     return SetRow(
       d.label,
       detail: [
@@ -665,7 +779,7 @@ class _RouterPageState extends State<RouterPage> {
   }
 
   List<Widget> _advanced(Json s) {
-    final sys = _sys;
+    final sys = _sys, abroad = RouterClient.abroad(s);
     final w = (sys?['wan'] as Map?)?.cast<String, dynamic>();
     return [
       Group(
@@ -690,34 +804,45 @@ class _RouterPageState extends State<RouterPage> {
           ),
         ],
       ),
-      Group(
-        title: 'VPN',
-        children: [
-          if (sys != null)
-            SetRow(
-              tr('訂閱'),
-              value: s['hub'] as String?,
-              onTap: () => _open(ImportPage(controller: widget.controller, api: _api)),
+      if (RouterClient.hasVpn(s))
+        Group(
+          title: 'VPN',
+          children: [
+            if (sys != null) SetRow(tr('這部路由器的 VPN'), value: s['hub'] as String?, onTap: _vpns),
+            if (_own == null || _own!['kind'] == 'links') SetRow(tr('更新訂閱'), chevron: false, onTap: _working ? null : () => _do(_api.update, tr('路由器正在更新訂閱'))),
+            PickRow<String>(
+              tr('智能選擇偏好'),
+              options: {'balanced': tr('平衡'), 'speed': tr('速度優先'), 'stealth': tr('隱蔽優先')},
+              value: s['preference'] as String? ?? 'balanced',
+              onChanged: _working ? null : (v) => _set('preference', v, tr('已更新偏好')),
             ),
-          SetRow(tr('更新訂閱'), chevron: false, onTap: _working ? null : () => _do(_api.update, tr('路由器正在更新訂閱'))),
-          PickRow<String>(
-            tr('智能選擇偏好'),
-            options: {'balanced': tr('平衡'), 'speed': tr('速度優先'), 'stealth': tr('隱蔽優先')},
-            value: s['preference'] as String? ?? 'balanced',
-            onChanged: _working ? null : (v) => _set('preference', v, tr('已更新偏好')),
-          ),
-          SwitchRow(tr('國內網站直連'), value: s['bypass_cn'] != false, onChanged: _working ? null : (v) => _set('bypass_cn', v, tr('已更新，路由器正在重新連接'))),
-          SwitchRow(
-            tr('自動回報封鎖'),
-            detail: tr('線路連續失敗時通知主機換端口'),
-            value: s['auto_report'] != false,
-            onChanged: _working ? null : (v) => _set('auto_report', v, tr('已更新')),
-          ),
-        ],
-      ),
+            Opacity(
+              opacity: abroad ? .5 : 1,
+              child: SwitchRow(
+                tr('國內網站直連'),
+                detail: abroad ? tr('你不處於中國境內') : null,
+                value: !abroad && s['bypass_cn'] != false,
+                onChanged: _working || abroad ? null : (v) => _set('bypass_cn', v, tr('已更新，路由器正在重新連接')),
+              ),
+            ),
+            if (_own == null)
+              SwitchRow(
+                tr('自動回報封鎖'),
+                detail: tr('線路連續失敗時通知主機換端口'),
+                value: s['auto_report'] != false,
+                onChanged: _working ? null : (v) => _set('auto_report', v, tr('已更新')),
+              ),
+          ],
+        ),
       Group(
         title: tr('系統'),
         children: [
+          if (s['mode'] != null)
+            SetRow(
+              tr('這部路由器用作'),
+              value: modeName(s['mode']),
+              onTap: () => _open(RouterModePage(api: _api)),
+            ),
           if (sys != null) ...[
             SetRow(tr('通知'), onTap: () => _open(NoticesPage(api: _api))),
             SetRow(

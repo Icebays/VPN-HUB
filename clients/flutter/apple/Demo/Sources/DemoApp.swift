@@ -14,6 +14,7 @@ import AppKit
 ///   -router r1  (a paired router, its page open in 管理)
 ///   -lateMe YES  (the device's location arrives after 4 s, far away)
 ///   -hop YES  (Multi Hop on, with an exit in Seoul)
+///   -opening 1.3  (that second of the opening animation, standing still)
 ///   -VPNHubSheet lines|exits|hosts  (opens that picker on the home screen)
 @main
 struct DemoApp: App {

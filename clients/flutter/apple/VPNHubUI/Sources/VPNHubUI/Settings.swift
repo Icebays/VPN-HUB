@@ -7,6 +7,12 @@ struct SettingsView: View {
         let s = model.state.settings
         Form {
             Section {
+                Wordmark(height: 34)
+                    .frame(maxWidth: .infinity)
+                    .listRowBackground(Color.clear)
+            }
+
+            Section {
                 Picker(L("語言"), selection: Binding(get: { s.language }, set: { model.setLanguage($0) })) {
                     Text(L("跟隨系統")).tag("")
                     ForEach(Lang.allCases) { Text($0.label).tag($0.rawValue) }

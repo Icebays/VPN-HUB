@@ -150,6 +150,19 @@ struct HubUpdate: Decodable, Equatable {
     var canApply: Bool?
     var reason: String?
     var window: String?
+    /// The version being installed or scheduled.
+    var target: String?
+    /// The releases newer than the server's, newest first.
+    var versions: [HubVersion]?
+    /// Set when the newest is not installed by itself.
+    var skip: String?
+}
+
+struct HubVersion: Decodable, Equatable, Identifiable {
+    var tag: String
+    var kind: String?
+    var url: String?
+    var id: String { tag }
 }
 
 struct HubReport: Decodable, Equatable {
@@ -556,6 +569,8 @@ struct ServerView: View {
     @State private var addingUser = false
     @State private var forgetting = false
     @State private var confirmUpdate = false
+    /// The version to update to; empty for the newest.
+    @State private var version = ""
 
     private var ref: ServerRef? { model.state.servers.first { $0.id == serverID } }
 
@@ -574,9 +589,12 @@ struct ServerView: View {
             }
             if let s = status {
                 overview(s)
-                alerts(s)
-                usersSection
-                portsSection(s)
+                // Demo screenshots: what is further down, without scrolling.
+                if !(model.demo && UserDefaults.standard.bool(forKey: "serverUpdates")) {
+                    alerts(s)
+                    usersSection
+                    portsSection(s)
+                }
                 updateSection
                 Section {
                     NavigationLink {
@@ -651,7 +669,7 @@ struct ServerView: View {
                 }
             }
         }
-        .confirmationDialog(L("現在更新伺服器？"), isPresented: $confirmUpdate, titleVisibility: .visible) {
+        .confirmationDialog(version.isEmpty ? L("現在更新伺服器？") : L("現在更新伺服器到 \(version)？"), isPresented: $confirmUpdate, titleVisibility: .visible) {
             Button(L("立即更新")) { Task { await updateAction("now") } }
         } message: {
             Text(L("服務會中斷幾秒，已連接的用戶會自動重連。"))
@@ -841,7 +859,8 @@ struct ServerView: View {
                     }
                 }
                 .padding(.vertical, 2)
-                if let kind = u.kind, kind != "none", u.canApply == true, u.state != "installing", u.state != "restarting" {
+                if u.state != "installing", u.state != "restarting" { versionRows(u) }
+                if let kind = picked(u)?.kind ?? u.kind, u.kind != "none", u.canApply == true, u.state != "installing", u.state != "restarting" {
                     if u.scheduledAt != nil {
                         Button(L("立即更新")) { confirmUpdate = true }
                         Button(L("取消排程")) { Task { await updateAction("cancel") } }
@@ -863,9 +882,38 @@ struct ServerView: View {
         }
     }
 
+    /// The version the buttons are about: picked, scheduled, or the newest.
+    private func picked(_ u: HubUpdate) -> HubVersion? {
+        let all = u.versions ?? []
+        let want = version.isEmpty && u.scheduledAt != nil ? u.target ?? "" : version
+        return all.first { $0.tag == want } ?? all.first
+    }
+
+    /// Which version, when there is a choice. There is no way back to an old one.
+    @ViewBuilder
+    private func versionRows(_ u: HubUpdate) -> some View {
+        let all = u.versions ?? []
+        if let v = picked(u) {
+            if all.count > 1 {
+                Picker(selection: Binding(get: { v.tag }, set: { version = $0 == all[0].tag ? "" : $0 })) {
+                    ForEach(all) { Text($0 == all[0] ? L("\($0.tag)（最新）") : $0.tag).tag($0.tag) }
+                } label: {
+                    Text(L("要安裝的版本"))
+                    Text(L("只可以更新到較新的版本，不可以裝回舊版。"))
+                }
+            }
+            if u.skip != nil {
+                Text(L("\(u.latest ?? "") 不會自動安裝，之後的新版本才會。")).font(.caption).foregroundStyle(.secondary)
+            }
+            if let s = v.url, let url = URL(string: s) {
+                Link(L("\(v.tag) 有甚麼新東西"), destination: url)
+            }
+        }
+    }
+
     private func updateHead(_ u: HubUpdate) -> String {
-        if u.state == "installing" { return L("正在下載並安裝 \(u.latest ?? "")…") }
-        if u.state == "restarting" { return L("已安裝 \(u.latest ?? "")，正在重新啟動…") }
+        if u.state == "installing" { return L("正在下載並安裝 \(u.target ?? u.latest ?? "")…") }
+        if u.state == "restarting" { return L("已安裝 \(u.target ?? u.latest ?? "")，正在重新啟動…") }
         guard let kind = u.kind, kind != "none" else { return u.latest == nil ? L("按「檢查更新」查看新版本") : L("已是最新版本") }
         var head = L("\(u.latest ?? "") \(kind == "hotfix" ? L("修正版") : L("功能更新"))可用")
         if let at = GoValue.date(u.scheduledAt) {
@@ -877,7 +925,7 @@ struct ServerView: View {
     private func updateAction(_ when: String) async {
         do {
             let path = when == "check" ? "/api/update/check" : "/api/update/apply"
-            let d = try await model.api(serverID, "POST", path, body: when == "check" ? [:] as [String: Any] : ["when": when])
+            let d = try await model.api(serverID, "POST", path, body: when == "check" ? [:] as [String: Any] : ["when": when, "version": version])
             if let d {
                 let dec = JSONDecoder()
                 dec.keyDecodingStrategy = .convertFromSnakeCase

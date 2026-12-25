@@ -1,23 +1,89 @@
 {
-	"admin/services/vpnhub": {
-		"title": "VPN-HUB 伺服器",
-		"order": 59,
-		"action": { "type": "firstchild" },
-		"depends": { "acl": [ "luci-app-vpnhub" ] }
+	"admin/services/vpnhub-client/server-overview": {
+		"title": "伺服器",
+		"order": 4,
+		"action": {
+			"type": "view",
+			"path": "vpnhub/overview"
+		},
+		"depends": {
+			"acl": [
+				"luci-app-vpnhub"
+			],
+			"uci": [
+				{
+					"vpnhub_client": {
+						"main": {
+							"mode": "server"
+						}
+					}
+				},
+				{
+					"vpnhub_client": {
+						"main": {
+							"mode": "both"
+						}
+					}
+				}
+			]
+		}
 	},
-	"admin/services/vpnhub/overview": {
-		"title": "總覽",
-		"order": 1,
-		"action": { "type": "view", "path": "vpnhub/overview" }
-	},
-	"admin/services/vpnhub/users": {
+	"admin/services/vpnhub-client/server-users": {
 		"title": "用戶",
-		"order": 2,
-		"action": { "type": "view", "path": "vpnhub/users" }
+		"order": 5,
+		"action": {
+			"type": "view",
+			"path": "vpnhub/users"
+		},
+		"depends": {
+			"acl": [
+				"luci-app-vpnhub"
+			],
+			"uci": [
+				{
+					"vpnhub_client": {
+						"main": {
+							"mode": "server"
+						}
+					}
+				},
+				{
+					"vpnhub_client": {
+						"main": {
+							"mode": "both"
+						}
+					}
+				}
+			]
+		}
 	},
-	"admin/services/vpnhub/ddns": {
-		"title": "DDNS",
-		"order": 3,
-		"action": { "type": "view", "path": "vpnhub/ddns" }
+	"admin/services/vpnhub-client/server-ddns": {
+		"title": "伺服器 DDNS",
+		"order": 6,
+		"action": {
+			"type": "view",
+			"path": "vpnhub/ddns"
+		},
+		"depends": {
+			"acl": [
+				"luci-app-vpnhub"
+			],
+			"uci": [
+				{
+					"vpnhub_client": {
+						"main": {
+							"mode": "server"
+						}
+					}
+				},
+				{
+					"vpnhub_client": {
+						"main": {
+							"mode": "both"
+						}
+					}
+				}
+			]
+		}
 	}
 }

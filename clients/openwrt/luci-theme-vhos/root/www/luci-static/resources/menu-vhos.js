@@ -1,12 +1,23 @@
 'use strict';
 'require baseclass';
 'require ui';
+'require vhos.kit as kit';
 
 /*
- * vhOS menu: the LuCI menu tree as a left sidebar. Each top-level category is a group that
+ * vhOS menu. Simple and advanced are the pages of admin/vhos: tabs at the top, on a phone the
+ * simple ones at the bottom. Expert is the rest of the LuCI menu tree as a left sidebar. Each top-level category is a group that
  * opens and closes; the page's own tabs (the fourth level) go above the content, as in
  * every LuCI theme. On a phone the sidebar slides in from the left.
  */
+
+/* admin/vhos/*: the everyday pages, and the ones a step further. */
+const LEVELS = [
+	{ id: 'simple', title: '簡易', pages: { home: 'router', wan: 'globe', wifi: 'wifi', devices: 'devices', vpn: 'key', server: 'server' } },
+	{ id: 'advanced', title: '進階', pages: { guest: 'guest', ports: 'port', ddns: 'name', split: 'split', hop: 'hop', backup: 'settings' } }
+];
+
+/* Not shown before there is a subscription. */
+const VPN_PAGES = [ 'vpn', 'split', 'hop' ];
 
 const icons = {
 	status: 'M4 13h3l2-6 4 12 2-6h5',
@@ -35,6 +46,12 @@ function icon(name) {
 return baseclass.extend({
 	__init__() {
 		this.bindShell();
+		/* LuCI keeps the menu for the session, but a client and a server have other pages. */
+		try {
+			const mode = document.body.dataset.mode;
+			if (sessionStorage.getItem('vhos-mode') != mode) ui.menu.flushCache();
+			sessionStorage.setItem('vhos-mode', mode);
+		} catch (e) { /* no storage: nothing kept either */ }
 		ui.menu.load().then(L.bind(this.render, this));
 	},
 
@@ -42,9 +59,10 @@ return baseclass.extend({
 		let node = tree;
 		let url = '';
 
+		this.renderLevels(tree);
 		this.renderModeMenu(tree);
 
-		if (L.env.dispatchpath.length >= 3) {
+		if (L.env.dispatchpath.length >= 3 && L.env.dispatchpath[1] != 'vhos') {
 			for (let i = 0; i < 3 && node; i++) {
 				node = node.children[L.env.dispatchpath[i]];
 				url = url + (url ? '/' : '') + L.env.dispatchpath[i];
@@ -53,6 +71,49 @@ return baseclass.extend({
 			if (node)
 				this.renderTabMenu(node, url);
 		}
+	},
+
+	/* Simple / advanced / expert, and the tabs of the first two. */
+	renderLevels(tree) {
+		const box = document.querySelector('#vh-level');
+		const admin = (tree.children || {}).admin;
+		const easy = admin && ui.menu.getChildren(admin).filter(c => c.name == 'vhos')[0];
+
+		if (!box || !easy)
+			return;
+
+		const path = L.env.dispatchpath;
+		const pages = ui.menu.getChildren(easy).filter(p => kit.hasVpn() || VPN_PAGES.indexOf(p.name) < 0 || p.name == path[2]);
+		const inside = path[1] == 'vhos';
+		const here = inside ? LEVELS.filter(l => l.pages[path[2]])[0] : null;
+		const first = (l) => pages.filter(p => l.pages[p.name])[0];
+		const item = (title, url, on) => kit.h('a', { href: url, 'aria-current': on ? 'page' : null }, title);
+
+		/* Coming back to expert goes to the page it was left at. */
+		let last = null;
+		try {
+			if (!inside) localStorage.setItem('vhos-expert', path.join('/'));
+			last = localStorage.getItem('vhos-expert');
+		} catch (e) { /* no storage: the overview */ }
+		if (!/^admin\/(?!vhos|logout)[\w\-/]+$/.test(last || '')) last = 'admin/status/overview';
+
+		LEVELS.forEach(l => { const p = first(l); if (p) box.appendChild(item(l.title, L.url('admin/vhos', p.name), l == here)); });
+		box.appendChild(item('高級', L.url(last), !inside));
+		box.hidden = false;
+
+		if (!here)
+			return;
+
+		const tabs = document.querySelector('#vh-tabs');
+		tabs.classList.add('vh-tabs-' + here.id);
+		pages.filter(p => here.pages[p.name]).forEach(p => {
+			tabs.appendChild(kit.h('a', { href: L.url('admin/vhos', p.name), 'aria-current': p.name == path[2] ? 'page' : null },
+				[ kit.icon(here.pages[p.name]), kit.h('span', {}, p.title) ]));
+		});
+		tabs.hidden = false;
+		const on = tabs.querySelector('[aria-current]');
+		if (on && tabs.scrollWidth > tabs.clientWidth)
+			tabs.scrollLeft = on.offsetLeft - tabs.clientWidth / 2;
 	},
 
 	/* Phone: the burger opens the sidebar, the scrim or Escape closes it. */
@@ -107,7 +168,7 @@ return baseclass.extend({
 	/* The sidebar for one mode (usually "admin"): a group per category, a link per page. */
 	renderMainMenu(tree, url) {
 		const nav = document.querySelector('#vh-menu');
-		const cats = ui.menu.getChildren(tree);
+		const cats = ui.menu.getChildren(tree).filter(c => c.name != 'vhos');
 		const current = L.env.dispatchpath;
 		let crumb = null;
 
@@ -172,7 +233,7 @@ return baseclass.extend({
 		if (logout)
 			nav.appendChild(logout);
 
-		if (crumb)
+		if (crumb && current[1] != 'vhos')
 			this.renderCrumb(crumb);
 
 		const active = nav.querySelector('a.active');

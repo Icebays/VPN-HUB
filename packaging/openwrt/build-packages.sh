@@ -14,6 +14,7 @@
 #   vpnhub-client, luci-app-vpnhub-client, luci-app-vpnhub,
 #   luci-theme-vhos                                           any CPU
 #   vpnhub, sing-box-vpnhub                                   one file per CPU family
+# A router is a client or a server, one at a time: `vpnhub-client mode`.
 #
 # The per-CPU packages are marked "all"/"noarch" so that one file covers every
 # OpenWrt target of that CPU family (aarch64_cortex-a53, aarch64_generic...);
@@ -77,7 +78,7 @@ if [ -f /etc/vpnhub-client/sing-box.json ]; then
   /etc/init.d/vpnhub-client restart 2>/dev/null
 else
   echo "VPN-HUB client installed. Import your link: vpnhub-client import '"'"'vpnhub://import?...'"'"'"
-  echo "(or LuCI -> Services -> VPN-HUB 客戶端)"
+  echo "(or LuCI -> Services -> VPN-HUB)"
   echo "New router? First-time setup from a phone: vpnhub-client setup"
 fi
 exit 0'
@@ -101,7 +102,7 @@ if [ -f /etc/vpnhub/state.json ]; then
   /etc/init.d/vpnhub enable
   /etc/init.d/vpnhub restart 2>/dev/null
 else
-  echo "VPN-HUB server installed. Finish the setup with:"
+  echo "VPN-HUB server installed. Make this router a server (its client stops) with:"
   echo "  vpnhub-setup --host <public IP or DDNS name> [--user alice]"
 fi
 exit 0'
@@ -181,7 +182,7 @@ install -Dm755 "$ROOT/clients/openwrt/vpnhub-client" "$r/usr/bin/vpnhub-client"
 install -Dm755 "$ROOT/clients/openwrt/files/vpnhub-client.init" "$r/etc/init.d/vpnhub-client"
 install -Dm755 "$ROOT/clients/openwrt/vpnhub-router-api" "$r/www/cgi-bin/vpnhub"
 install -Dm755 "$ROOT/clients/openwrt/files/vpnhub-router.init" "$r/etc/init.d/vpnhub-router"
-for f in compose.uc router.uc services.json lang.json guest.nft defaults/dhcp defaults/firewall portal/index.html portal/portal.cgi; do
+for f in compose.uc router.uc own.uc services.json lang.json guest.nft defaults/dhcp defaults/firewall portal/index.html portal/portal.cgi; do
   install -Dm644 "$ROOT/clients/openwrt/files/$f" "$r/usr/share/vpnhub-client/$f"
 done
 echo "v$VER" > "$r/usr/share/vpnhub-client/version"
@@ -193,12 +194,12 @@ pkg vpnhub-client "$VER" all "sing-box-vpnhub, curl, ca-bundle, kmod-tun, ucode,
 r="$WORK/root-luci-client"
 mkdir -p "$r"; cp -a "$ROOT/clients/openwrt/luci-app-vpnhub-client/root/." "$r/" && python3 "$ROOT/packaging/openwrt/minify.py" "$r"
 pkg luci-app-vpnhub-client "$VER" all "vpnhub-client, luci-base" \
-  "LuCI app for the VPN-HUB router client (Services -> VPN-HUB 客戶端)" "$r" "" "$LUCI_POSTINST"
+  "LuCI app for the VPN-HUB router client (Services -> VPN-HUB)" "$r" "" "$LUCI_POSTINST"
 
 r="$WORK/root-luci-server"
 mkdir -p "$r"; cp -a "$ROOT/server/openwrt/luci-app-vpnhub/root/." "$r/" && python3 "$ROOT/packaging/openwrt/minify.py" "$r"
-pkg luci-app-vpnhub "$VER" all "vpnhub, luci-base" \
-  "LuCI app for the VPN-HUB server (Services -> VPN-HUB)" "$r" "" "$LUCI_POSTINST"
+pkg luci-app-vpnhub "$VER" all "vpnhub, luci-app-vpnhub-client, luci-base" \
+  "LuCI pages of the VPN-HUB server (Services -> VPN-HUB)" "$r" "" "$LUCI_POSTINST"
 
 THEME_POSTINST='[ -n "$IPKG_INSTROOT" ] && exit 0
 f=/etc/uci-defaults/30_luci-theme-vhos
@@ -232,8 +233,9 @@ for arch in $ARCHES; do
   install -Dm755 "$ROOT/server/openwrt/files/vpnhub.init" "$r/etc/init.d/vpnhub"
   install -Dm755 "$ROOT/server/openwrt/install.sh" "$r/usr/libexec/vpnhub/install.sh"
   mkdir -p "$r/usr/sbin"
-  script "$r/usr/sbin/vpnhub-setup" 'exec /usr/libexec/vpnhub/install.sh --package "$@"'
-  pkg vpnhub "$VER" "$arch" "sing-box-vpnhub, curl, ca-bundle, kmod-nft-nat" \
+  script "$r/usr/sbin/vpnhub-setup" '/usr/bin/vpnhub-client mode server "$@" || { cat /tmp/vpnhub-client/mode.log; exit 1; }
+grep -E "Admin panel|Username|Password|Existing data" /tmp/vpnhub-client/mode.log'
+  pkg vpnhub "$VER" "$arch" "vpnhub-client, sing-box-vpnhub, curl, ca-bundle, kmod-nft-nat" \
     "VPN-HUB server: multi-protocol proxy hub with port rotation (run vpnhub-setup after installing)" \
     "$r" "$check" "$SERVER_POSTINST" "$SERVER_PRERM"
 

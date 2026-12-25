@@ -3,7 +3,6 @@
 | 你的裝置 | 下載 | 安裝 |
 |---|---|---|
 | Android 手機 / 平板 | **[VPN-HUB-Client-Android.apk](https://github.com/icebays/vpn-hub/releases/download/@TAG@/VPN-HUB-Client-Android.apk)** | 打開檔案安裝（64 位元 Android 7 或以上通用，近年的手機都是） |
-| iPhone / iPad | **[VPN-HUB-Client-iOS-unsigned.ipa](https://github.com/icebays/vpn-hub/releases/download/@TAG@/VPN-HUB-Client-iOS-unsigned.ipa)** | 未簽名：要用自己的 Apple 開發者帳號簽名，見 README「iOS 簽名」 |
 | Mac | **[VPN-HUB-Client-macOS.dmg](https://github.com/icebays/vpn-hub/releases/download/@TAG@/VPN-HUB-Client-macOS.dmg)** | 拖入「應用程式」，首次打開前執行 `xattr -cr /Applications/VPN-HUB.app` |
 | Windows 10 / 11 | **[VPN-HUB-Client-Windows.zip](https://github.com/icebays/vpn-hub/releases/download/@TAG@/VPN-HUB-Client-Windows.zip)** | 解壓後執行 `vpnhub.exe` |
 | Linux 桌面 | **[VPN-HUB-Client-Linux.tar.gz](https://github.com/icebays/vpn-hub/releases/download/@TAG@/VPN-HUB-Client-Linux.tar.gz)** | 解壓後執行 `VPN-HUB/vpnhub` |
@@ -30,24 +29,36 @@ sh -c "$(wget -qO- https://raw.githubusercontent.com/icebays/vpn-hub/main/client
 
 在路由器執行 `. /etc/openwrt_release; echo $DISTRIB_ARCH` 查 CPU，在電腦下載對應的檔案。OpenWrt 24.10 或更舊（opkg）和 25.12 或更新（apk）都用同一個檔案。
 
-| `DISTRIB_ARCH` 開頭 | 路由器當客戶端（全屋翻牆） | 路由器當伺服器 |
-|---|---|---|
-| `x86_64` | [VPN-HUB-Client-OpenWrt-amd64](https://github.com/icebays/vpn-hub/releases/download/files-@TAG@/VPN-HUB-Client-OpenWrt-amd64.tar.gz) | [VPN-HUB-Server-OpenWrt-amd64](https://github.com/icebays/vpn-hub/releases/download/files-@TAG@/VPN-HUB-Server-OpenWrt-amd64.tar.gz) |
-| `aarch64_` | [VPN-HUB-Client-OpenWrt-arm64](https://github.com/icebays/vpn-hub/releases/download/files-@TAG@/VPN-HUB-Client-OpenWrt-arm64.tar.gz) | [VPN-HUB-Server-OpenWrt-arm64](https://github.com/icebays/vpn-hub/releases/download/files-@TAG@/VPN-HUB-Server-OpenWrt-arm64.tar.gz) |
-| `arm_cortex-a7`、`arm_cortex-a9`、`arm_cortex-a15` 等 | [VPN-HUB-Client-OpenWrt-armv7](https://github.com/icebays/vpn-hub/releases/download/files-@TAG@/VPN-HUB-Client-OpenWrt-armv7.tar.gz) | [VPN-HUB-Server-OpenWrt-armv7](https://github.com/icebays/vpn-hub/releases/download/files-@TAG@/VPN-HUB-Server-OpenWrt-armv7.tar.gz) |
-| `mipsel_` | [VPN-HUB-Client-OpenWrt-mipsle-softfloat](https://github.com/icebays/vpn-hub/releases/download/files-@TAG@/VPN-HUB-Client-OpenWrt-mipsle-softfloat.tar.gz) | [VPN-HUB-Server-OpenWrt-mipsle-softfloat](https://github.com/icebays/vpn-hub/releases/download/files-@TAG@/VPN-HUB-Server-OpenWrt-mipsle-softfloat.tar.gz) |
-| `mips_` | [VPN-HUB-Client-OpenWrt-mips-softfloat](https://github.com/icebays/vpn-hub/releases/download/files-@TAG@/VPN-HUB-Client-OpenWrt-mips-softfloat.tar.gz) | [VPN-HUB-Server-OpenWrt-mips-softfloat](https://github.com/icebays/vpn-hub/releases/download/files-@TAG@/VPN-HUB-Server-OpenWrt-mips-softfloat.tar.gz) |
+| `DISTRIB_ARCH` 開頭 | 安裝包（客戶端和伺服器都在內） |
+|---|---|
+| `x86_64` | [VPN-HUB-OpenWrt-amd64](https://github.com/icebays/vpn-hub/releases/download/files-@TAG@/VPN-HUB-OpenWrt-amd64.tar.gz) |
+| `aarch64_` | [VPN-HUB-OpenWrt-arm64](https://github.com/icebays/vpn-hub/releases/download/files-@TAG@/VPN-HUB-OpenWrt-arm64.tar.gz) |
+| `arm_cortex-a7`、`arm_cortex-a9`、`arm_cortex-a15` 等 | [VPN-HUB-OpenWrt-armv7](https://github.com/icebays/vpn-hub/releases/download/files-@TAG@/VPN-HUB-OpenWrt-armv7.tar.gz) |
+| `mipsel_` | [VPN-HUB-OpenWrt-mipsle-softfloat](https://github.com/icebays/vpn-hub/releases/download/files-@TAG@/VPN-HUB-OpenWrt-mipsle-softfloat.tar.gz) |
+| `mips_` | [VPN-HUB-OpenWrt-mips-softfloat](https://github.com/icebays/vpn-hub/releases/download/files-@TAG@/VPN-HUB-OpenWrt-mips-softfloat.tar.gz) |
 
 上載到路由器 `/tmp`，解壓後按檔案內的 `使用方法.txt` 安裝：
 
 ```sh
-cd /tmp && tar -xzf VPN-HUB-Client-OpenWrt-arm64.tar.gz
-sh VPN-HUB-Client-OpenWrt-arm64/install.sh 'vpnhub://import?...'
+cd /tmp && tar -xzf VPN-HUB-OpenWrt-arm64.tar.gz
+sh VPN-HUB-OpenWrt-arm64/install.sh 'vpnhub://import?...'
 ```
 
 </details>
 
 ## @TAG@ 有甚麼新東西
+
+**新功能（v3.7.0）：路由器新介面、路由器自己的 VPN、伺服器和客戶端二合一**
+
+- **路由器管理網頁全新設計（vhOS）**：分「簡易」、「進階」、「高級」，常用的設定一頁就找到；「高級」保留 OpenWrt 全部原有頁面。首頁由左至右是裝置、路由器、互聯網，「裝置」頁畫出每部裝置怎樣連到路由器。App 的路由器頁也是同一個畫法。
+- **路由器可以直接加入其他 VPN**：Surfshark、NordVPN、WireGuard / OpenVPN 設定檔，或 vless、vmess、ss、hysteria2 等節點連結，不用經 VPN-HUB 主機。可以加幾個再切換，逐部裝置和逐個網域的分流一樣有效。
+- **OpenWrt 伺服器和客戶端二合一**：只有一個安裝包，在路由器網頁或 App 的設定揀「客戶端」或「伺服器」，同一時間只用一個，兩邊的設定各自保留。舊版本如果兩個都裝了，更新後會維持原狀，直到你揀其中一個。
+- **沒有加入 VPN 就不顯示 VPN 的設定**，路由器可以只當一般路由器使用。
+- **伺服器更新可以揀版本**：有幾個新版本時，在面板或 App 揀要哪一個。只可以升級，不可以裝回舊版。揀了較舊的一個之後，跳過的版本不會自動安裝。
+- **「國內網站直連」只在中國境內可以開**：路由器偵測到自己在境外時，開關會變灰，國內網站也會經 VPN。想個別網站直連，請用網域規則。
+- **新標誌**，iPhone 開 App 時有過場動畫。
+- DDNS 用 Cloudflare 時，按一下就打開已選好權限的 Token 頁面。
+- **不用開 GitHub 也可以安裝和更新**：你的主機就是下載站。用戶分享頁可以直接下載 Android、Windows、macOS 和 Linux App；面板的用戶頁多了一句「路由器安裝指令」，OpenWrt 路由器貼上就會經主機下載安裝，並加好 VPN；路由器之後按「更新」也先經主機。主機邊收邊傳，不佔空間。主機要先更新到這個版本
 
 **新功能（v3.6.2）：阿里雲 DDNS、免費證書、Android 固定簽名**
 

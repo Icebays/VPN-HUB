@@ -149,6 +149,8 @@ struct HopExitPicker: View {
     @EnvironmentObject var model: AppModel
     @Environment(\.dismiss) private var dismiss
     var current: String?
+    /// The places of a router's own VPN: one is always picked.
+    var places = false
     /// Where the exits come from and how the pick is saved: by default this
     /// user's own; a router's, or an admin's for a user, otherwise.
     var loader: (() async throws -> [HopExitItem])? = nil
@@ -173,11 +175,11 @@ struct HopExitPicker: View {
                 if let failed {
                     Text(failed).foregroundStyle(.orange)
                 } else if !loading && exits.isEmpty {
-                    Text(L("管理員未有加入出口。請管理員在管理面板的「多跳」連接 NordVPN、Surfshark 或上載 WireGuard 檔案。"))
+                    Text(places ? L("讀取失敗") : L("管理員未有加入出口。請管理員在管理面板的「多跳」連接 NordVPN、Surfshark 或上載 WireGuard 檔案。"))
                         .foregroundStyle(.secondary)
                 }
                 if query.trimmingCharacters(in: .whitespaces).isEmpty {
-                    if current != nil {
+                    if current != nil, !places {
                         Button(role: .destructive) {
                             pick("")
                         } label: {
@@ -209,7 +211,7 @@ struct HopExitPicker: View {
             }
             .overlay { if loading { ProgressView() } }
             .searchable(text: $query, prompt: L("搜尋國家或城市"))
-            .navigationTitle(exits.isEmpty ? L("選擇出口國家") : L("選擇出口國家（\(groups.count)）"))
+            .navigationTitle(title(groups.count))
             #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
             #endif
@@ -223,6 +225,11 @@ struct HopExitPicker: View {
         .frame(width: 380, height: 560)
         #endif
         .task { await load() }
+    }
+
+    private func title(_ n: Int) -> String {
+        if places { return exits.isEmpty ? L("選擇地點") : L("選擇地點（\(n)）") }
+        return exits.isEmpty ? L("選擇出口國家") : L("選擇出口國家（\(n)）")
     }
 
     private func countryRow(_ code: String, _ list: [HopExitItem], expandable: Bool) -> some View {

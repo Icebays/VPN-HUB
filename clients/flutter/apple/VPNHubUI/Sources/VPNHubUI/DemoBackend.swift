@@ -20,6 +20,12 @@ public final class DemoBackend: Backend {
     private var lanRouter = true
     /// `-setup YES`: the router is new.
     private let setup = UserDefaults.standard.bool(forKey: "setup")
+    /// `-routerMode server`: the router is a server.
+    /// `-routerVpn own` or `none`: the router's VPN, a hub's by default.
+    private let routerMode = UserDefaults.standard.string(forKey: "routerMode") ?? "client"
+    private let routerVpn = UserDefaults.standard.string(forKey: "routerVpn") ?? "hub"
+    /// `-region HK`: where the router is.
+    private let region = UserDefaults.standard.string(forKey: "region") ?? "CN"
     /// `-restricted YES`: a network that blocks VPNs.
     private let restricted = UserDefaults.standard.bool(forKey: "restricted")
     /// `-oldApp new` or `tooOld`: the reminder to update.
@@ -433,7 +439,7 @@ public final class DemoBackend: Backend {
         switch (method, path) {
         case ("GET", "/api/status"):
             value = [
-                "version": "v3.2.0", "name": "香港 HKT", "public_host": "203.0.113.10", "firewall": "nftables",
+                "version": "v3.6.2", "name": "香港 HKT", "public_host": "203.0.113.10", "firewall": "nftables",
                 "direct_mode": false, "sing_box": ["running": true],
                 "next_rotation": iso(now.addingTimeInterval(3 * 3600 + 1200)), "users": 4, "active_users": 3,
                 "protocols": [
@@ -471,7 +477,9 @@ public final class DemoBackend: Backend {
                 user("u4", "test", online: false, protos: [], down: 0, up: 0, total: 0, enabled: false, seen: 86400 * 9),
             ]
         case ("GET", "/api/update"), ("POST", "/api/update/check"):
-            value = ["current": "v3.2.0", "latest": "v3.2.0", "kind": "none", "state": "idle", "can_apply": true,
+            value = ["current": "v3.6.2", "latest": "v3.7.0", "kind": "major", "state": "idle", "can_apply": true,
+                     "versions": [["tag": "v3.7.0", "kind": "major", "url": "https://github.com/icebays/vpn-hub/releases"],
+                                  ["tag": "v3.6.3", "kind": "hotfix", "url": "https://github.com/icebays/vpn-hub/releases"]] as [[String: Any]],
                      "checked_at": iso(now.addingTimeInterval(-5400)), "window": "03:00-05:00"]
         case ("GET", "/api/tls"):
             value = [
@@ -498,13 +506,21 @@ public final class DemoBackend: Backend {
 
     private func routerCall(_ op: String, _ args: [String: Any]) throws -> Any? {
         switch op {
+        case "changeVpn", "become":
+            return nil
+        case "vpnPlaces":
+            return ["enabled": true, "exits": Self.vpnPlaces] as [String: Any]
         case "status":
+            let own = routerVpn == "own"
+            let one: [[String: Any]] = [["tag": "Surfshark", "proto": "wireguard", "network": "udp", "port": 51820, "delay": 48]]
             return [
-                "running": true, "enabled": true, "current": "hy2", "selection": "smart", "preference": "balanced",
-                "bypass_cn": true, "auto_report": true, "hub": "hk.example.net",
+                "mode": routerMode, "running": routerVpn != "none", "enabled": true, "configured": routerVpn != "none", "source": routerVpn == "none" ? "" : routerVpn,
+                "current": own ? "Surfshark" : "hy2", "selection": "smart", "preference": "balanced", "region": region,
+                "bypass_cn": region == "CN", "auto_report": true, "hub": own ? "Surfshark" : (routerVpn == "none" ? "" : "hk.example.net"),
+                "vpn": own ? Self.surfshark(active: true) : NSNull(),
                 "state": [
-                    "condition": "normal", "best": "hy2",
-                    "nodes": [
+                    "condition": "normal", "best": own ? "Surfshark" : "hy2",
+                    "nodes": own ? one : [
                         ["tag": "hy2", "proto": "hysteria2", "network": "udp", "port": 20443, "delay": 31],
                         ["tag": "vless", "proto": "vless-reality", "network": "tcp", "port": 10443, "delay": 38],
                         ["tag": "ss", "proto": "shadowsocks", "network": "tcp", "port": 18388, "delay": -1, "suspect": true],
@@ -529,10 +545,27 @@ public final class DemoBackend: Backend {
         }
     }
 
+    private static let vpnPlaces: [[String: Any]] = [
+        ("jp-tok", "JP", "日本", "Tokyo", "亞洲", 12), ("hk-hkg", "HK", "香港", "Hong Kong", "亞洲", 31),
+        ("us-lax", "US", "美國", "Los Angeles", "北美洲", 8), ("us-nyc", "US", "美國", "New York", "北美洲", 20),
+        ("gb-lon", "GB", "英國", "London", "歐洲", 17), ("de-fra", "DE", "德國", "Frankfurt", "歐洲", 24),
+    ].map { id, cc, country, city, region, load in
+        [
+            "id": id, "provider": "surfshark", "providerLabel": "Surfshark", "label": country == "香港" ? country : "\(country) \(city)",
+            "country": cc, "countryName": country, "city": city, "region": region, "load": load, "ready": true,
+        ]
+    }
+
+    private static func surfshark(active: Bool) -> [String: Any] {
+        ["id": "s1", "kind": "surfshark", "name": "Surfshark", "lines": 1, "active": active, "places": true, "place": vpnPlaces[0]]
+    }
+
     private var demoLan: [String: Any] {
+        let kinds = [1: "phone", 2: "tv", 3: "console", 4: "nas", 5: "computer"]
         func device(_ n: Int, _ name: String, _ mode: String, _ today: Int, online: Bool = true) -> [String: Any] {
             [
                 "mac": "02:00:00:00:00:0\(n)", "ip": online ? "192.168.1.\(20 + n)" : "", "name": name, "hostname": "", "mode": mode, "online": online,
+                "kind": kinds[n] ?? "other", "wifi": n == 2 || n == 4 ? NSNull() : ["band": "5g", "signal": -52] as [String: Any],
                 "paused": false, "blocked": false, "usage": ["today": [today / 12, today], "month": [today, today * 14]],
             ]
         }
@@ -551,12 +584,25 @@ public final class DemoBackend: Backend {
 
     private func demoRouter(_ op: String) -> [String: Any] {
         switch op {
+        case "mode":
+            let on = routerMode == "server"
+            return ["mode": routerMode, "state": "done", "error": "", "server": [
+                "ready": true, "set": on, "running": on, "host": "home.example.com", "panel": on ? "https://home.example.com:8443/" : "", "users": on ? 3 : 0,
+            ] as [String: Any]]
         case "system":
             return [
                 "name": "客廳 OpenWrt", "model": "GL.iNet GL-MT6000", "firmware": "OpenWrt 24.10.4 r28959", "uptime": 1_112_400,
                 "wan": ["present": true, "up": true, "link": true, "proto": "pppoe", "ip": "203.0.113.24", "public": true, "uptime": 372_000] as [String: Any],
                 "online": 4, "today": [734_003_200, 9_556_302_233], "ssids": ["Lok Home"], "wifi": true,
                 "notice": ["title": "有新裝置連入"], "password_set": true,
+            ]
+        case "vpn":
+            return [
+                "source": routerVpn, "hub": "hk.example.net",
+                "list": [
+                    Self.surfshark(active: routerVpn == "own"),
+                    ["id": "o1", "kind": "openvpn", "name": "公司", "lines": 1, "active": false, "places": false, "place": NSNull()] as [String: Any],
+                ],
             ]
         case "wifi":
             func radio(_ id: String, _ band: String, _ ch: String, _ width: String, _ chs: [Int], _ widths: [String]) -> [String: Any] {

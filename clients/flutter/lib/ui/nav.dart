@@ -1,6 +1,7 @@
 import 'package:cupertino_native_better/cupertino_native_better.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'brand.dart';
 import 'theme.dart';
 
 /// A tab: Material icons for Flutter, SF Symbols for the iOS tab bar.
@@ -189,13 +190,7 @@ class SideBar extends StatelessWidget {
         children: [
           Padding(
             padding: const EdgeInsets.fromLTRB(8, 0, 8, 28),
-            child: Row(
-              children: [
-                const BrandMark(size: 30, tile: true),
-                const SizedBox(width: 10),
-                Text('VPN-HUB', style: t.titleMedium?.copyWith(fontWeight: FontWeight.w700, letterSpacing: .4)),
-              ],
-            ),
+            child: const Align(alignment: Alignment.centerLeft, child: Wordmark(height: 26)),
           ),
           for (final (i, d) in dests.indexed)
             Padding(

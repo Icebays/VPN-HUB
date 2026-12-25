@@ -82,6 +82,8 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("GET /s/{token}/wireguard.conf", noCache(http.HandlerFunc(s.handleSubWG)))
 	mux.Handle("GET /s/{token}/openvpn.ovpn", noCache(http.HandlerFunc(s.handleSubOVPN)))
 	mux.Handle("GET /s/{token}/android.apk", noCache(http.HandlerFunc(s.handleAndroidApp)))
+	mux.Handle("GET /s/{token}/get/{file}", noCache(http.HandlerFunc(s.handleSubFile)))
+	mux.Handle("GET /s/{token}/router.sh", noCache(http.HandlerFunc(s.handleRouterScript)))
 	mux.Handle("POST /s/{token}/report", noCache(http.HandlerFunc(s.handleSubReport)))
 	mux.Handle("POST /s/{token}/router", noCache(http.HandlerFunc(s.handleSubRouter)))
 	mux.Handle("GET /s/{token}/hop", noCache(http.HandlerFunc(s.handleSubHopGet)))

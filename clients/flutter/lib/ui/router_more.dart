@@ -5,9 +5,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../controller.dart';
 import '../router_client.dart';
-import 'plat.dart';
 import 'router_wifi.dart';
-import 'scan_page.dart';
 import 'settings_kit.dart';
 import 'theme.dart';
 import '../i18n.dart';
@@ -444,8 +442,10 @@ class _DdnsPageState extends RouterFormState<DdnsPage> {
               if (user) ...[
                 FieldRow(ali ? 'AccessKey ID' : tr('用戶名'), _f['username']!),
                 FieldRow(ali ? 'AccessKey Secret' : tr('密碼'), _f['password']!, secret: true, hint: j['has_password'] == true ? tr('不變') : null),
-              ] else
+              ] else ...[
+                if (_provider == 'cloudflare') const CloudflareTokenLink(),
                 FieldRow(_provider == 'dnspod' ? 'ID,Token' : 'Token', _f['token']!, secret: true, hint: j['has_token'] == true ? tr('不變') : null),
+              ],
             ],
             SwitchRow('IPv6', value: _v6, onChanged: (v) => setState(() => _v6 = v)),
           ],
@@ -474,99 +474,6 @@ class _DdnsPageState extends RouterFormState<DdnsPage> {
         _show(r);
         if (_on && (r['error'] as String? ?? '').isNotEmpty) throw RouterException(r['error'] as String);
       }, done: _on ? tr('DDNS 已開啟') : tr('已儲存')),
-    );
-  }
-}
-
-/// A new subscription for the router: one of this phone's, a link, or a
-/// QR code. The router keeps the old one unless the new one works.
-class ImportPage extends StatefulWidget {
-  const ImportPage({super.key, required this.controller, required this.api});
-  final AppController controller;
-  final RouterClient api;
-
-  @override
-  State<ImportPage> createState() => _ImportPageState();
-}
-
-class _ImportPageState extends RouterFormState<ImportPage> {
-  final _link = TextEditingController();
-
-  @override
-  void dispose() {
-    _link.dispose();
-    super.dispose();
-  }
-
-  Future<void> _import(FutureOr<String> from) => run(
-    () async {
-      final link = await from;
-      if (link.trim().isEmpty) throw RouterException(tr('請貼上連結'));
-      var j = await widget.api.post('import', {'link': link.trim()});
-      for (var i = 0; i < 60 && j['state'] == 'running'; i++) {
-        await Future<void>.delayed(const Duration(seconds: 2));
-        try {
-          j = await widget.api.get('import');
-        } on RouterException {
-          rethrow;
-        } catch (_) {
-          // The router's network restarts with the VPN.
-        }
-      }
-      if (j['state'] != 'done') throw RouterException((j['error'] as String?)?.isNotEmpty == true ? j['error'] as String : tr('導入未完成，請稍後再看'));
-    },
-    done: tr('路由器已換用新訂閱'),
-    close: true,
-  );
-
-  Future<void> _scan() async {
-    final text = await Navigator.of(context).push<String>(MaterialPageRoute(builder: (_) => const ScanPage()));
-    if (text != null) await _import(text);
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final profiles = widget.controller.profiles;
-    return page(
-      tr('訂閱'),
-      [
-        if (busy) Padding(padding: EdgeInsets.fromLTRB(16, 16, 16, 0), child: Text(tr('路由器正在下載並測試，約半分鐘。'))),
-        if (profiles.isNotEmpty)
-          Group(
-            title: tr('這部裝置的訂閱'),
-            children: [
-              for (final p in profiles) SetRow(p.name, detail: Uri.tryParse(p.subUrl)?.host, onTap: busy ? null : () => _import(widget.controller.linkOf(p))),
-            ],
-          ),
-        Group(
-          title: tr('連結'),
-          footer: tr('新訂閱用不到的話，路由器會還原舊的。'),
-          children: [
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-              child: TextField(
-                controller: _link,
-                minLines: 2,
-                maxLines: 5,
-                autocorrect: false,
-                enabled: !busy,
-                decoration: const InputDecoration(
-                  hintText: 'vpnhub://import?…',
-                  filled: false,
-                  border: InputBorder.none,
-                  enabledBorder: InputBorder.none,
-                  focusedBorder: InputBorder.none,
-                  disabledBorder: InputBorder.none,
-                ),
-              ),
-            ),
-            SetRow(tr('貼上'), chevron: false, onTap: busy ? null : () async => _link.text = (await Clipboard.getData('text/plain'))?.text?.trim() ?? ''),
-            if (Plat.mobile) SetRow(tr('掃描二維碼'), onTap: busy ? null : _scan),
-          ],
-        ),
-      ],
-      action: tr('導入'),
-      onAction: () => _import(_link.text),
     );
   }
 }

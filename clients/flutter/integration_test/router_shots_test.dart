@@ -12,9 +12,12 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:vpnhub/controller.dart';
 import 'package:vpnhub/router_client.dart';
 import 'package:vpnhub/ui/plat.dart';
+import 'package:vpnhub/ui/router_map.dart';
+import 'package:vpnhub/ui/router_mode.dart';
 import 'package:vpnhub/ui/router_more.dart';
 import 'package:vpnhub/ui/router_page.dart';
 import 'package:vpnhub/ui/router_setup.dart';
+import 'package:vpnhub/ui/router_vpn.dart';
 import 'package:vpnhub/ui/router_wifi.dart';
 import 'package:vpnhub/ui/settings_kit.dart';
 import 'package:vpnhub/ui/theme.dart';
@@ -36,10 +39,18 @@ void main() {
     final api = RouterClient(demoRouter);
     final key = GlobalKey();
 
-    Future<void> shot(String name, Widget page, {double height = 860, bool setup = false, Future<void> Function()? then}) async {
-      fakeRouter(demoAnswers(setup: setup));
-      for (final mode in Brightness.values) {
-        screenshotMode = mode;
+    Future<void> shot(
+      String name,
+      Widget page, {
+      double height = 860,
+      bool setup = false,
+      String vpn = 'hub',
+      String mode = 'client',
+      Future<void> Function()? then,
+    }) async {
+      fakeRouter(demoAnswers(setup: setup, vpn: vpn, mode: mode, region: vpn == 'own' ? 'HK' : 'CN'));
+      for (final look in Brightness.values) {
+        screenshotMode = look;
         final size = Size(400, height);
         await t.pumpWidget(
           Directionality(
@@ -54,7 +65,7 @@ void main() {
                     child: chrome(
                       Os.android,
                       size,
-                      MaterialApp(key: UniqueKey(), debugShowCheckedModeBanner: false, theme: buildTheme(Hue.p = Palette.of(mode)), home: page),
+                      MaterialApp(key: UniqueKey(), debugShowCheckedModeBanner: false, theme: buildTheme(Hue.p = Palette.of(look)), home: page),
                     ),
                   ),
                 ),
@@ -69,7 +80,7 @@ void main() {
         await t.runAsync(() async {
           final img = await (key.currentContext!.findRenderObject()! as RenderRepaintBoundary).toImage(pixelRatio: 2);
           final png = await img.toByteData(format: ui.ImageByteFormat.png);
-          File('$out/$name-${mode.name}.png').writeAsBytesSync(png!.buffer.asUint8List());
+          File('$out/$name-${look.name}.png').writeAsBytesSync(png!.buffer.asUint8List());
         });
       }
     }
@@ -77,6 +88,44 @@ void main() {
     for (final (i, n) in ['overview', 'general', 'advanced'].indexed) {
       await shot('router-$n', RouterPage(key: ValueKey(n), controller: c, router: demoRouter, tab: i));
     }
+    for (final spot in [MapSpot.devices, MapSpot.internet]) {
+      await shot('router-${spot.name}', RouterPage(key: ValueKey(spot), controller: c, router: demoRouter, spot: spot));
+    }
+    await shot(
+      'router-none',
+      RouterPage(controller: c, router: demoRouter),
+      vpn: '',
+    );
+    await shot(
+      'router-own',
+      RouterPage(controller: c, router: demoRouter),
+      vpn: 'own',
+    );
+    await shot(
+      'router-own-advanced',
+      RouterPage(controller: c, router: demoRouter, tab: 2),
+      vpn: 'own',
+    );
+    await shot(
+      'router-server',
+      RouterPage(controller: c, router: demoRouter),
+      vpn: '',
+      mode: 'server',
+    );
+    await shot(
+      'router-mode',
+      RouterModePage(api: api),
+      then: () async {
+        await t.tap(find.text('伺服器'));
+        await t.pump(const Duration(milliseconds: 300));
+      },
+    );
+    await shot(
+      'router-vpns',
+      RouterVpnPage(controller: c, api: api, status: const {}),
+      vpn: 'own',
+    );
+    await shot('router-add', AddVpnPage(controller: c, api: api));
     await shot('router-wifi', WifiPage(api: api));
     await shot('router-wan', WanPage(api: api));
     await shot('router-ports', PortsPage(api: api, devices: const []));

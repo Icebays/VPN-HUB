@@ -2604,16 +2604,6 @@
 "導入未完成，請遲啲再睇",
 "The import is still going. Look again later."
 ],
-"路由器已換用新訂閱": [
-"路由器已换用新订阅",
-"路由器換咗用新訂閱",
-"The router now uses the new subscription"
-],
-"路由器正在下載並測試，約半分鐘。": [
-"路由器正在下载并测试，约半分钟。",
-"路由器下載同測試緊，大約半分鐘。",
-"The router is downloading and testing it. About half a minute."
-],
 "這部裝置的訂閱": [
 "这台设备的订阅",
 "呢部裝置嘅訂閱",
@@ -2623,11 +2613,6 @@
 "链接",
 "",
 "Link"
-],
-"新訂閱用不到的話，路由器會還原舊的。": [
-"新订阅用不了的话，路由器会还原旧的。",
-"新訂閱用唔到嘅話，路由器會還原舊嗰個。",
-"If the new one does not work, the router goes back to the old one."
 ],
 "路由器密碼": [
 "路由器密码",
@@ -3088,11 +3073,6 @@
 "上传",
 "",
 "Upload"
-],
-"在線裝置": [
-"在线设备",
-"",
-"Devices online"
 ],
 "Wi-Fi 二維碼": [
 "Wi-Fi 二维码",
@@ -6233,5 +6213,640 @@
 "Let's Encrypt 没有及时回应，请再试一次",
 "Let's Encrypt 冇及時回應，請再試一次",
 "Let's Encrypt did not answer in time. Try again."
+],
+"到 Cloudflare 建立 Token": [
+"到 Cloudflare 创建 Token",
+"去 Cloudflare 整 Token",
+"Create a token at Cloudflare"
+],
+"權限已填好，登入後確認建立，再把 Token 複製貼上。": [
+"权限已填好，登录后确认创建，再把 Token 复制粘贴。",
+"權限已經填好，登入之後確認，再將 Token 複製貼上。",
+"The permissions are filled in. Sign in, confirm, then copy the token and paste it here."
+],
+"IP 要在 {}/{} 之內": [
+"IP 要在 {}/{} 之内",
+"",
+"The IP must be within {}/{}"
+],
+"這部裝置現在沒有 IP": [
+"这部设备现在没有 IP",
+"呢部裝置而家冇 IP",
+"This device has no IP right now"
+],
+"這個 IP 已經固定給另一部裝置": [
+"这个 IP 已经固定给另一部设备",
+"呢個 IP 已經固定咗俾另一部裝置",
+"This IP is already reserved for another device"
+],
+"有線": [
+"有线",
+"",
+"Cable"
+],
+"路由器正在連接並測試，約半分鐘。": [
+"路由器正在连接并测试，约半分钟。",
+"路由器連緊同測試緊，大約半分鐘。",
+"The router is connecting and testing, about half a minute."
+],
+"{} 部在線": [
+"{} 台在线",
+"",
+"{} online"
+],
+"已開機 {}": [
+"已开机 {}",
+"開咗機 {}",
+"Up {}"
+],
+"其他裝置": [
+"其他设备",
+"",
+"Other devices"
+],
+"加入之後，全屋裝置就可以經 VPN 上網。": [
+"加入之后，全屋设备就可以经 VPN 上网。",
+"加咗之後，全屋裝置就可以經 VPN 上網。",
+"Once added, every device at home can use the VPN."
+],
+"地點": [
+"地点",
+"",
+"Location"
+],
+"這部路由器的 VPN": [
+"这台路由器的 VPN",
+"呢部路由器嘅 VPN",
+"VPNs on this router"
+],
+"你不處於中國境內": [
+"你不处于中国境内",
+"你唔喺中國境內",
+"You are not in mainland China"
+],
+"只有自訂規則不經 VPN，其他等同全局": [
+"只有自定义规则不经 VPN，其他等同全局",
+"得自訂規則唔經 VPN，其他等同全局",
+"Only your own rules skip the VPN; the rest is like Global"
+],
+"分享連結": [
+"分享链接",
+"",
+"Share links"
+],
+"選擇地點（{}）": [
+"选择地点（{}）",
+"揀地點（{}）",
+"Choose a location ({})"
+],
+"移除「{}」？": [
+"移除“{}”？",
+"",
+"Remove “{}”?"
+],
+"它正在使用。移除之後，全屋裝置會直接上網。": [
+"它正在使用。移除之后，全屋设备会直接上网。",
+"而家用緊佢。移除之後，全屋裝置會直接上網。",
+"It is in use. Once removed, every device goes online directly."
+],
+"之後要用就要重新加入。": [
+"之后要用就要重新加入。",
+"之後要用就要再加過。",
+"You will have to add it again to use it."
+],
+"已移除": [
+"已移除",
+"移除咗",
+"Removed"
+],
+"已改用「{}」": [
+"已改用“{}”",
+"轉咗用「{}」",
+"Now using “{}”"
+],
+"更換地點": [
+"更换地点",
+"轉地點",
+"Change location"
+],
+"每次用其中一個。新的用不到的話，路由器會還原之前那個。": [
+"每次用其中一个。新的用不了的话，路由器会还原之前那个。",
+"每次用其中一個。新嗰個用唔到嘅話，路由器會還原之前嗰個。",
+"One is used at a time. If a new one does not work, the router goes back to the one before."
+],
+"加入之後，全屋裝置就可以經 VPN 上網。可以加多過一個，每次用其中一個。": [
+"加入之后，全屋设备就可以经 VPN 上网。可以加多个，每次用其中一个。",
+"加咗之後，全屋裝置就可以經 VPN 上網。可以加多過一個，每次用其中一個。",
+"Once added, every device at home can use the VPN. You can add several and use one at a time."
+],
+"管理員給你的連結或二維碼": [
+"管理员给你的链接或二维码",
+"管理員俾你嘅連結或者二維碼",
+"The link or QR code from your admin"
+],
+"全部地點都可以選": [
+"全部地点都可以选",
+"全部地點都揀得",
+"Every location to choose from"
+],
+"全部城市都可以選": [
+"全部城市都可以选",
+"全部城市都揀得",
+"Every city to choose from"
+],
+"WireGuard 或 OpenVPN 檔案": [
+"WireGuard 或 OpenVPN 文件",
+"WireGuard 或者 OpenVPN 檔案",
+"WireGuard or OpenVPN file"
+],
+"任何服務商的 .conf 或 .ovpn": [
+"任何服务商的 .conf 或 .ovpn",
+"任何服務商嘅 .conf 或者 .ovpn",
+"A .conf or .ovpn from any provider"
+],
+"分享連結或訂閱網址": [
+"分享链接或订阅网址",
+"分享連結或者訂閱網址",
+"Share links or a subscription"
+],
+"請貼上私鑰": [
+"请粘贴私钥",
+"",
+"Paste the private key"
+],
+"請貼上 access token": [
+"请粘贴 access token",
+"",
+"Paste the access token"
+],
+"請選擇檔案或者貼上內容": [
+"请选择文件或者粘贴内容",
+"揀個檔案或者貼上內容",
+"Choose a file or paste its text"
+],
+"這個檔案不是 WireGuard 或 OpenVPN 設定": [
+"这个文件不是 WireGuard 或 OpenVPN 配置",
+"呢個檔案唔係 WireGuard 或者 OpenVPN 設定",
+"This is not a WireGuard or OpenVPN file"
+],
+"在 Surfshark 網站的「手動設定」選 WireGuard，產生一組金鑰，把私鑰貼到這裡。": [
+"在 Surfshark 网站的“手动设置”选 WireGuard，生成一组密钥，把私钥粘贴到这里。",
+"喺 Surfshark 網站嘅「手動設定」揀 WireGuard，整一組金鑰，將私鑰貼喺度。",
+"On the Surfshark site, open Manual setup, choose WireGuard, generate a key pair and paste the private key here."
+],
+"打開 Surfshark 網站": [
+"打开 Surfshark 网站",
+"開 Surfshark 網站",
+"Open the Surfshark site"
+],
+"在 Nord Account 的 NordVPN 選「手動設定」，產生一個 access token，貼到這裡。": [
+"在 Nord Account 的 NordVPN 选“手动设置”，生成一个 access token，粘贴到这里。",
+"喺 Nord Account 嘅 NordVPN 揀「手動設定」，整一個 access token，貼喺度。",
+"In Nord Account, open NordVPN, Set up manually, generate an access token and paste it here."
+],
+"打開 Nord Account": [
+"打开 Nord Account",
+"開 Nord Account",
+"Open Nord Account"
+],
+"私鑰（Private key）": [
+"私钥（Private key）",
+"",
+"Private key"
+],
+"檔案內容": [
+"文件内容",
+"",
+"File contents"
+],
+"每行一條，也可以是一個訂閱網址": [
+"每行一条，也可以是一个订阅网址",
+"每行一條，都可以係一個訂閱網址",
+"One per line, or one subscription address"
+],
+"只會存放在這部路由器": [
+"只会存放在这台路由器",
+"只會擺喺呢部路由器",
+"Kept on this router only"
+],
+"選擇檔案": [
+"选择文件",
+"揀檔案",
+"Choose a file"
+],
+"這個 OpenVPN 檔案要用戶名和密碼": [
+"这个 OpenVPN 文件要用户名和密码",
+"呢個 OpenVPN 檔案要用戶名同密碼",
+"This OpenVPN file needs a username and password"
+],
+"可以不填": [
+"可以不填",
+"可以唔填",
+"Optional"
+],
+"連不到 VPN": [
+"连不上 VPN",
+"連唔到 VPN",
+"The VPN does not answer"
+],
+"寬頻正常，但這個 VPN 沒有回應。可以選另一個地點，或者暫時關閉 VPN 直接上網。": [
+"宽带正常，但这个 VPN 没有响应。可以选另一个地点，或者暂时关闭 VPN 直接上网。",
+"寬頻正常，但呢個 VPN 冇回應。可以揀第個地點，或者暫時閂咗 VPN 直接上網。",
+"The broadband works, but this VPN does not answer. Choose another location, or turn the VPN off for now."
+],
+"這個檔案是 AmneziaWG，路由器只支援標準 WireGuard": [
+"这个文件是 AmneziaWG，路由器只支持标准 WireGuard",
+"呢個檔案係 AmneziaWG，路由器只支援標準 WireGuard",
+"This is an AmneziaWG file; the router supports standard WireGuard only"
+],
+"WireGuard 檔案的金鑰不完整": [
+"WireGuard 文件的密钥不完整",
+"WireGuard 檔案嘅金鑰唔完整",
+"A key in the WireGuard file is incomplete"
+],
+"WireGuard 檔案沒有 Address": [
+"WireGuard 文件没有 Address",
+"WireGuard 檔案冇 Address",
+"The WireGuard file has no Address"
+],
+"WireGuard 檔案沒有 Endpoint": [
+"WireGuard 文件没有 Endpoint",
+"WireGuard 檔案冇 Endpoint",
+"The WireGuard file has no Endpoint"
+],
+"不支援 TAP 模式的 OpenVPN": [
+"不支持 TAP 模式的 OpenVPN",
+"唔支援 TAP 模式嘅 OpenVPN",
+"OpenVPN in TAP mode is not supported"
+],
+"OpenVPN 檔案沒有伺服器地址": [
+"OpenVPN 文件没有服务器地址",
+"OpenVPN 檔案冇伺服器地址",
+"The OpenVPN file has no server address"
+],
+"OpenVPN 檔案欠缺 {} 的內容，要用內嵌證書的 .ovpn": [
+"OpenVPN 文件缺少 {} 的内容，要用内嵌证书的 .ovpn",
+"OpenVPN 檔案欠咗 {} 嘅內容，要用內嵌證書嘅 .ovpn",
+"The OpenVPN file lacks its {}; use an .ovpn with the certificates inside"
+],
+"OpenVPN 檔案沒有 CA 證書": [
+"OpenVPN 文件没有 CA 证书",
+"OpenVPN 檔案冇 CA 證書",
+"The OpenVPN file has no CA certificate"
+],
+"拿不到伺服器清單。這個網絡可能連不到服務商，可以改為導入它的 WireGuard 檔案。": [
+"拿不到服务器列表。这个网络可能连不上服务商，可以改为导入它的 WireGuard 文件。",
+"攞唔到伺服器清單。呢個網絡可能連唔到服務商，可以改為導入佢嘅 WireGuard 檔案。",
+"Could not get the list of servers. This network may block the provider; add one of its WireGuard files instead."
+],
+"已沒有這個地點，請選另一個": [
+"已没有这个地点，请选另一个",
+"已經冇咗呢個地點，揀第個啦",
+"That location is gone; choose another"
+],
+"這個城市暫時沒有伺服器，請選另一個": [
+"这个城市暂时没有服务器，请选另一个",
+"呢個城市暫時冇伺服器，揀第個啦",
+"That city has no server right now; choose another"
+],
+"請先填寫內容": [
+"请先填写内容",
+"填咗內容先",
+"Fill it in first"
+],
+"最多可以加 20 個 VPN": [
+"最多可以加 20 个 VPN",
+"",
+"You can add up to 20 VPNs"
+],
+"這是 VPN-HUB 的連結，請選「VPN-HUB」": [
+"这是 VPN-HUB 的链接，请选“VPN-HUB”",
+"呢條係 VPN-HUB 嘅連結，要揀「VPN-HUB」",
+"This is a VPN-HUB link; choose “VPN-HUB”"
+],
+"這不是 WireGuard 私鑰（44 個字，以 = 結尾）": [
+"这不是 WireGuard 私钥（44 个字符，以 = 结尾）",
+"呢個唔係 WireGuard 私鑰（44 個字，以 = 結尾）",
+"That is not a WireGuard private key (44 characters, ending in =)"
+],
+"這不是 NordVPN 的 Access token": [
+"这不是 NordVPN 的 Access token",
+"呢個唔係 NordVPN 嘅 Access token",
+"That is not a NordVPN access token"
+],
+"NordVPN 不接受這個 token，請檢查是否已過期或複製完整": [
+"NordVPN 不接受这个 token，请检查是否已过期或复制完整",
+"NordVPN 唔接受呢個 token，睇吓係咪過咗期或者冇抄齊",
+"NordVPN refused this token; check that it is complete and has not expired"
+],
+"NordVPN 沒有給出金鑰，請確認訂閱仍然有效": [
+"NordVPN 没有给出密钥，请确认订阅仍然有效",
+"NordVPN 冇俾到金鑰，確認吓個訂閱仲有效",
+"NordVPN gave no key; check that your subscription is active"
+],
+"連不到 NordVPN，請稍後再試": [
+"连不上 NordVPN，请稍后再试",
+"連唔到 NordVPN，等陣再試",
+"Cannot reach NordVPN; try again later"
+],
+"訂閱網址有問題（HTTP {}）": [
+"订阅网址有问题（HTTP {}）",
+"",
+"The subscription address does not work (HTTP {})"
+],
+"連不到這個訂閱網址": [
+"连不上这个订阅网址",
+"連唔到呢個訂閱網址",
+"Cannot reach this subscription address"
+],
+"找不到可以用的線路。支援 Shadowsocks、VLESS、VMess、Trojan、Hysteria2、TUIC 和 AnyTLS。": [
+"找不到可以用的线路。支持 Shadowsocks、VLESS、VMess、Trojan、Hysteria2、TUIC 和 AnyTLS。",
+"搵唔到用得嘅線路。支援 Shadowsocks、VLESS、VMess、Trojan、Hysteria2、TUIC 同 AnyTLS。",
+"No usable line found. Shadowsocks, VLESS, VMess, Trojan, Hysteria2, TUIC and AnyTLS are supported."
+],
+"找不到這個 VPN": [
+"找不到这个 VPN",
+"搵唔到呢個 VPN",
+"VPN not found"
+],
+"這個 VPN 沒有地點可以選": [
+"这个 VPN 没有地点可以选",
+"呢個 VPN 冇地點揀",
+"This VPN has no locations to choose from"
+],
+"請填寫名稱": [
+"请填写名称",
+"填返個名",
+"Enter a name"
+],
+"上一次更改還未完成，請稍等": [
+"上一次更改还没完成，请稍等",
+"上次更改仲未搞掂，等陣",
+"The last change is still under way; wait a moment"
+],
+"未加入 VPN-HUB": [
+"未加入 VPN-HUB",
+"未加 VPN-HUB",
+"VPN-HUB has not been added"
+],
+"不明的要求": [
+"不明的要求",
+"",
+"Unknown request"
+],
+"這個 VPN 的設定不能使用": [
+"这个 VPN 的设置不能使用",
+"呢個 VPN 嘅設定用唔到",
+"This VPN's settings cannot be used"
+],
+"這個 VPN 連不到，請檢查金鑰、檔案或者連結": [
+"这个 VPN 连不上，请检查密钥、文件或者链接",
+"呢個 VPN 連唔到，睇吓金鑰、檔案或者連結啱唔啱",
+"This VPN does not connect; check the key, file or link"
+],
+"{}，已還原之前的 VPN": [
+"{}，已还原之前的 VPN",
+"{}，已經還原返之前嘅 VPN",
+"{}. Went back to the VPN before"
+],
+"選擇地點": [
+"选择地点",
+"",
+"Choose a location"
+],
+"已更改": [
+"已更改",
+"",
+"Changed"
+],
+"更改未完成，請稍後再看": [
+"更改未完成，请稍后再看",
+"更改未完成，請遲啲再睇",
+"The change did not finish. Check again later."
+],
+"兩個都在運行": [
+"两个都在运行",
+"兩個都行緊",
+"Both are running"
+],
+"客戶端": [
+"客户端",
+"",
+"Client"
+],
+"其他裝置用這個地址連回這部路由器。用戶、端口和協議在管理面板設定。": [
+"其他设备用这个地址连回这台路由器。用户、端口和协议在管理面板设置。",
+"其他裝置用呢個地址連返嚟呢部路由器。用戶、端口同協議喺管理面板設定。",
+"Other devices connect back to this router at this address. Set users, ports and protocols in the admin panel."
+],
+"地址": [
+"地址",
+"",
+"Address"
+],
+"管理面板": [
+"管理面板",
+"",
+"Admin panel"
+],
+"請輸入公開 IP 或域名": [
+"请输入公网 IP 或域名",
+"",
+"Enter a public IP or a domain"
+],
+"管理密碼最少 8 個字": [
+"管理密码最少 8 个字符",
+"",
+"The admin password needs at least 8 characters"
+],
+"改做伺服器？": [
+"改成服务器？",
+"轉做伺服器？",
+"Make it a server?"
+],
+"改做客戶端？": [
+"改成客户端？",
+"轉做客戶端？",
+"Make it a client?"
+],
+"路由器自己的 VPN 會停止，全屋直接上網。訂閱和設定會保留。": [
+"路由器自己的 VPN 会停止，全屋直接上网。订阅和设置会保留。",
+"路由器自己嘅 VPN 會停，全屋直接上網。訂閱同設定會保留。",
+"The router's own VPN stops and the home goes online directly. The subscription and settings are kept."
+],
+"伺服器會停止，連接著它的裝置會斷線。用戶和設定會保留。": [
+"服务器会停止，连接着它的设备会断线。用户和设置会保留。",
+"伺服器會停，連緊佢嘅裝置會斷線。用戶同設定會保留。",
+"The server stops and devices connected to it are cut off. Users and settings are kept."
+],
+"這部路由器現在是伺服器": [
+"这台路由器现在是服务器",
+"呢部路由器而家係伺服器",
+"This router is now a server"
+],
+"這部路由器現在是客戶端": [
+"这台路由器现在是客户端",
+"呢部路由器而家係客戶端",
+"This router is now a client"
+],
+"這部路由器用作": [
+"这台路由器用作",
+"呢部路由器用嚟做",
+"Use this router as"
+],
+"正在更改，約半分鐘。": [
+"正在更改，约半分钟。",
+"改緊，大約半分鐘。",
+"Changing over. This takes about half a minute."
+],
+"兩個都在運行。揀一個，另一個就會停止。": [
+"两个都在运行。选一个，另一个就会停止。",
+"兩個都行緊。揀一個，另一個就會停。",
+"Both are running. Pick one and the other stops."
+],
+"兩個只可以用一個，設定會各自保留。": [
+"两个只能用一个，设置会各自保留。",
+"兩個只可以用一個，設定會各自保留。",
+"Only one runs at a time. Each keeps its settings."
+],
+"家裏的裝置經 VPN 上網": [
+"家里的设备经 VPN 上网",
+"屋企嘅裝置經 VPN 上網",
+"Devices at home go online through a VPN"
+],
+"你在外面的手機和電腦連回這部路由器上網": [
+"你在外面的手机和电脑连回这台路由器上网",
+"你喺出面嘅手機同電腦連返嚟呢部路由器上網",
+"Your phones and computers away from home connect back to this router"
+],
+"路由器空間不足，沒有安裝伺服器程式": [
+"路由器空间不足，没有安装服务器程序",
+"路由器唔夠位，冇裝到伺服器程式",
+"Not enough space on the router, so the server program is not installed"
+],
+"新的伺服器": [
+"新的服务器",
+"新嘅伺服器",
+"New server"
+],
+"寬頻 IP 會變的話，先在 DDNS 設定域名。管理面板的用戶名稱是 admin。": [
+"宽带 IP 会变的话，先在 DDNS 设置域名。管理面板的用户名是 admin。",
+"寬頻 IP 會變嘅話，先喺 DDNS 設定域名。管理面板嘅用戶名稱係 admin。",
+"If your broadband IP changes, set a domain under DDNS first. The admin panel's username is admin."
+],
+"公開 IP 或域名": [
+"公网 IP 或域名",
+"",
+"Public IP or domain"
+],
+"管理密碼": [
+"管理密码",
+"",
+"Admin password"
+],
+"最少 8 個字": [
+"最少 8 个字符",
+"",
+"At least 8 characters"
+],
+"這部路由器現在是伺服器，要先改做客戶端": [
+"这台路由器现在是服务器，要先改成客户端",
+"呢部路由器而家係伺服器，要先轉做客戶端",
+"This router is a server now. Make it a client first."
+],
+"上一次更改還未完成": [
+"上一次更改还未完成",
+"上一次更改仲未搞掂",
+"The last change has not finished yet"
+],
+"伺服器啟動不到": [
+"服务器启动不了",
+"伺服器開唔到",
+"The server did not start"
+],
+"所選：{}": [
+"所选：{}",
+"揀咗：{}",
+"Selected: {}"
+],
+"現在更新伺服器到 {}？": [
+"现在更新服务器到 {}？",
+"而家更新伺服器到 {}？",
+"Update the server to {} now?"
+],
+"要安裝的版本": [
+"要安装的版本",
+"要裝嘅版本",
+"Version to install"
+],
+"{}（最新）": [
+"{}（最新）",
+"",
+"{} (newest)"
+],
+"只可以更新到較新的版本，不可以裝回舊版。": [
+"只能更新到较新的版本，不能装回旧版。",
+"只可以更新到新啲嘅版本，唔可以裝返舊版。",
+"You can only move to a newer version, not back to an older one."
+],
+"{} 不會自動安裝，之後的新版本才會。": [
+"{} 不会自动安装，之后的新版本才会。",
+"{} 唔會自動裝，之後嘅新版本先會。",
+"{} is not installed automatically; later versions are."
+],
+"{} 有甚麼新東西": [
+"{} 有什么新东西",
+"{} 有咩新嘢",
+"What's new in {}"
+],
+"只可以更新到比 {} 新的版本": [
+"只能更新到比 {} 新的版本",
+"只可以更新到新過 {} 嘅版本",
+"You can only update to a version newer than {}"
+],
+"沒有 {} 這個版本": [
+"没有 {} 这个版本",
+"冇 {} 呢個版本",
+"There is no version {}"
+],
+"這部路由器的 CPU（$DISTRIB_ARCH）沒有現成的安裝包": [
+"这部路由器的 CPU（$DISTRIB_ARCH）没有现成的安装包",
+"呢部路由器嘅 CPU（$DISTRIB_ARCH）冇現成嘅安裝包",
+"There is no package for the CPU of this router ($DISTRIB_ARCH)"
+],
+"安裝不到 curl，請檢查路由器的網絡": [
+"安装不了 curl，请检查路由器的网络",
+"安裝唔到 curl，請檢查路由器嘅網絡",
+"Could not install curl. Check the router’s network"
+],
+"連不上主機": [
+"连不上主机",
+"連唔到主機",
+"Could not reach the host"
+],
+"下載不到安裝包，請稍後再試": [
+"下载不到安装包，请稍后再试",
+"下載唔到安裝包，請遲啲再試",
+"Could not download the package. Try again later"
+],
+"主機要先開啟 HTTPS": [
+"主机要先开启 HTTPS",
+"主機要先開 HTTPS",
+"The host needs HTTPS first"
+],
+"這個指令要在 OpenWrt 路由器上執行": [
+"这个指令要在 OpenWrt 路由器上执行",
+"呢個指令要喺 OpenWrt 路由器度執行",
+"Run this command on an OpenWrt router"
+],
+"下載不到校驗檔": [
+"下载不到校验文件",
+"下載唔到校驗檔",
+"Could not download the checksums"
+],
+"要指明版本": [
+"要指明版本",
+"要指明版本",
+"A version is needed"
 ]
 }

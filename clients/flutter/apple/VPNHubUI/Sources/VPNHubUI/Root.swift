@@ -6,9 +6,17 @@ import AppKit
 /// The whole app: give it an [AppModel] over the Dart backend (or the demo).
 public struct VPNHubRoot: View {
     @ObservedObject var model: AppModel
+    #if os(iOS)
+    @State private var opening: Bool
+    /// Demo: -opening 1.3 shows that second of the opening animation.
+    private let still = UserDefaults.standard.string(forKey: "opening").flatMap(Double.init)
+    #endif
 
     public init(model: AppModel) {
         self.model = model
+        #if os(iOS)
+        _opening = State(initialValue: !model.demo || UserDefaults.standard.string(forKey: "opening") != nil)
+        #endif
     }
 
     public var body: some View {
@@ -21,6 +29,11 @@ public struct VPNHubRoot: View {
             .environment(\.locale, appLocale)
             .environmentObject(model)
             .overlay(alignment: .top) { ToastView().environmentObject(model) }
+            #if os(iOS)
+            .overlay {
+                if opening { LaunchAnimation(still: model.demo ? still : nil) { opening = false } }
+            }
+            #endif
             .onOpenURL { model.open($0) }
     }
 
@@ -59,13 +72,7 @@ public struct VPNHubRoot: View {
     #endif
 }
 
-/// The menu bar icon (Mac): the shield follows the state.
 extension AppModel {
-    public var statusSymbol: String {
-        let p = state.phase
-        return p == .on || p == .routerPaused ? "checkmark.shield.fill" : p == .paused ? "pause.circle" : p == .connecting || p == .stopping ? "shield.lefthalf.filled" : "shield"
-    }
-
     public var statusText: String { "VPN-HUB：\(state.phase.title)" }
 }
 

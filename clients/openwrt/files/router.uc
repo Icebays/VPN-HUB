@@ -88,6 +88,10 @@ ensure('vpnhub_client');
 if (!ctx.get('vpnhub_client', 'main')) { ctx.set('vpnhub_client', 'main', 'vpnhub'); ctx.commit('vpnhub_client'); }
 
 function cfg(opt, dflt) { return ctx.get('vpnhub_client', 'main', opt) ?? dflt; }
+// The VPN is one of the person's own (own.uc), not a hub.
+function own_vpn() { return cfg('source') == 'own'; }
+// A server has no VPN of its own.
+function has_vpn() { return cfg('mode') != 'server' && (own_vpn() || !!cfg('sub_url')); }
 
 function set_or_delete(config, section, opt, v) {
 	if (v == null || v === '' || (type(v) == 'array' && !length(v))) ctx.delete(config, section, opt);
@@ -627,6 +631,18 @@ function lan_table() {
 	return t;
 }
 
+// What is on this router's own Wi-Fi: mac -> { band, signal }.
+function wifi_clients() {
+	let out = {};
+	for (let dev in (ubus_call('iwinfo', 'devices')?.devices ?? [])) {
+		const f = ubus_call('iwinfo', 'info', { device: dev })?.frequency ?? 0;
+		const band = f >= 5925 ? '6g' : f >= 4900 ? '5g' : f > 0 ? '2g' : '';
+		for (let c in (ubus_call('iwinfo', 'assoclist', { device: dev })?.results ?? []))
+			if (c.mac) out[lc(c.mac)] = { band, signal: c.signal ?? 0 };
+	}
+	return out;
+}
+
 function minutes(s) {
 	const m = match(s ?? '', /^([0-9]{1,2}):([0-9]{2})$/);
 	return m && +m[1] < 24 && +m[2] < 60 ? int(m[1], 10) * 60 + int(m[2], 10) : null;
@@ -766,7 +782,9 @@ function rules_json() {
 function lan_json() {
 	let t = lan_table();
 	const u = usage_collect(t), today = day_key(local_now()), now = local_now(), dflt = cfg('default_mode', 'split');
-	let out = [], known = {};
+	const air = wifi_clients();
+	let out = [], known = {}, fixed = {};
+	for (let h in sections('dhcp', 'host')) if (h.ip) for (let m in as_list(h.mac)) fixed[lc(m)] = h.ip;
 	for (let s in sections('vpnhub_client', 'device')) {
 		const mac = s.mac ?? '';
 		if (!match(mac, mac_re)) continue;
@@ -774,13 +792,14 @@ function lan_json() {
 		t[mac] ??= { mac, ip: '', hostname: '', online: false, ips: [] };
 	}
 	for (let mac in t) {
+		if (air[mac]) t[mac].online = true;
 		const s = known[mac] ?? {}, use = usage_of(u, mac, today);
 		push(out, {
 			mac, ip: t[mac].ip, name: s.name ?? t[mac].hostname, hostname: t[mac].hostname, online: t[mac].online,
 			mode: s.mode ?? (known[mac] && s.name == null ? 'split' : dflt),
 			paused: paused(s), paused_until: paused(s) ? int(s.paused_until ?? '0') : 0, blocked: paused(s) || scheduled(s, now),
 			schedule: s.sched_from ? { enabled: flag(s.schedule), days: map(as_list(s.sched_days), (d) => int(d)), from: s.sched_from, to: s.sched_to } : null,
-			usage: use
+			fixed_ip: fixed[mac] ?? '', wifi: air[mac] ?? null, usage: use
 		});
 	}
 	return { devices: out, rules: rules_json(), default_mode: dflt };
@@ -794,9 +813,33 @@ function drop_connections(mac) {
 		if (ip4(ip) != null) ok(`echo ${ip} > /proc/net/nf_conntrack`);
 }
 
+// Always the same address for a device: its DHCP reservation.
+function fix_ip(mac, ip) {
+	let have = null;
+	for (let h in sections('dhcp', 'host')) if (index(map(as_list(h.mac), (m) => lc(m)), mac) >= 0) have = h['.name'];
+	if (ip) {
+		have ??= 'vpnhub_host_' + replace(mac, /:/g, '');
+		if (!ctx.get('dhcp', have)) {
+			ctx.set('dhcp', have, 'host');
+			ctx.set('dhcp', have, 'mac', mac);
+		}
+		ctx.set('dhcp', have, 'ip', ip);
+	} else if (have) ctx.delete('dhcp', have);
+	ctx.commit('dhcp');
+	bg('/etc/init.d/dnsmasq reload');
+}
+
 function op_device_net(a) {
 	const mac = lc(replace(a.mac ?? '', /-/g, ':'));
 	if (!match(mac, mac_re)) bad('裝置地址無效');
+	if (a.fixed_ip != null) {
+		const ip = a.fixed_ip === true ? lan_table()[mac]?.ip : a.fixed_ip, lan = lan_info();
+		if (ip && (ip4(ip) == null || net_of(ip, lan.mask) != net_of(lan.ip, lan.mask) || ip == lan.ip)) bad(`IP 要在 ${lan.ip}/${lan.mask} 之內`);
+		if (a.fixed_ip === true && !ip) bad('這部裝置現在沒有 IP');
+		for (let h in sections('dhcp', 'host')) if (ip && h.ip == ip && index(map(as_list(h.mac), (m) => lc(m)), mac) < 0) bad('這個 IP 已經固定給另一部裝置');
+		fix_ip(mac, ip || null);
+		if (a.paused == null && !exists(a, 'schedule')) reply('200 OK', { ok: true });
+	}
 	const s = dev_section(mac);
 	if (!ctx.get('vpnhub_client', s)) {
 		ctx.set('vpnhub_client', s, 'device');
@@ -937,19 +980,7 @@ function op_ports(method, a) {
 			// The device must keep its address, or the port leads nowhere.
 			const mac = lc(a.mac ?? '');
 			if (match(mac, mac_re)) {
-				let have = false;
-				for (let h in sections('dhcp', 'host')) if (index(map(as_list(h.mac), (m) => lc(m)), mac) >= 0) {
-					have = true;
-					ctx.set('dhcp', h['.name'], 'ip', a.ip);
-				}
-				if (!have) {
-					const h = 'vpnhub_host_' + replace(mac, /:/g, '');
-					ctx.set('dhcp', h, 'host');
-					ctx.set('dhcp', h, 'mac', mac);
-					ctx.set('dhcp', h, 'ip', a.ip);
-				}
-				ctx.commit('dhcp');
-				bg('/etc/init.d/dnsmasq reload');
+				fix_ip(mac, a.ip);
 			}
 		} else o = { ...o, target: 'ACCEPT', dest_port: range_str(p) };
 		for (let k in o) ctx.set('firewall', id, k, o[k]);
@@ -1020,12 +1051,12 @@ function diagnose_run() {
 	if (!step('dns', '域名解析（DNS）', dns, dns ? '正常' : join('、', w.dns) || '沒有 DNS')) {
 		return done('dns', 'DNS 出問題', '路由器上到網，但查不到網站地址，所以打不開網頁。可以改用公共 DNS。', ['dns', 'service']);
 	}
-	if (!cfg('sub_url')) return done('ok', '網絡正常', '寬頻和 DNS 都正常。這部路由器未導入訂閱，所以未有 VPN。', []);
+	if (!has_vpn()) return done('ok', '網絡正常', '寬頻和 DNS 都正常。這部路由器未導入訂閱，所以未有 VPN。', []);
 	if (cfg('enabled', '1') == '0') return done('ok', '網絡正常', '寬頻和 DNS 都正常。路由器的 VPN 是關閉的。', ['vpn_on']);
-	const hub = trim(run(`${CLIENT} hub-test`).out);
+	const own = own_vpn(), hub = own ? '200' : trim(run(`${CLIENT} hub-test`).out);
 	const hub_ok = hub == '200';
 	const why = { '404': '訂閱已失效', '403': '用戶已停用或到期', '6': '找不到主機的網域', '7': '主機拒絕連接', '28': '主機沒有回應', '60': '主機的證書不受信任', '90': '主機的證書有變' };
-	step('hub', 'VPN 主機', hub_ok, hub_ok ? '連得到' : why[hub] ?? `連不到（${hub}）`);
+	if (!own) step('hub', 'VPN 主機', hub_ok, hub_ok ? '連得到' : why[hub] ?? `連不到（${hub}）`);
 	const running = ok('pidof sing-box');
 	if (!step('service', '路由器的 VPN', running, running ? '運行中' : '沒有運行'))
 		return done('service', 'VPN 沒有運行', '路由器的 VPN 程式停了，重新啟動就可以。', ['service', 'update']);
@@ -1034,6 +1065,7 @@ function diagnose_run() {
 	const good = length(filter(st.nodes ?? [], (n) => n.delay >= 0)), all = length(filter(st.nodes ?? [], (n) => n.tested !== false));
 	if (!step('lines', '線路', good > 0, `${good} / ${all} 條用得`)) {
 		if (hub == '404' || hub == '403') return done('sub', why[hub], '請向管理員拿新的連結，再在「進階」導入。', []);
+		if (own) return done('hub', '連不到 VPN', '寬頻正常，但這個 VPN 沒有回應。可以選另一個地點，或者暫時關閉 VPN 直接上網。', ['update', 'vpn_off']);
 		if (hub_ok) return done('blocked', '線路全部被封', '主機開著，但每條線路都連不到，可能是端口被封。更新訂閱會請主機換端口。', ['update']);
 		return done('hub', '連不到 VPN 主機', '寬頻正常，但主機沒有回應。可能是主機關機、斷網，或者 IP 被封。可以暫時關閉 VPN 直接上網。', ['update', 'vpn_off']);
 	}
@@ -1074,7 +1106,11 @@ function backup_json() {
 	for (let k, v in (ctx.get_all('vpnhub_client', 'main') ?? {})) if (substr(k, 0, 1) != '.' && k != 'router_id') c.main[k] = v;
 	const plain = (s) => { let o = {}; for (let k in s) if (substr(k, 0, 1) != '.') o[k] = s[k]; return o; };
 	for (let s in sections('vpnhub_client', 'device')) push(c.devices, plain(s));
+	// Client or server is this router's own matter.
+	delete c.main.mode;
 	for (let k in ['ddns', 'guest', 'notify']) { const s = ctx.get_all('vpnhub_client', k); if (s) c[k] = plain(s); }
+	const own = read_json(CONF + '/own.json', null);
+	if (own) c.own = own;
 	let wifi = [];
 	for (let r in wifi_json().radios) if (r.ssid) push(wifi, { band: r.band, enabled: r.enabled, ssid: r.ssid, key: r.key, encryption: r.encryption, hidden: r.hidden, channel: r.channel, htmode: r.htmode, country: r.country });
 	let hosts = [];
@@ -1105,7 +1141,7 @@ function op_restore(a) {
 		}
 		ctx.commit('wireless');
 	}
-	const id = cfg('router_id');
+	const id = cfg('router_id'), mode = cfg('mode');
 	for (let s in ['main', 'ddns', 'guest', 'notify']) ctx.delete('vpnhub_client', s);
 	for (let s in sections('vpnhub_client', 'device')) ctx.delete('vpnhub_client', s['.name']);
 	const put = (name, kind, o) => {
@@ -1113,6 +1149,9 @@ function op_restore(a) {
 		for (let k in o) if (match(k, /^[a-z0-9_]+$/) && index(['string', 'array', 'int'], type(o[k])) >= 0) set_or_delete('vpnhub_client', name, k, type(o[k]) == 'int' ? '' + o[k] : o[k]);
 	};
 	put('main', 'vpnhub', b.client.main ?? {});
+	set_or_delete('vpnhub_client', 'main', 'mode', mode);
+	if (type(b.client.own?.list) == 'array') write_json(CONF + '/own.json', b.client.own);
+	else if (own_vpn()) ctx.delete('vpnhub_client', 'main', 'source');
 	if (id) ctx.set('vpnhub_client', 'main', 'router_id', id);
 	for (let d in (b.client.devices ?? [])) if (match(d.mac ?? '', mac_re)) put(dev_section(d.mac), 'device', d);
 	for (let k in ['ddns', 'notify']) if (b.client[k]) put(k, k, b.client[k]);
@@ -1181,7 +1220,7 @@ function op_notices(method, a) {
 // Tells the hub this router is alive, so the hub can say when it is not.
 function beat() {
 	const p = push_conf();
-	if (!cfg('sub_url')) return;
+	if (!cfg('sub_url') || cfg('mode') == 'server') return;
 	const on = p.service && index(p.kinds, 'router') >= 0;
 	if (!on && !stat(RUN + '/beating')) return;
 	const j = sprintf('%J', {
@@ -1232,7 +1271,7 @@ function setup_json() {
 		name: ctx.get('system', '@system[0]', 'hostname') ?? 'OpenWrt', lan_ip: lan_info().ip,
 		wan: { present: w.present, up: w.up, link: w.link, proto: w.proto, ip: w.ip, error: w.error },
 		wifi: has_wifi(), wpa3: has_wifi() && wpa3(), radios: has_wifi() ? setup_radios() : [],
-		configured: !!cfg('sub_url'), password_set: root_password_set()
+		configured: has_vpn(), password_set: root_password_set()
 	};
 }
 
@@ -1279,12 +1318,15 @@ function setup_enter(scope) {
 	if (st.wifi) ctx.commit('wireless');
 
 	if (scope == 'all') {
-		system(`rm -f ${CONF}/sing-box.json ${CONF}/events ${CONF}/app_tokens ${CONF}/usage.json ${CONF}/notices.json ${CONF}/known_devices ${CONF}/ddns.* ${CONF}/pending_server ${CONF}/cache.db ${CONF}/api_secret`);
+		// The server of this package too, with its users.
+		system('[ -x /etc/init.d/vpnhub ] && { /etc/init.d/vpnhub stop; /etc/init.d/vpnhub disable; } >/dev/null 2>&1; rm -rf /etc/vpnhub');
+		system(`rm -f ${CONF}/sing-box.json ${CONF}/events ${CONF}/app_tokens ${CONF}/usage.json ${CONF}/notices.json ${CONF}/known_devices ${CONF}/ddns.* ${CONF}/pending_server ${CONF}/cache.db ${CONF}/api_secret ${CONF}/own.json ${CONF}/own.prev.json ${CONF}/region ${CONF}/geosite-cn.srs ${CONF}/geoip-cn.srs`);
 		system(`rm -f ${RUN}/usage.json /etc/dropbear/authorized_keys`);
 		writefile('/etc/config/vpnhub_client', '');
 		ctx.unload('vpnhub_client');
 		ctx.load('vpnhub_client');
 		ctx.set('vpnhub_client', 'main', 'vpnhub');
+		ctx.set('vpnhub_client', 'main', 'mode', 'client');
 		ctx.commit('vpnhub_client');
 		const shadow = readfile('/etc/shadow');
 		if (shadow) writefile('/etc/shadow', replace(shadow, /^root:[^:]*:/, 'root::'));
@@ -1363,8 +1405,9 @@ function setup_apply() {
 	system(`mv ${SETUP} ${RUN}/setup.was`);
 	system('/etc/init.d/vpnhub-router restart; ' + (a.wifi ? 'wifi reload' : 'true'));
 	unlink(RUN + '/setup-finish.json');
-	if (a.link) system(`${CLIENT} import ${q(a.link)} >/dev/null 2>&1`);
+	if (a.link) system(`${CLIENT} mode client; ${CLIENT} import ${q(a.link)} >/dev/null 2>&1`);
 	else system(`${CLIENT} update force >/dev/null 2>&1`);
+	system(`${CLIENT} mode restore >/dev/null 2>&1`);
 	if (a.wifi) {
 		// A Wi-Fi that does not come up would leave nobody a way in.
 		system('sleep 45');
@@ -1438,7 +1481,7 @@ function tick() {
 		s.wan = true; s.wan_off = 0;
 	}
 	const cond = read_json(RUN + '/state.json', {}).condition;
-	if (cfg('enabled', '1') != '0' && cfg('sub_url') && up) {
+	if (cfg('enabled', '1') != '0' && has_vpn() && up) {
 		if (cond == 'serverUnreachable' && s.vpn) { s.vpn = false; notice('vpn', 'VPN 線路全部連不上', '主機可能離線，或者 IP 被封'); }
 		else if ((cond == 'normal' || cond == 'udpRestricted') && !s.vpn) { s.vpn = true; notice('vpn', 'VPN 已恢復', '線路可以使用'); }
 	}

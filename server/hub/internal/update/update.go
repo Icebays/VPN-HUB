@@ -25,6 +25,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"runtime/debug"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -51,6 +52,12 @@ type Status struct {
 	Published   time.Time  `json:"published_at,omitempty"`
 	CheckedAt   time.Time  `json:"checked_at,omitempty"`
 	ScheduledAt *time.Time `json:"scheduled_at,omitempty"`
+	// Target is the version being installed or scheduled.
+	Target string `json:"target,omitempty"`
+	// Versions are all the releases newer than this one, newest first.
+	Versions []Version `json:"versions,omitempty"`
+	// Skip: see core.UpdateSettings; empty once a newer release is out.
+	Skip string `json:"skip,omitempty"`
 	// State: idle, checking, installing, restarting.
 	State    string `json:"state"`
 	Error    string `json:"error,omitempty"`
@@ -60,6 +67,15 @@ type Status struct {
 	AutoHotfix bool   `json:"auto_hotfix"`
 	AutoMajor  bool   `json:"auto_major"`
 	Window     string `json:"window"`
+}
+
+// Version is a release this server can move to.
+type Version struct {
+	Tag       string    `json:"tag"`
+	Kind      string    `json:"kind"`
+	Notes     string    `json:"notes,omitempty"`
+	URL       string    `json:"url,omitempty"`
+	Published time.Time `json:"published_at"`
 }
 
 type release struct {
@@ -90,9 +106,10 @@ type Updater struct {
 	// Releases is where release files are, overridable for tests.
 	Releases string
 
-	mu     sync.Mutex
-	st     Status
-	latest *release
+	mu sync.Mutex
+	st Status
+	// found are the releases newer than this one, newest first.
+	found []release
 }
 
 // New returns an updater for the running version.
@@ -122,6 +139,9 @@ func (u *Updater) Status() Status {
 	st := u.st
 	set := u.Settings()
 	st.AutoHotfix, st.AutoMajor, st.Window = set.AutoHotfix, set.AutoMajor, windowOrDefault(set.Window)
+	if st.Kind != None && skipped(set.Skip, st.Latest) {
+		st.Skip = set.Skip
+	}
 	return st
 }
 
@@ -134,7 +154,7 @@ func (u *Updater) set(f func(*Status)) {
 // Check asks GitHub for the newest release.
 func (u *Updater) Check(ctx context.Context) (Status, error) {
 	u.set(func(s *Status) { s.State, s.Error = "checking", "" })
-	rel, err := u.fetchLatest(ctx)
+	rels, err := u.fetch(ctx)
 	u.mu.Lock()
 	u.st.State = "idle"
 	u.st.CheckedAt = time.Now()
@@ -143,26 +163,34 @@ func (u *Updater) Check(ctx context.Context) (Status, error) {
 		u.mu.Unlock()
 		return u.Status(), err
 	}
-	u.latest = rel
+	u.found, u.st.Versions = nil, nil
 	u.st.Kind = None
 	u.st.Latest, u.st.Notes, u.st.URL, u.st.Published = "", "", "", time.Time{}
-	if rel != nil {
+	if len(rels) > 0 {
+		rel := rels[0]
 		u.st.Latest, u.st.Notes, u.st.URL, u.st.Published = rel.Tag, rel.Body, rel.HTMLURL, rel.Published
 		u.st.Kind = Classify(u.Current, rel.Tag)
 	}
+	for _, r := range rels {
+		if kind := Classify(u.Current, r.Tag); kind != None {
+			u.found = append(u.found, r)
+			u.st.Versions = append(u.st.Versions, Version{Tag: r.Tag, Kind: kind, Notes: r.Body, URL: r.HTMLURL, Published: r.Published})
+		}
+	}
 	if u.st.Kind == None {
-		u.st.ScheduledAt = nil
+		u.st.ScheduledAt, u.st.Target = nil, ""
 	}
 	u.mu.Unlock()
 	return u.Status(), nil
 }
 
-func (u *Updater) fetchLatest(ctx context.Context) (*release, error) {
+// fetch lists the releases, newest version first.
+func (u *Updater) fetch(ctx context.Context) ([]release, error) {
 	repo := u.Settings().Repo
 	if repo == "" {
 		repo = "icebays/vpn-hub"
 	}
-	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, u.API+"/repos/"+repo+"/releases?per_page=20", nil)
+	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, u.API+"/repos/"+repo+"/releases?per_page=60", nil)
 	req.Header.Set("Accept", "application/vnd.github+json")
 	req.Header.Set("User-Agent", "vpnhub-updater")
 	resp, err := u.Client.Do(req)
@@ -177,7 +205,7 @@ func (u *Updater) fetchLatest(ctx context.Context) (*release, error) {
 	if err := json.NewDecoder(io.LimitReader(resp.Body, 8<<20)).Decode(&rels); err != nil {
 		return nil, err
 	}
-	var best *release
+	var out []release
 	for i := range rels {
 		r := &rels[i]
 		if r.Draft || r.Prerelease {
@@ -186,30 +214,72 @@ func (u *Updater) fetchLatest(ctx context.Context) (*release, error) {
 		if _, ok := parse(r.Tag); !ok {
 			continue
 		}
-		if best == nil || compare(r.Tag, best.Tag) > 0 {
-			best = r
-		}
-	}
-	if best != nil {
 		// The release itself only carries the apps people download; the
 		// server archives and SHA256SUMS are in its "files-<tag>" companion.
-		for i := range rels {
-			if rels[i].Tag == FilesTag(best.Tag) && !rels[i].Draft {
-				best.Assets = append(best.Assets, rels[i].Assets...)
+		for j := range rels {
+			if rels[j].Tag == FilesTag(r.Tag) && !rels[j].Draft {
+				r.Assets = append(r.Assets, rels[j].Assets...)
 			}
 		}
+		out = append(out, *r)
 	}
-	return best, nil
+	sort.SliceStable(out, func(i, j int) bool { return compare(out[i].Tag, out[j].Tag) > 0 })
+	return out, nil
+}
+
+// skipped says whether latest is one the admin passed over.
+func skipped(skip, latest string) bool {
+	_, ok := parse(skip)
+	return ok && compare(latest, skip) <= 0
+}
+
+// pick finds a release to move to: the newest, or the one named. There is
+// no way back to an older one, whose data may not fit.
+func (u *Updater) pick(version string) (*release, error) {
+	if version == "" {
+		if len(u.found) == 0 {
+			return nil, errors.New("已經是最新版本")
+		}
+		return &u.found[0], nil
+	}
+	if _, ok := parse(version); !ok {
+		return nil, fmt.Errorf("版本不正確：%s", version)
+	}
+	if Classify(u.Current, version) == None {
+		return nil, fmt.Errorf("只可以更新到比 %s 新的版本", u.Current)
+	}
+	for i := range u.found {
+		if compare(u.found[i].Tag, version) == 0 {
+			return &u.found[i], nil
+		}
+	}
+	return nil, fmt.Errorf("沒有 %s 這個版本", version)
+}
+
+// Pick checks that version (empty: the newest) can be installed, after a
+// Check, and returns its tag and whether a newer one is passed over.
+func (u *Updater) Pick(version string) (tag, skip string, err error) {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	rel, err := u.pick(version)
+	if err != nil {
+		return "", "", err
+	}
+	if rel != &u.found[0] {
+		skip = u.found[0].Tag
+	}
+	return rel.Tag, skip, nil
 }
 
 // FilesTag is the tag of the release that holds tag's server and router
 // files (vpnhub-linux-*, sing-box-slim-*, OpenWrt bundles, SHA256SUMS).
 func FilesTag(tag string) string { return "files-" + tag }
 
-// Apply installs the release found by the last Check now.
-func (u *Updater) Apply(ctx context.Context) error {
+// Apply installs a release found by the last Check now: version, or the
+// newest when that is empty.
+func (u *Updater) Apply(ctx context.Context, version string) error {
 	u.mu.Lock()
-	rel := u.latest
+	rel, err := u.pick(version)
 	busy := u.st.State == "installing" || u.st.State == "restarting"
 	ok, reason := u.st.CanApply, u.st.Reason
 	u.mu.Unlock()
@@ -218,10 +288,10 @@ func (u *Updater) Apply(ctx context.Context) error {
 		return errors.New(reason)
 	case busy:
 		return errors.New("正在更新")
-	case rel == nil || Classify(u.Current, rel.Tag) == None:
-		return errors.New("已經是最新版本")
+	case err != nil:
+		return err
 	}
-	u.set(func(s *Status) { s.State, s.Error = "installing", "" })
+	u.set(func(s *Status) { s.State, s.Error, s.Target = "installing", "", rel.Tag })
 	if err := u.install(ctx, rel); err != nil {
 		u.set(func(s *Status) { s.State, s.Error = "idle", err.Error() })
 		return err
@@ -234,13 +304,14 @@ func (u *Updater) Apply(ctx context.Context) error {
 	return nil
 }
 
-// Schedule sets (or with zero time clears) the time a larger update runs.
-func (u *Updater) Schedule(at time.Time) {
+// Schedule sets (or with zero time clears) the time an update to version
+// (empty: the newest by then) runs.
+func (u *Updater) Schedule(at time.Time, version string) {
 	u.set(func(s *Status) {
 		if at.IsZero() {
-			s.ScheduledAt = nil
+			s.ScheduledAt, s.Target = nil, ""
 		} else {
-			s.ScheduledAt = &at
+			s.ScheduledAt, s.Target = &at, version
 		}
 	})
 }
@@ -268,12 +339,13 @@ func (u *Updater) Run(ctx context.Context) {
 				continue
 			}
 			switch {
-			case st.Kind == Hotfix && st.AutoHotfix:
-				if err := u.Apply(ctx); err != nil {
+			case st.Skip != "":
+			case st.Kind == Hotfix && st.AutoHotfix && st.ScheduledAt == nil:
+				if err := u.Apply(ctx, ""); err != nil {
 					log.Printf("update: %v", err)
 				}
 			case st.Kind == Major && st.AutoMajor && st.ScheduledAt == nil:
-				u.Schedule(u.Tonight(time.Now()))
+				u.Schedule(u.Tonight(time.Now()), "")
 			}
 		case now := <-tick.C:
 			st := u.Status()
@@ -281,9 +353,9 @@ func (u *Updater) Run(ctx context.Context) {
 				continue
 			}
 			if _, err := u.Check(ctx); err == nil {
-				if err := u.Apply(ctx); err != nil {
+				if err := u.Apply(ctx, st.Target); err != nil {
 					log.Printf("update: %v", err)
-					u.Schedule(time.Time{})
+					u.Schedule(time.Time{}, "")
 				}
 			}
 		}
@@ -624,6 +696,12 @@ func (u *Updater) Asset(ctx context.Context, version, name, rng string) (*http.R
 			return nil, fmt.Errorf("版本不正確：%s", version)
 		}
 		where = u.Releases + "/download/v" + strings.TrimPrefix(version, "v") + "/"
+	}
+	if !strings.HasPrefix(name, "VPN-HUB-Client-") { // in the files-<tag> release
+		if version == "" {
+			return nil, errors.New("要指明版本")
+		}
+		where = u.Releases + "/download/files-v" + strings.TrimPrefix(version, "v") + "/"
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, where+url.PathEscape(name), nil)
 	if err != nil {

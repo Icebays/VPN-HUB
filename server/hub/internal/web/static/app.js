@@ -304,8 +304,11 @@ function alertItems(s) {
 async function loadDashboard() {
   const [s, u] = await Promise.all([api("GET", "status"), api("GET", "update").catch(() => null)]);
   s.update = u;
-  $("#site-name").textContent = s.name;
-  $("#site-name-m").textContent = s.name;
+  // The logo already says VPN-HUB; a name of your own stands next to it.
+  for (const el of [$("#site-name"), $("#site-name-m")]) {
+    el.textContent = s.name;
+    el.hidden = s.name === "VPN-HUB";
+  }
   document.title = s.name + " · 管理面板";
   const sb = s.sing_box || {};
   const enabled = s.protocols.filter((p) => p.enabled).length;
@@ -503,7 +506,7 @@ document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !$("#dra
 
 const QR_KINDS = [
   ["app", "VPN-HUB App", "用 VPN-HUB App 掃描即可匯入，已包含伺服器證書指紋。"],
-  ["share", "分享連結", "用手機相機掃描：已安裝 App 就直接匯入，未安裝會先去下載（iPhone 去 App Store，Android 去 GitHub）。"],
+  ["share", "分享連結", "用手機相機掃描：已安裝 App 就直接匯入，未安裝會先去下載（iPhone 去 App Store，其他裝置由這部主機下載）。"],
   ["sub", "通用訂閱", "適用 Clash、sing-box、v2rayN、Shadowrocket 等客戶端，端口輪換後會自動更新。"],
   ["wireguard", "WireGuard", "用 WireGuard 官方 App 掃描。WireGuard 在內地容易被識別，建議只作備用。"],
 ];
@@ -529,6 +532,7 @@ async function showUser(id) {
       ${line("分享連結（用戶一按就打開 App）", l.open_url)}
       ${line("VPN-HUB App 匯入鏈接", l.app_link)}
       ${line("通用訂閱鏈接（自動判斷格式）", l.sub_url)}
+      ${l.router ? line("路由器安裝指令（OpenWrt，經這部主機下載）", l.router) : ""}
     </div>
     <details class="more"><summary>其他格式與單節點鏈接</summary>
       <div class="links">
@@ -584,6 +588,7 @@ async function showUser(id) {
 }
 
 // ---------- updates ----------
+let pickedVersion = ""; // empty: the newest
 function renderUpdate(u) {
   const box = $("#update-box");
   if (!box) return;
@@ -591,18 +596,25 @@ function renderUpdate(u) {
   const btn = (when, text, cls = "") => `<button class="btn sm ${cls}" type="button" data-update="${when}">${esc(text)}</button>`;
   const checked = u.checked_at && !String(u.checked_at).startsWith("0001") ? `上次檢查：${fmtAgo(u.checked_at)}` : "尚未檢查";
   let head, body = "", actions = btn("check", "檢查更新");
-  if (u.state === "installing") head = `正在下載並安裝 ${esc(u.latest)}…`;
-  else if (u.state === "restarting") head = `已安裝 ${esc(u.latest)}，正在重新啟動…`;
+  if (u.state === "installing") head = `正在下載並安裝 ${esc(u.target || u.latest)}…`;
+  else if (u.state === "restarting") head = `已安裝 ${esc(u.target || u.latest)}，正在重新啟動…`;
   else if (!u.kind || u.kind === "none") head = u.latest ? "已是最新版本" : "按「檢查更新」查看 GitHub 上的新版本";
   else {
-    head = `${esc(u.latest)} ${u.kind === "hotfix" ? "修正版" : "功能更新"}可用`;
-    if (u.notes) body = `<pre class="notes">${esc(u.notes.slice(0, 1200))}</pre>`;
-    if (u.url) body += `<a class="update-link" href="${esc(u.url)}" target="_blank" rel="noopener">在 GitHub 查看發佈說明</a>`;
+    const name = (k) => (k === "hotfix" ? "修正版" : "功能更新");
+    const all = u.versions || [];
+    const v = all.find((x) => x.tag === (pickedVersion || (u.scheduled_at && u.target))) || all[0] || u;
+    pickedVersion = v === all[0] ? "" : v.tag || "";
+    head = `${esc(u.latest)} ${name(u.kind)}可用`;
+    if (all.length > 1) body = `<label class="field">要安裝的版本<select id="update-version">${all.map((x, i) =>
+      `<option value="${esc(x.tag)}" ${x === v ? "selected" : ""}>${esc(x.tag)}，${name(x.kind)}，${esc(new Date(x.published_at).toLocaleDateString("zh-Hant"))}${i ? "" : "（最新）"}</option>`).join("")}</select><small>只可以更新到較新的版本，不可以裝回舊版。</small></label>`;
+    if (v.notes) body += `<pre class="notes">${esc(v.notes.slice(0, 1200))}</pre>`;
+    if (v.url) body += `<a class="update-link" href="${esc(v.url)}" target="_blank" rel="noopener">在 GitHub 查看發佈說明</a>`;
+    if (u.skip) body += `<p class="note">${esc(u.latest)} 不會自動安裝，之後的新版本才會。想裝的話，按下面的按鈕。</p>`;
     if (u.can_apply) {
       if (u.scheduled_at) {
-        head += `，將於 ${esc(fmtTime(u.scheduled_at))} 安裝`;
+        head += `，將於 ${esc(fmtTime(u.scheduled_at))} 安裝 ${esc(u.target || "")}`;
         actions = btn("now", "立即更新", "primary") + btn("cancel", "取消排程") + actions;
-      } else if (u.kind === "major") {
+      } else if (v.kind === "major") {
         actions = btn("tonight", `在維護時段更新（${esc((u.window || "").split("-")[0])}）`, "primary") + btn("now", "立即更新") + actions;
       } else {
         actions = btn("now", "立即更新", "primary") + actions;
@@ -613,13 +625,14 @@ function renderUpdate(u) {
   const err = u.error ? `<p class="note bad">${esc(u.error)}</p>` : "";
   box.innerHTML = `<div class="update-head"><b>${head}</b><span>目前版本 ${esc(u.current)}，${checked}</span></div>${body}${reason}${err}<div class="update-actions">${actions}</div>`;
   $$("[data-update]", box).forEach((b) => b.addEventListener("click", () => updateAction(b.dataset.update, b)));
+  $("#update-version", box)?.addEventListener("change", (e) => { pickedVersion = e.target.value; renderUpdate(u); $("#update-version").focus(); });
   if (u.state === "restarting") waitForRestart(u.current);
 }
 async function updateAction(when, b) {
-  if (when === "now" && !(await ask("現在更新？", "服務會中斷幾秒，已連接的用戶會自動重連。", "立即更新"))) return;
+  if (when === "now" && !(await ask(pickedVersion ? `現在更新到 ${pickedVersion}？` : "現在更新？", "服務會中斷幾秒，已連接的用戶會自動重連。", "立即更新"))) return;
   b.disabled = true;
   try {
-    const u = when === "check" ? await api("POST", "update/check") : await api("POST", "update/apply", { when });
+    const u = when === "check" ? await api("POST", "update/check") : await api("POST", "update/apply", { when, version: pickedVersion });
     renderUpdate(u);
     if (when === "tonight") toast("已排程，將在維護時段安裝");
     if (when === "cancel") toast("已取消排程");
@@ -710,6 +723,7 @@ async function loadSettings() {
         <div data-dd="dyndns2">${inp("dd_server", dd.server || "", "更新伺服器", "text", "例如 members.dyndns.org")}</div>
         <div data-dd="noip dynu dyndns2 aliyun">${inp("dd_user", dd.username || "", "用戶名")}</div>
         <div data-dd="noip dynu dyndns2 aliyun">${inp("dd_pass", dd.password || "", "密碼", "password")}</div>
+        <p class="muted" data-dd="cloudflare" style="grid-column:1/-1">${CF_TOKEN}</p>
         <p class="muted" data-dd="aliyun" style="grid-column:1/-1">${ALIYUN_HINT}</p>
         <div data-dd="custom">${inp("dd_url", dd.url || "", "更新網址", "text", "{ip}、{type}、{domain} 會被替換，例如 https://example.com/update?ip={ip}")}</div>
         ${inp("dd_interval", dd.interval ? prettyDur(dd.interval) : "5m", "檢查間隔", "text", "最短 1m")}
@@ -776,6 +790,8 @@ const DDNS_PROVIDERS = [
   ["dyndns2", "其他 DynDNS2 服務"], ["custom", "自訂網址"],
 ];
 const providerName = (v) => (DDNS_PROVIDERS.find(([k]) => k === v) || [v, v])[1];
+// Opens Cloudflare with the two permissions filled in (DNS edit, zone read).
+const CF_TOKEN = `<a class="btn sm" href="https://dash.cloudflare.com/profile/api-tokens?permissionGroupKeys=%5B%7B%22key%22%3A%22dns%22%2C%22type%22%3A%22edit%22%7D%2C%7B%22key%22%3A%22zone%22%2C%22type%22%3A%22read%22%7D%5D&amp;accountId=*&amp;zoneId=all&amp;name=VPN-HUB" target="_blank" rel="noopener">到 Cloudflare 建立 Token</a> <span>權限已填好，登入後確認建立，再把 Token 複製貼上。</span>`;
 const ALIYUN_HINT = "在阿里雲 RAM 控制台新增一個子用戶，權限只加 AliyunDNSFullAccess，再為它建立 AccessKey。不要用主帳戶的 AccessKey。";
 function renderDDNS(d) {
   const box = $("#ddns-box");
@@ -922,6 +938,7 @@ async function loadTLS(warning = "") {
             <label class="field" data-way="aliyun">AccessKey Secret<input name="password" type="password" placeholder="${ac.provider ? "留空就用上次的" : ""}"></label>
             <label class="field" data-way="dnspod">主域名（可留空）<input name="zone" placeholder="example.com" autocapitalize="off" spellcheck="false"></label>
           </div>
+          <p class="muted" data-way="cloudflare">${CF_TOKEN}</p>
           <p class="muted" data-way="ddns cloudflare duckdns">不用開端口，網域也可以開啟 Cloudflare 的橙色雲。</p>
           <p class="muted" data-way="dnspod">Token 格式是 ID,Token。不用開端口。</p>
           <p class="muted" data-way="aliyun">${ALIYUN_HINT}</p>

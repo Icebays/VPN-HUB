@@ -224,6 +224,11 @@ func (s *Server) handleSubInfo(w http.ResponseWriter, r *http.Request) {
 		if out.App.Android == "" {
 			out.App.Android = releasesURL
 		}
+		// The page there hands on the desktop apps; a browser would warn
+		// of a certificate of our own making, though.
+		if fp, _ := linkPin(*set, st); s.Updater != nil && fp == "" && strings.HasPrefix(BaseURL(*set), "https:") {
+			out.App.Desktop = ShareURL(*set, u.Token)
+		}
 		out.WireGuard, out.OpenVPN = set.Protocols.WireGuard.Enabled, set.Protocols.OpenVPN.Enabled
 		for _, n := range gen.Nodes(set, st) {
 			out.Nodes = append(out.Nodes, nodeView{n, n.Tag})

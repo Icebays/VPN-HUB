@@ -21,10 +21,16 @@
 #   vpnhub-client hop [--json|status|set <exit id>]   Multi Hop exit (the admin allows it per user)
 #   vpnhub-client upgrade [--json|state|now]   update these files from the latest release
 #   vpnhub-client import-safe '<link>'   import, but go back if the new hub does not work
+#   vpnhub-client own-try          try the VPN just picked (own.uc), go back if it does not work
+#   vpnhub-client mode [--json]    what this router is: client or server (one at a time)
+#   vpnhub-client mode <client|server> [--host H] [--admin-pass P]   the last two for a new server
+#   vpnhub-client region           the country of the broadband (decides whether mainland rules apply)
+#   vpnhub-client api <op> [json]  the app's router API, for LuCI (a change when there is JSON)
 #   vpnhub-client setup [ask|start|status|cancel]   first-time setup (resets the network settings)
 #
 # Settings live in UCI (/etc/config/vpnhub_client, section "main"):
-#   sub_url pin bypass_cn selection(smart|auto|manual)
+#   mode(client|server)
+#   source(hub|own: a VPN of one's own, see own.uc) sub_url pin bypass_cn selection(smart|auto|manual)
 #   preference(balanced|speed|stealth) auto_report enabled
 #   proxy_domain direct_domain (lists); "device" sections: mac name mode
 #   section "ddns": enabled provider domain zone token username password
@@ -41,7 +47,11 @@ API=${VPNHUB_API:-http://127.0.0.1:9090}
 PROBE_URL=${VPNHUB_PROBE_URL:-https://www.gstatic.com/generate_204}
 # Mainland sites, fetched directly: is the router online at all?
 LOCAL_PROBES=${VPNHUB_LOCAL_PROBES:-"http://connect.rom.miui.com/generate_204 http://www.qualcomm.cn/generate_204 http://cp.cloudflare.com/generate_204"}
+OWN_UC=/usr/share/vpnhub-client/own.uc
 SAMPLES=3
+# The VPN-HUB server of the same package: its set-up script and its data.
+SERVER_SH=/usr/libexec/vpnhub/install.sh
+SERVER_DIR=/etc/vpnhub
 RUN_PROFILE=$RUN/run.json
 LOG_TAG=vpnhub-client
 TAB=$(printf '\t')
@@ -84,6 +94,13 @@ load_config() {
 	PREFERENCE=$(cfg preference balanced)
 	AUTO_REPORT=$(cfg auto_report 1)
 	ENABLED=$(cfg enabled 1)
+	# As a server this router has no VPN of its own to run.
+	MODE=$(cfg mode)
+	[ -n "$MODE" ] || { MODE=$(role); cfg_set mode "$MODE"; uci -q commit vpnhub_client; }
+	[ "$MODE" != server ] || ENABLED=0
+	# A VPN of the person's own: no hub to ask or to report to.
+	SOURCE=$(cfg source hub)
+	if [ "$SOURCE" = own ] && [ -f "$OWN_UC" ] && [ -f "$CONF_DIR/own.json" ]; then AUTO_REPORT=0; else SOURCE=hub; fi
 	uci -q get vpnhub_client.ddns >/dev/null || { uci -q set vpnhub_client.ddns=ddns; uci -q commit vpnhub_client; }
 }
 
@@ -155,12 +172,90 @@ delay() {
 	if [ -n "$d" ] && [ "$d" -gt 0 ] 2>/dev/null; then echo "$d"; else echo "-"; fi
 }
 
+# around <curl arguments>: curl on the broadband itself. While the core runs it
+# takes over every TCP connection of the router, even one bound to the WAN
+# device, so it is asked to let these out (the "around" inbound, compose.uc).
+around() {
+	if [ -f "$RUN_PROFILE" ] && grep -q '"around"' "$RUN_PROFILE" && pidof sing-box >/dev/null; then
+		curl -x http://127.0.0.1:2082 --noproxy "" "$@"
+	else
+		dev=$(wan_dev wan)
+		curl ${dev:+--interface "$dev"} "$@"
+	fi
+}
+
+# Through the tunnel a dead line would look like no broadband.
 local_ok() {
 	for u in $LOCAL_PROBES; do
-		c=$(curl -s -o /dev/null --max-time 4 -w '%{http_code}' "$u" 2>/dev/null)
+		c=$(around -s -o /dev/null --max-time 4 -w '%{http_code}' "$u" 2>/dev/null)
 		[ -n "$c" ] && [ "$c" != 000 ] && [ "$c" -lt 500 ] 2>/dev/null && return 0
 	done
+	dev=$(wan_dev wan)
+	[ -n "$dev" ] || return 1
+	for ip in 223.5.5.5 1.1.1.1; do ping -c 1 -W 2 -I "$dev" $ip >/dev/null 2>&1 && return 0; done
 	return 1
+}
+
+configured() { [ "$MODE" != server ] && { [ "$SOURCE" = own ] || [ -n "$SUB_URL" ]; }; }
+
+# ---- where this router is ----
+
+# The country of the broadband line, asked outside the tunnel: "CC time
+# address" in $REGION_FILE. Only inside mainland China do its sites go
+# around the VPN; while the country is not known the setting counts.
+REGION_FILE=$CONF_DIR/region
+REGION_LOOKUP=${VPNHUB_REGION_LOOKUP:-"https://www.cloudflare.com/cdn-cgi/trace https://1.0.0.1/cdn-cgi/trace https://cp.cloudflare.com/cdn-cgi/trace"}
+region() { [ -f "$REGION_FILE" ] && cut -d' ' -f1 "$REGION_FILE"; }
+bypass_now() {
+	[ "$BYPASS_CN" != 0 ] || return 1
+	case "$(region)" in ""|CN) return 0 ;; esac
+	return 1
+}
+
+# Every 12 hours, and at once after the address changed. True: it is another
+# country than before.
+region_refresh() { # [force]
+	r_st=$(ubus call network.interface.wan status 2>/dev/null)
+	r_addr=$(echo "$r_st" | jsonfilter -e '@["ipv4-address"][0].address' 2>/dev/null)
+	r_was="" r_at=0 r_old=""
+	[ -f "$REGION_FILE" ] && read -r r_was r_at r_old < "$REGION_FILE"
+	r_now=$(date +%s)
+	[ "$1" = force ] || [ "$r_addr" != "$r_old" ] || [ $((r_now - ${r_at:-0})) -gt 43200 ] || return 1
+	# Not more than one try in ten minutes where it cannot be asked.
+	mkdir -p "$RUN"
+	[ "$1" = force ] || [ $((r_now - $(cat "$RUN/region_try" 2>/dev/null || echo 0))) -gt 600 ] || return 1
+	echo "$r_now" > "$RUN/region_try"
+	for u in $REGION_LOOKUP; do
+		r_cc=$(around -4 -fsS -m 6 "$u" 2>/dev/null | sed -n 's/^loc=\([A-Z][A-Z]\)$/\1/p')
+		[ -n "$r_cc" ] || continue
+		echo "$r_cc $r_now $r_addr" > "$REGION_FILE"
+		[ "$r_cc" != "$r_was" ]; return
+	done
+	return 1
+}
+
+# The lists of mainland sites and addresses for a VPN of one's own (the
+# hub's profile brings its own). True: there is a new one.
+geo_lists() {
+	bypass_now || return 1
+	# [ $1 ]: the tunnel is up now, which may be the only way to them.
+	[ -n "$1" ] || [ $(($(date +%s) - $(cat "$RUN/geo_try" 2>/dev/null || echo 0))) -gt 600 ] || return 1
+	mkdir -p "$RUN"; date +%s > "$RUN/geo_try"
+	got=1
+	for t in geosite-cn geoip-cn; do
+		f=$CONF_DIR/$t.srs
+		[ -s "$f" ] && [ -z "$(find "$f" -mtime +7 2>/dev/null)" ] && continue
+		repo=sing-${t%-cn}
+		for u in "https://raw.githubusercontent.com/SagerNet/$repo/rule-set/$t.srs" "https://cdn.jsdelivr.net/gh/SagerNet/$repo@rule-set/$t.srs"; do
+			curl -fsSL --connect-timeout 5 -m 20 -o "$f.new" "$u" 2>/dev/null && [ "$(head -c 3 "$f.new")" = SRS ] || continue
+			cmp -s "$f.new" "$f" 2>/dev/null || got=0
+			mv "$f.new" "$f"
+			break
+		done
+		rm -f "$f.new"
+		[ -s "$f" ] || return $got
+	done
+	return $got
 }
 
 # ---- commands ----
@@ -179,12 +274,181 @@ cmd_import() {
 	[ -n "$SUB_URL" ] || { echo "the link has no subscription URL"; exit 1; }
 	cfg_set sub_url "$SUB_URL"
 	cfg_set pin "$PIN"
+	uci -q delete vpnhub_client.main.source
 	[ -n "$BYPASS_CN_OVERRIDE" ] && cfg_set bypass_cn "$BYPASS_CN_OVERRIDE"
 	uci -q commit vpnhub_client
 	load_config
 	rm -f "$RUN/findings" "$STATE"
 	event info "已匯入訂閱 ${SUB_URL%/s/*}"
 	cmd_update force
+}
+
+# try_lines <what to say when none answers>: sets err unless a line works.
+try_lines() {
+	n=0; while [ $n -lt 10 ] && ! running; do sleep 1; n=$((n + 1)); done
+	sleep 3
+	rm -f "$STATE"
+	cmd_check >/dev/null 2>&1
+	case "$(jsonfilter -i "$STATE" -e '@.condition' 2>/dev/null)" in
+		normal|udpRestricted) ;;
+		offline) err="路由器未連上寬頻" ;;
+		*) err=$1 ;;
+	esac
+}
+
+# own-try: own.uc has written another VPN; keep it if it works.
+cmd_own_try() {
+	import_state running ""
+	err=""
+	[ "$ENABLED" != 0 ] || { cfg_set enabled 1; uci -q commit vpnhub_client; load_config; }
+	rm -f "$RUN/findings" "$STATE" "$RUN/lines"
+	if cmd_update force >/dev/null 2>&1; then
+		try_lines "這個 VPN 連不到，請檢查金鑰、檔案或者連結"
+	else
+		err="這個 VPN 的設定不能使用"
+	fi
+	if [ -z "$err" ]; then
+		ucode "$OWN_UC" keep
+		event info "使用 VPN：$(vpn_name)"
+		import_state done ""
+		# Not to be had before the tunnel was up?
+		[ "$SOURCE" != own ] || ! geo_lists again || cmd_update force >/dev/null 2>&1
+		return 0
+	fi
+	ucode "$OWN_UC" undo
+	load_config
+	if configured; then
+		event warn "$err，已還原之前的 VPN"
+		import_state failed "$err，已還原之前的 VPN"
+		cmd_update force >/dev/null 2>&1
+		cmd_check >/dev/null 2>&1
+	else
+		event warn "$err"
+		cmd_forget
+		import_state failed "$err"
+	fi
+	return 1
+}
+
+# forget: no VPN is left; the LAN goes out directly.
+cmd_forget() {
+	/etc/init.d/vpnhub-client stop >/dev/null 2>&1
+	rm -f "$PROFILE" "$RUN_PROFILE" "$STATE" "$RUN/info.json" "$RUN/lines" "$RUN/findings" /tmp/vpnhub-client/probe.*
+}
+
+vpn_name() {
+	if [ "$SOURCE" = own ]; then ucode "$OWN_UC" about | jsonfilter -e '@.name'; else h=${SUB_URL#*://}; echo "${h%%/*}"; fi
+}
+
+# ---- client or server ----
+
+server_on() { [ -e /etc/rc.d/S99vpnhub ]; }
+
+# "both" only where the two were installed one by one before they became one
+# package: they go on as they are until one is chosen.
+role() {
+	case "$MODE" in client|server|both) echo "$MODE"; return ;; esac
+	if ! server_on; then echo client; elif configured; then echo both; else echo server; fi
+}
+
+MODE_STATE=$RUN/mode.json
+mode_state() { mkdir -p "$RUN"; printf '{"state":%s,"error":%s}\n' "$(jstr "$1")" "$(jstr "$2")" > "$MODE_STATE"; }
+
+# {mode, state, error, server: {ready: can it be one, set: has it been, ...}}
+mode_json() {
+	st=$(jsonfilter -i "$MODE_STATE" -e '@.state' 2>/dev/null) er=$(jsonfilter -i "$MODE_STATE" -e '@.error' 2>/dev/null)
+	[ -x /usr/bin/vpnhub ] && [ -f "$SERVER_SH" ] && ready=true || ready=false
+	[ -f "$SERVER_DIR/state.json" ] && set_up=true || set_up=false
+	up=false host="" panel="" users=0
+	if server_on && s=$(/usr/bin/vpnhub api GET /api/status 2>/dev/null) && [ -n "$s" ]; then
+		up=true
+		host=$(echo "$s" | jsonfilter -e '@.public_host'); panel=$(echo "$s" | jsonfilter -e '@.panel_url')
+		users=$(echo "$s" | jsonfilter -e '@.users')
+	fi
+	[ -n "$host" ] || host=$(jsonfilter -i "$SERVER_DIR/config.json" -e '@.public_host' 2>/dev/null)
+	[ -n "$host" ] || host=$(server_host)
+	printf '{"mode":"%s","state":%s,"error":%s,"server":{"ready":%s,"set":%s,"running":%s,"host":%s,"panel":%s,"users":%s}}\n' \
+		"$(role)" "$(jstr "${st:-none}")" "$(jstr "$er")" $ready $set_up $up "$(jstr "$host")" "$(jstr "$panel")" "${users:-0}"
+}
+
+# The address to offer for a new server: the DDNS domain, else the WAN's.
+server_host() {
+	if [ "$(dcfg enabled 0)" = 1 ] && [ -n "$(dcfg domain)" ]; then dcfg domain; return; fi
+	ubus call network.interface.wan status 2>/dev/null | jsonfilter -e '@["ipv4-address"][0].address' 2>/dev/null
+}
+
+server_off() {
+	[ ! -x /etc/init.d/vpnhub ] || { /etc/init.d/vpnhub stop; /etc/init.d/vpnhub disable; } >/dev/null 2>&1
+	nft delete table inet vpnhub 2>/dev/null
+	gone=0
+	for r in vpnhub_ports vpnhub_range vpnhub_panel; do uci -q delete "firewall.$r" && gone=1; done
+	[ $gone = 0 ] || { uci -q commit firewall; /etc/init.d/firewall reload >/dev/null 2>&1; }
+	return 0
+}
+
+# LuCI keeps its menu, which differs between the two, in a file.
+mode_set() { cfg_set mode "$1"; uci -q commit vpnhub_client; rm -f /tmp/luci-indexcache*; }
+
+# Sets a new server up, or starts the one there is, with its firewall rules.
+server_start() { # [set-up options]
+	: > "$RUN/mode.log"; chmod 600 "$RUN/mode.log" # may show the password
+	sh "$SERVER_SH" --package "$@" >> "$RUN/mode.log" 2>&1 || return 1
+	n=0
+	while [ $n -lt 20 ]; do
+		/usr/bin/vpnhub api GET /api/status >/dev/null 2>&1 && return 0
+		n=$((n + 1)); sleep 1
+	done
+	return 1
+}
+
+cmd_mode() { # [--json | restore | <client|server> [options]]
+	to=$1; [ $# -eq 0 ] || shift
+	mkdir -p "$RUN"
+	case "$to" in
+		"") role ;;
+		--json) mode_json ;;
+		# The firewall was reset: open the server's ports again.
+		restore) [ "$MODE" != server ] || server_start ;;
+		client)
+			mode_state running ""
+			[ "$(role)" != server ] || event info "這部路由器改做客戶端"
+			server_off
+			mode_set client
+			load_config
+			/etc/init.d/vpnhub-client enable 2>/dev/null
+			if configured && ! running; then cmd_update force >/dev/null 2>&1; fi
+			mode_state done "" ;;
+		server)
+			mode_state running ""
+			fresh=1; [ ! -f "$SERVER_DIR/state.json" ] || fresh=0
+			why=""
+			if [ ! -x /usr/bin/vpnhub ] || [ ! -f "$SERVER_SH" ]; then why="路由器空間不足，沒有安裝伺服器程式"
+			else
+				was=$(role)
+				# One sing-box at a time: a small router has no memory for two.
+				/etc/init.d/vpnhub-client stop >/dev/null 2>&1
+				if server_start "$@"; then
+					mode_set server
+					load_config
+					rm -f "$STATE"
+					[ "$was" = server ] || event info "這部路由器改做伺服器"
+					mode_state done ""
+					return 0
+				fi
+				why="伺服器啟動不到"
+				log "$(grep -vi password "$RUN/mode.log" | tail -n 3)"
+				[ "$was" = server ] || {
+					[ "$was" = both ] || server_off
+					# What a set-up that did not finish left behind.
+					[ $fresh = 0 ] || rm -f "$SERVER_DIR/state.json" "$SERVER_DIR/config.json"
+					/etc/init.d/vpnhub-client start >/dev/null 2>&1
+				}
+			fi
+			event warn "$why"
+			mode_state failed "$why"
+			return 1 ;;
+		*) echo "usage: vpnhub-client mode [--json|client|server [--host H] [--admin-pass P]]"; return 1 ;;
+	esac
 }
 
 # import-safe: for changes made from afar. The old subscription comes back
@@ -194,7 +458,7 @@ import_state() { mkdir -p "$RUN"; printf '{"state":%s,"error":%s}\n' "$(jstr "$1
 
 cmd_import_safe() {
 	import_state running ""
-	old_url=$SUB_URL old_pin=$PIN keep=$RUN/import.old
+	old_url=$SUB_URL old_pin=$PIN old_source=$SOURCE keep=$RUN/import.old
 	rm -f "$keep"; [ -f "$PROFILE" ] && cp "$PROFILE" "$keep"
 	err=""
 	if ! out=$( (cmd_import "$1") 2>&1); then
@@ -202,18 +466,13 @@ cmd_import_safe() {
 		case "$out" in unsupported*|"the link"*|usage*) err="連結無效" ;; esac
 	else
 		load_config
-		n=0; while [ $n -lt 10 ] && ! running; do sleep 1; n=$((n + 1)); done
-		sleep 3
-		cmd_check >/dev/null 2>&1
-		case "$(jsonfilter -i "$STATE" -e '@.condition' 2>/dev/null)" in
-			normal|udpRestricted) ;;
-			offline) err="路由器未連上寬頻" ;;
-			*) err="新訂閱的線路全部連不到" ;;
-		esac
+		try_lines "新訂閱的線路全部連不到"
 	fi
 	if [ -z "$err" ]; then rm -f "$keep"; import_state done ""; return 0; fi
-	if [ -n "$old_url" ]; then
-		cfg_set sub_url "$old_url"; cfg_set pin "$old_pin"; uci -q commit vpnhub_client
+	if [ -n "$old_url" ] || [ "$old_source" = own ]; then
+		cfg_set sub_url "$old_url"; cfg_set pin "$old_pin"
+		[ "$old_source" != own ] || cfg_set source own
+		uci -q commit vpnhub_client
 		load_config
 		[ -f "$keep" ] && mv "$keep" "$PROFILE"
 		event warn "導入失敗（$err），已還原舊訂閱"
@@ -235,15 +494,23 @@ cmd_hub_test() {
 cmd_update() {
 	cmd_announce
 	[ -f "$CONF_DIR/setup" ] && return 0
-	[ -n "$SUB_URL" ] || { echo "not configured: vpnhub-client import '<link>'"; exit 1; }
+	configured || { echo "not configured: vpnhub-client import '<link>'"; exit 1; }
 	if [ "$ENABLED" = 0 ]; then running && /etc/init.d/vpnhub-client stop; return 0; fi
 	mkdir -p "$CONF_DIR"
 	tmp=$PROFILE.new
-	url="$SUB_URL?format=singbox&mode=tun&platform=openwrt&bypass=$BYPASS_CN&clash_api=1&secret=$(secret)"
+	region_refresh
+	if bypass_now; then bypass=1; else bypass=0; fi
+	v6=1
 	# sing-box cannot bring up the TUN with an IPv6 address when the kernel
 	# has IPv6 disabled.
-	[ "$(cat /proc/sys/net/ipv6/conf/all/disable_ipv6 2>/dev/null || echo 1)" = 1 ] && url="$url&ipv6=0"
-	if ! fetch "$url" "$tmp"; then
+	[ "$(cat /proc/sys/net/ipv6/conf/all/disable_ipv6 2>/dev/null || echo 1)" = 1 ] && v6=0
+	url="$SUB_URL?format=singbox&mode=tun&platform=openwrt&bypass=$bypass&clash_api=1&secret=$(secret)"
+	[ $v6 = 1 ] || url="$url&ipv6=0"
+	if [ "$SOURCE" = own ]; then
+		geo_lists
+		mkdir -p "$RUN"
+		ucode "$OWN_UC" profile "$tmp" "$RUN/info.json" $bypass "$(secret)" $v6 || { rm -f "$tmp"; return 1; }
+	elif ! fetch "$url" "$tmp"; then
 		# The tunnel itself may be broken: retry with sing-box stopped.
 		if running; then
 			log "subscription fetch failed, retrying without the tunnel"
@@ -393,13 +660,22 @@ glance_note() { # <tag> <delay>
 
 cmd_check() { # [quiet]
 	[ -f "$CONF_DIR/setup" ] && exit 0
-	[ -n "$SUB_URL" ] || exit 0
+	configured || exit 0
 	[ "$ENABLED" = 0 ] && exit 0
+	# Moved into or out of mainland China: other rules.
+	if [ "$1" = quiet ]; then
+		bypass_now && before=1 || before=0
+		region_refresh
+		bypass_now && after=1 || after=0
+		[ $before = $after ] || cmd_update force
+	fi
 	running || { cmd_update; return; }
 	mkdir -p "$RUN"
 	if [ "$1" = quiet ] && ! check_due; then return 0; fi
 	info=$RUN/info.json
-	if fetch "$SUB_URL/info" "$info.new" 2>/dev/null; then
+	if [ "$SOURCE" = own ]; then
+		[ -f "$info" ] || cmd_update force
+	elif fetch "$SUB_URL/info" "$info.new" 2>/dev/null; then
 		mv "$info.new" "$info"
 	else
 		rm -f "$info.new"
@@ -460,7 +736,7 @@ cmd_check() { # [quiet]
 		case "$cond" in
 			offline) event warn "路由器無法上網，暫停偵測" ;;
 			udpRestricted) event warn "上游網絡限制 UDP，改用 TCP 協議" ;;
-			serverUnreachable) event warn "所有節點都無法連接：伺服器 IP 可能被封鎖" ;;
+			serverUnreachable) event warn "所有節點都無法連接：伺服器可能離線，或者 IP 被封鎖" ;;
 		esac
 	fi
 
@@ -500,6 +776,11 @@ cmd_check() { # [quiet]
 		grep -qxF "$(printf '%s\t%s\t%s\t%s' "$kind" "$pr" "$po" "$nw")" "$RUN/findings" || continue
 		case "$kind" in
 			server)
+				if [ "$SOURCE" = own ]; then
+					# Another server of the same place, or new links.
+					ucode "$OWN_UC" refresh && cmd_update force
+					continue
+				fi
 				[ -f "$CONF_DIR/pending_server" ] || { date +%s > "$CONF_DIR/pending_server"; event warn "已記錄伺服器封鎖，恢復連接後通知管理員"; }
 				cmd_update force
 				;;
@@ -621,12 +902,18 @@ cmd_status() {
 	if [ "$1" = --json ]; then
 		r=false; running && r=true
 		cur=""; [ $r = true ] && cur=$(current_node)
-		host=${SUB_URL#*://}; host=${host%%/*}
+		host=${SUB_URL#*://}; host=${host%%/*}; vpn=null
+		if [ "$SOURCE" = own ]; then
+			vpn=$(ucode "$OWN_UC" about); [ -n "$vpn" ] || vpn=null
+			host=$(echo "$vpn" | jsonfilter -e '@.name' 2>/dev/null)
+		fi
+		configured && conf=true || conf=false
+		bypass_now && byp=true || byp=false
 		paired=0; [ -f "$TOKENS" ] && paired=$(grep -c . "$TOKENS")
-		printf '{"router_id":%s,"paired_devices":%s,"configured":%s,"enabled":%s,"running":%s,"hub":%s,"current":%s,"bypass_cn":%s,"auto_report":%s,"selection":%s,"preference":%s,"pending_server":%s,"state":%s,"events":%s}\n' \
-			"$(jstr "$(router_id)")" "$paired" \
-			"$(bool "$SUB_URL" "" false true)" "$(bool "$ENABLED" 0 false true)" "$r" \
-			"$(jstr "$host")" "$(jstr "$cur")" "$(bool "$BYPASS_CN" 0 false true)" \
+		printf '{"router_id":%s,"mode":"%s","paired_devices":%s,"configured":%s,"enabled":%s,"running":%s,"hub":%s,"current":%s,"bypass_cn":%s,"region":%s,"source":%s,"vpn":%s,"auto_report":%s,"selection":%s,"preference":%s,"pending_server":%s,"state":%s,"events":%s}\n' \
+			"$(jstr "$(router_id)")" "$(role)" "$paired" \
+			$conf "$(bool "$ENABLED" 0 false true)" "$r" \
+			"$(jstr "$host")" "$(jstr "$cur")" $byp "$(jstr "$(region)")" "$(jstr "$SOURCE")" "$vpn" \
 			"$(bool "$AUTO_REPORT" 0 false true)" "$(jstr "$SELECTION")" "$(jstr "$PREFERENCE")" \
 			"$([ -f "$CONF_DIR/pending_server" ] && echo true || echo false)" \
 			"$(cat "$STATE" 2>/dev/null || echo null)" "$(events_json)"
@@ -918,10 +1205,8 @@ wan_dev() { ubus call "network.interface.$1" status 2>/dev/null | jsonfilter -e 
 wan_ip4() {
 	ip=$(ubus call "network.interface.$DD_WAN" status 2>/dev/null | jsonfilter -e '@["ipv4-address"][0].address' 2>/dev/null)
 	if [ -n "$ip" ] && ! private4 "$ip"; then echo "$ip"; return 0; fi
-	dev=$(wan_dev "$DD_WAN")
 	for u in $IP4_LOOKUP; do
-		# shellcheck disable=SC2086
-		ip=$(curl -4 -fsS -m 8 ${dev:+--interface "$dev"} "$u" 2>/dev/null | tr -d ' \r\n')
+		ip=$(around -4 -fsS -m 8 "$u" 2>/dev/null | tr -d ' \r\n')
 		valid4 "$ip" && { echo "$ip"; return 0; }
 	done
 	return 1
@@ -1285,6 +1570,8 @@ hub_req() { # hub_req <GET|PUT> <path> [json]: prints the body; the hub's error 
 # hop [--json]          whether the hub allows Multi Hop, the exit and the exits
 # hop set <exit id|"">  pick the exit ("" = none) and reload the profile
 cmd_hop() {
+	# Multi Hop is the hub's; a VPN of one's own has none.
+	[ "$SOURCE" = hub ] || { echo '{"enabled":false,"exits":[]}'; return 0; }
 	case "${1:---json}" in
 		--json|status)
 			j=$(hub_req GET hop) || return 1
@@ -1307,16 +1594,30 @@ cmd_hop() {
 	esac
 }
 
-# ---- upgrade: this router's VPN-HUB files from the latest release ----
+# ---- upgrade: this router's VPN-HUB files from the latest release, through the hub ----
 
 REPO=icebays/vpn-hub
 VERSION_FILE=/usr/share/vpnhub-client/version
 
 installed_version() { head -1 "$VERSION_FILE" 2>/dev/null; }
 
+# hub_file <name> <file> [curl options]: a release file through the hub. Over
+# plain HTTP anyone on the way could change it: not then.
+hub_file() {
+	case "$SUB_URL" in https://*) ;; *) return 1 ;; esac
+	hf=$1 hfo=$2; shift 2
+	hub_curl -fsL --connect-timeout 10 -A "vpnhub-openwrt" "$@" -o "$hfo" "$SUB_URL/get/$hf" 2>/dev/null
+}
+
+# From the hub, or from GitHub where there is no hub (or an older one).
 latest_version() {
-	u=$(curl -fsSLI -o /dev/null --max-time 20 -w '%{url_effective}' "https://github.com/$REPO/releases/latest" 2>/dev/null) || return 1
-	t=${u##*/}
+	mkdir -p "$RUN"
+	t=""
+	! hub_file latest "$RUN/latest" --max-time 15 || t=$(head -c 40 "$RUN/latest" | head -1)
+	if ! echo "$t" | grep -qE '^v[0-9]+(\.[0-9]+)*$'; then
+		u=$(curl -fsSLI -o /dev/null --max-time 20 -w '%{url_effective}' "https://github.com/$REPO/releases/latest" 2>/dev/null) || return 1
+		t=${u##*/}
+	fi
 	echo "$t" | grep -qE '^v[0-9]+(\.[0-9]+)*$' && echo "$t"
 }
 
@@ -1346,18 +1647,18 @@ upgrade_json() { # <latest>
 		"$(jstr "$st")" "$(jstr "$(cat "$RUN/upgrade.err" 2>/dev/null)")" "$(jstr "$(router_arch)")"
 }
 
-# upgrade [--json]    installed and latest version (state: without asking GitHub)
+# upgrade [--json]    installed and latest version (state: without looking it up)
 # upgrade now         install the latest bundle (settings are kept), in the background
 cmd_upgrade() {
 	mkdir -p "$RUN"
 	case "${1:---json}" in
 		--json) upgrade_json "$(latest_version)" ;;
-		state) upgrade_json "" ;; # no GitHub lookup
+		state) upgrade_json "" ;; # no lookup
 		now)
 			[ -f "$RUN/upgrade.pid" ] && kill -0 "$(cat "$RUN/upgrade.pid")" 2>/dev/null && { echo "正在更新" >&2; return 1; }
 			arch=$(router_arch)
 			[ -n "$arch" ] || { echo "這部路由器的 CPU 沒有現成的安裝包" >&2; return 1; }
-			tag=$(latest_version) || { echo "連不上 GitHub" >&2; return 1; }
+			tag=$(latest_version) || { echo "連不上主機和 GitHub" >&2; return 1; }
 			rm -f "$RUN/upgrade.err"
 			# Run from a copy: the installer replaces this file.
 			cp "$0" "$RUN/upgrade.sh"
@@ -1370,19 +1671,31 @@ cmd_upgrade() {
 }
 
 cmd_upgrade_run() { # <tag> <arch>
-	tag=$1 arch=$2 name=VPN-HUB-Client-OpenWrt-$2
+	tag=$1 arch=$2 name=VPN-HUB-OpenWrt-$2
 	work=/tmp/vpnhub-upgrade
 	rm -rf "$work"; mkdir -p "$work"
 	up_fail() { echo "$1" > "$RUN/upgrade.err"; event warn "更新失敗：$1"; rm -rf "$work"; rm -f "$RUN/upgrade.pid"; exit 1; }
 	event info "正在更新到 $tag"
-	curl -fsL --retry 3 --max-time 300 -o "$work/b.tgz" "https://github.com/$REPO/releases/download/files-$tag/$name.tar.gz" ||
+	gh="https://github.com/$REPO/releases/download/files-$tag"
+	# The hub passes the file on as it comes in, for those who cannot reach
+	# GitHub. GitHub's own checksum counts where it can be had.
+	slow="--retry 3 --speed-limit 500 --speed-time 60 --max-time 1800"
+	via=hub
+	# shellcheck disable=SC2086
+	hub_file "$name.tar.gz?v=$tag" "$work/b.tgz" $slow || { via=github
+		curl -fsL --connect-timeout 20 $slow -o "$work/b.tgz" "$gh/$name.tar.gz"; } ||
 		up_fail "下載不到 $name.tar.gz"
-	sums=$(curl -fsL --retry 3 --max-time 60 "https://github.com/$REPO/releases/download/files-$tag/SHA256SUMS" 2>/dev/null)
-	if [ -n "$sums" ]; then
-		want=$(echo "$sums" | awk -v f="$name.tar.gz" '$2 == f || $2 == "*" f {print $1}')
+	curl -fsL --retry 1 --connect-timeout 8 --max-time 30 -o "$work/sums" "$gh/SHA256SUMS" 2>/dev/null || {
+		rm -f "$work/sums"
+		[ $via = github ] || hub_file "SHA256SUMS?v=$tag" "$work/sums" --retry 3 --max-time 60 || up_fail "下載不到校驗檔"
+	}
+	if [ -s "$work/sums" ]; then
+		want=$(awk -v f="$name.tar.gz" '$2 == f || $2 == "*" f {print $1}' "$work/sums")
+		[ -n "$want" ] || [ $via = github ] || up_fail "檔案校驗不符"
 		[ -z "$want" ] || [ "$want" = "$(sha256sum "$work/b.tgz" | cut -d' ' -f1)" ] || up_fail "檔案校驗不符"
 	fi
 	tar -xzf "$work/b.tgz" -C "$work" || up_fail "解壓失敗"
+	rm -f "$work/b.tgz" # it is all in memory
 	[ -f "$work/$name/install.sh" ] || up_fail "安裝包不完整"
 	[ -f "$work/$name/VERSION" ] || echo "$tag" > "$work/$name/VERSION"
 	# Keep the LuCI theme choice: no vhOS files, no vhOS.
@@ -1459,6 +1772,15 @@ cmd_setup() {
 	esac
 }
 
+# What the app asks over the LAN, for the vhOS pages in LuCI: prints the
+# status line, then the JSON.
+cmd_api() { # <op> [json] (an argument: rpcd refuses environment variables from LuCI)
+	case "$1" in ""|*[!a-z_]*) echo "usage: vpnhub-client api <op> [json]"; return 1 ;; esac
+	m=GET; b=$2
+	[ -n "$b" ] && m=POST
+	printf '%s' "$b" | VPNHUB_LOCAL=1 REQUEST_METHOD=$m QUERY_STRING="op=$1" CONTENT_LENGTH=$(printf '%s' "$b" | wc -c) /www/cgi-bin/vpnhub
+}
+
 cmd_log() {
 	[ -f "$EVENTS" ] || return 0
 	while IFS="$TAB" read -r ts lv tx; do
@@ -1468,8 +1790,13 @@ cmd_log() {
 
 load_config
 case "$1" in
-	import) cmd_import "$2" ;;
+	import) [ "$MODE" != server ] || { echo "this router is a server now: vpnhub-client mode client"; exit 1; }
+		cmd_import "$2" ;;
 	import-safe) cmd_import_safe "$2" ;;
+	own-try) cmd_own_try ;;
+	forget) cmd_forget ;;
+	region) region_refresh force; region ;;
+	mode) shift; cmd_mode "$@" ;;
 	online) local_ok ;;
 	hub-test) cmd_hub_test ;;
 	beat) hub_post router "@$2" >/dev/null ;;
@@ -1479,6 +1806,7 @@ case "$1" in
 	select) cmd_select "$2" ;;
 	status) cmd_status "$2" ;;
 	log) cmd_log ;;
+	api) cmd_api "$2" "$3" ;;
 	router-id) router_id ;;
 	announce) cmd_announce ;;
 	pair-code) cmd_pair_code ;;

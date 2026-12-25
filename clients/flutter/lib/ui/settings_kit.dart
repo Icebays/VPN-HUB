@@ -1,4 +1,5 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../router_client.dart';
 import 'theme.dart';
@@ -166,6 +167,21 @@ class PickRow<T> extends StatelessWidget {
       onTap: onChanged == null ? null : () => menu.isOpen ? menu.close() : menu.open(),
       trailing: Icon(Icons.unfold_more, size: 18, color: Hue.muted),
     ),
+  );
+}
+
+/// Opens Cloudflare's page for a new token, with the two permissions
+/// filled in (DNS edit, zone read).
+class CloudflareTokenLink extends StatelessWidget {
+  const CloudflareTokenLink({super.key});
+  static const page =
+      'https://dash.cloudflare.com/profile/api-tokens?permissionGroupKeys=%5B%7B%22key%22%3A%22dns%22%2C%22type%22%3A%22edit%22%7D%2C%7B%22key%22%3A%22zone%22%2C%22type%22%3A%22read%22%7D%5D&accountId=*&zoneId=all&name=VPN-HUB';
+
+  @override
+  Widget build(BuildContext context) => SetRow(
+    tr('到 Cloudflare 建立 Token'),
+    detail: tr('權限已填好，登入後確認建立，再把 Token 複製貼上。'),
+    onTap: () => launchUrl(Uri.parse(page), mode: LaunchMode.externalApplication),
   );
 }
 

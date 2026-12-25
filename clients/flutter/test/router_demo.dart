@@ -7,16 +7,48 @@ final demoRouter = PairedRouter(id: 'r1', name: '客廳 OpenWrt', host: '192.168
 
 const _mac = '02:00:00:00:00:0';
 
-Map<String, Object?> demoAnswers({bool setup = false, bool pending = false}) => {
+const _tokyo = {'id': 'jp-tok.example', 'country': 'JP', 'country_name': 'Japan', 'city': 'Tokyo'};
+
+/// [vpn]: `hub`, `own` (Surfshark on the router itself) or empty for none.
+Map<String, Object?> demoAnswers({
+  bool setup = false,
+  bool pending = false,
+  String vpn = 'hub',
+  String region = 'CN',
+  String mode = 'client',
+  bool serverSet = false,
+}) => {
   'hello': {'vpnhub_router': 1, 'id': 'r1', 'name': '客廳 OpenWrt', 'model': 'GL.iNet GL-MT6000', 'paired': true, 'configured': !setup, 'setup': setup},
+  'mode': {
+    'mode': mode,
+    'state': 'done',
+    'error': '',
+    'server': {
+      'ready': true,
+      'set': serverSet || mode == 'server',
+      'running': mode == 'server',
+      'host': 'home.example.com',
+      'panel': mode == 'server' ? 'https://home.example.com:8443/x/' : '',
+      'users': mode == 'server' ? 3 : 0,
+    },
+  },
   'status': {
+    'mode': mode,
     'enabled': true,
-    'running': true,
-    'hub': 'hub.example.com',
+    'running': vpn != '',
+    'configured': vpn != '',
+    'source': vpn,
+    'region': region,
+    'hub': switch (vpn) {
+      'hub' => 'hub.example.com',
+      'own' => 'Surfshark',
+      _ => '',
+    },
+    'vpn': vpn == 'own' ? {'id': 's1', 'kind': 'surfshark', 'name': 'Surfshark', 'places': true, 'place': _tokyo} : null,
     'current': 'hy2-10444',
     'selection': 'smart',
     'preference': 'balanced',
-    'bypass_cn': true,
+    'bypass_cn': region == 'CN',
     'auto_report': true,
     'state': {
       'condition': 'normal',
@@ -51,6 +83,7 @@ Map<String, Object?> demoAnswers({bool setup = false, bool pending = false}) => 
     'devices': [
       {
         'mac': '${_mac}1',
+        'wifi': {'band': '5g', 'signal': -48},
         'ip': '192.168.1.21',
         'name': '媽媽 iPhone',
         'online': true,
@@ -65,6 +98,7 @@ Map<String, Object?> demoAnswers({bool setup = false, bool pending = false}) => 
       },
       {
         'mac': '${_mac}2',
+        'wifi': {'band': '5g', 'signal': -55},
         'ip': '192.168.1.30',
         'name': '客廳電視',
         'online': true,
@@ -79,6 +113,7 @@ Map<String, Object?> demoAnswers({bool setup = false, bool pending = false}) => 
       },
       {
         'mac': '${_mac}3',
+        'wifi': {'band': '2g', 'signal': -66},
         'ip': '192.168.1.42',
         'name': '細佬 Switch',
         'online': true,
@@ -98,6 +133,7 @@ Map<String, Object?> demoAnswers({bool setup = false, bool pending = false}) => 
       },
       {
         'mac': '${_mac}4',
+        'wifi': null,
         'ip': '192.168.1.50',
         'name': 'NAS',
         'online': true,
@@ -112,6 +148,7 @@ Map<String, Object?> demoAnswers({bool setup = false, bool pending = false}) => 
       },
       {
         'mac': '${_mac}5',
+        'wifi': null,
         'ip': '',
         'name': 'MacBook Air',
         'online': false,
@@ -133,6 +170,26 @@ Map<String, Object?> demoAnswers({bool setup = false, bool pending = false}) => 
     },
     'default_mode': 'split',
   },
+  'vpn': {
+    'source': vpn,
+    'use': vpn == 'own' ? 's1' : 'hub',
+    'hub': vpn == '' ? '' : 'hub.example.com',
+    'list': [
+      if (vpn != '') {'id': 's1', 'kind': 'surfshark', 'name': 'Surfshark', 'place': _tokyo, 'lines': 1, 'active': vpn == 'own', 'places': true},
+      if (vpn != '') {'id': 'w1', 'kind': 'wireguard', 'name': '公司', 'place': null, 'lines': 1, 'active': false, 'places': false},
+    ],
+    'place': _tokyo,
+    'places': [
+      for (final (id, cc, country, city, load) in [
+        ('jp-tok.example', 'JP', 'Japan', 'Tokyo', 12),
+        ('hk-hkg.example', 'HK', 'Hong Kong', 'Hong Kong', 31),
+        ('us-lax.example', 'US', 'United States', 'Los Angeles', 8),
+        ('us-nyc.example', 'US', 'United States', 'New York', 20),
+      ])
+        {'id': id, 'provider': 'surfshark', 'country': cc, 'country_name': country, 'city': city, 'load': load, 'ready': true},
+    ],
+  },
+  'import': {'state': 'done', 'error': ''},
   'hop': {
     'enabled': true,
     'exit': {'id': 'x', 'country': 'JP', 'city': 'Tokyo', 'provider': 'surfshark', 'ready': true},

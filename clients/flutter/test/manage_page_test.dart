@@ -105,4 +105,65 @@ void main() {
     await tester.pump(const Duration(seconds: 10));
     expect(c.sent.length, n);
   });
+
+  testWidgets('any newer server version can be picked', (tester) async {
+    tester.view
+      ..physicalSize = const Size(420, 3000)
+      ..devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final c = _Updates();
+    final s = AdminServer(id: 's1', name: 'x', url: 'https://203.0.113.10:8443/x', username: 'admin', token: 't');
+    await tester.pumpWidget(
+      MaterialApp(
+        home: ServerPage(controller: c, server: s),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('在維護時段更新'), findsOneWidget);
+    await tester.tap(find.text('v3.7.0（最新）'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('v3.6.3').last);
+    await tester.pumpAndSettle();
+    // A fix has no night to wait for.
+    expect(find.text('在維護時段更新'), findsNothing);
+    await tester.tap(find.text('立即更新'));
+    await tester.pumpAndSettle();
+    expect(find.text('現在更新伺服器到 v3.6.3？'), findsOneWidget);
+    await tester.tap(find.text('立即更新').last);
+    await tester.pumpAndSettle();
+    expect(c.applied, {'when': 'now', 'version': 'v3.6.3'});
+    expect(find.text('正在下載並安裝 v3.6.3…'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+  });
+}
+
+class _Updates extends AppController {
+  _Updates() : super(core: FakeCore());
+  Object? applied;
+
+  @override
+  Future<Object?> serverCall(AdminServer s, String method, String path, [Object? body]) async {
+    final update = <String, dynamic>{
+      'current': 'v3.6.2',
+      'latest': 'v3.7.0',
+      'kind': 'major',
+      'state': 'idle',
+      'can_apply': true,
+      'versions': [
+        <String, dynamic>{'tag': 'v3.7.0', 'kind': 'major', 'url': 'https://example.com/370'},
+        <String, dynamic>{'tag': 'v3.6.3', 'kind': 'hotfix', 'url': 'https://example.com/363'},
+      ],
+    };
+    switch (path) {
+      case '/api/update':
+        return update;
+      case '/api/update/apply':
+        applied = body;
+        return {...update, 'state': 'installing', 'target': (body! as Map)['version']};
+      case '/api/users':
+        return <Map<String, dynamic>>[];
+      default:
+        return <String, dynamic>{};
+    }
+  }
 }

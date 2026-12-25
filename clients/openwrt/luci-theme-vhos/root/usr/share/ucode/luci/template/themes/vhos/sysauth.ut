@@ -22,7 +22,7 @@
 
 	<form method="post" class="vh-login-card">
 		<div class="vh-brand">
-			<img src="{{ media }}/logo.svg" alt="" width="36" height="36">
+			{% include(`themes/${theme}/wordmark`) %}
 			<span><b>{{ striptags(boardinfo?.hostname ?? 'OpenWrt') }}</b><small>vhOS</small></span>
 		</div>
 		<h1>{{ _('Authorization Required') }}</h1>

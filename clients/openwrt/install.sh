@@ -1,17 +1,24 @@
 #!/bin/sh
-# VPN-HUB client for OpenWrt routers: whole-LAN proxy through sing-box TUN
-# with automatic subscription updates, failover and blocked-port reports.
+# VPN-HUB for OpenWrt routers, client and server in one (one of them in use):
+#   client  whole-LAN proxy through sing-box TUN with automatic subscription
+#           updates, failover and blocked-port reports
+#   server  the router is a VPN-HUB server; same as server/openwrt/install.sh
+# Change over later in the settings or with `vpnhub-client mode client|server`.
 #
 #   sh -c "$(wget -qO- https://raw.githubusercontent.com/icebays/vpn-hub/main/clients/openwrt/install.sh)" -- '<vpnhub://import?... or subscription URL>'
 #
 # Options: --sing-box VER   --no-bypass (send mainland traffic through the proxy too)
 #          --no-theme (keep the current LuCI theme instead of vhOS)   --uninstall
 #          --no-setup (do not offer the first-time setup at the end)
+#          --version TAG   --no-server (leave the server program out: saves about 3 MB)
+#          --server [--host H] [--panel-port P] [--admin-pass PW] [--user NAME] [--protocols LIST]
 set -e
 SING_BOX_VERSION="1.14.9"
 BYPASS=1
 THEME=1
 SETUP=1
+SERVER=1      # 0: leave it out, 1: install the program, 2: and make this router a server
+SERVER_ARGS=""
 LINK=""
 RAW="https://raw.githubusercontent.com/icebays/vpn-hub/main/clients/openwrt"
 REPO="icebays/vpn-hub"
@@ -23,7 +30,15 @@ while [ $# -gt 0 ]; do
     --no-bypass) BYPASS=0; shift ;;
     --no-theme) THEME=0; shift ;;
     --no-setup) SETUP=0; shift ;;
+    --version) VERSION=$2; shift 2 ;;
+    --no-server) SERVER=0; shift ;;
+    --server) SERVER=2; shift ;;
+    --host|--panel-port|--admin-pass|--user|--protocols)
+      SERVER=2
+      SERVER_ARGS="$SERVER_ARGS $1 '$(printf '%s' "$2" | sed "s/'/'\\\\''/g")'"
+      shift 2 ;;
     --uninstall)
+      [ ! -f /usr/libexec/vpnhub/install.sh ] || sh /usr/libexec/vpnhub/install.sh --uninstall || true
       /etc/init.d/vpnhub-client stop 2>/dev/null || true
       /etc/init.d/vpnhub-client disable 2>/dev/null || true
       /etc/init.d/vpnhub-router stop 2>/dev/null || true
@@ -40,7 +55,7 @@ while [ $# -gt 0 ]; do
       done
       uci -q commit dhcp; /etc/init.d/dnsmasq reload 2>/dev/null || true
       rm -rf /www/luci-static/resources/view/vpnhub-client /usr/share/luci/menu.d/luci-app-vpnhub-client.json /usr/share/rpcd/acl.d/luci-app-vpnhub-client.json /tmp/luci-indexcache*
-      rm -rf /www/luci-static/vhos /usr/share/ucode/luci/template/themes/vhos /www/luci-static/resources/menu-vhos.js /www/luci-static/resources/view/status/include/00_vhos_devices.js
+      rm -rf /www/luci-static/vhos /usr/share/ucode/luci/template/themes/vhos /www/luci-static/resources/menu-vhos.js /www/luci-static/resources/view/status/include/00_vhos_devices.js /www/luci-static/resources/vhos /www/luci-static/resources/view/vhos /usr/share/luci/menu.d/luci-theme-vhos.json /usr/share/rpcd/acl.d/luci-theme-vhos.json
       uci -q delete luci.themes.vhOS
       [ "$(uci -q get luci.main.mediaurlbase)" = /luci-static/vhos ] && uci -q set luci.main.mediaurlbase=/luci-static/bootstrap
       uci -q commit luci
@@ -67,13 +82,13 @@ esac
 # an offline install goes on if they are already there.
 if command -v apk >/dev/null 2>&1; then PM="apk add"; apk update >/dev/null 2>&1 || true
 else PM="opkg install"; opkg update >/dev/null 2>&1 || true; fi
-for p in ca-bundle curl kmod-tun kmod-nft-tproxy kmod-nft-socket ucode ucode-mod-fs ucode-mod-uci ucode-mod-ubus libustream-mbedtls px5g-mbedtls; do $PM $p >/dev/null 2>&1 || true; done
+for p in ca-bundle curl kmod-tun kmod-nft-tproxy kmod-nft-socket kmod-nft-nat ucode ucode-mod-fs ucode-mod-uci ucode-mod-ubus libustream-mbedtls px5g-mbedtls; do $PM $p >/dev/null 2>&1 || true; done
 
-# Release files: each version's VPN-HUB-Client-OpenWrt-<CPU>.tar.gz (this
-# script, the LuCI files and a slim sing-box) is in the "files-<tag>" release
+# Release files: each version's VPN-HUB-OpenWrt-<CPU>.tar.gz (this script, the
+# LuCI files, the server and a slim sing-box) is in the "files-<tag>" release
 # beside it. Releases before v3.0.1 kept a sing-box-slim archive in the
 # release itself.
-release_file() { # <name> <output file> [name in releases before v3.0.1]
+release_file() { # <name> <output file> [its name in older releases]
   if [ -z "${RELEASE_TAG:-}" ]; then
     RELEASE_TAG=$VERSION
     if [ "$RELEASE_TAG" = latest ]; then
@@ -82,6 +97,7 @@ release_file() { # <name> <output file> [name in releases before v3.0.1]
     fi
   fi
   curl -fsL --retry 3 -o "$2" "https://github.com/$REPO/releases/download/files-$RELEASE_TAG/$1" ||
+    { [ -n "${3:-}" ] && curl -fsL --retry 3 -o "$2" "https://github.com/$REPO/releases/download/files-$RELEASE_TAG/$3"; } ||
     curl -fsL --retry 3 -o "$2" "https://github.com/$REPO/releases/download/$RELEASE_TAG/${3:-$1}"
 }
 
@@ -91,10 +107,11 @@ trap 'rm -rf "$TMP"' EXIT
 # CPUs without one use the files on GitHub and the upstream sing-box.
 SELF_DIR=$(cd "$(dirname "$0")" 2>/dev/null && pwd || true)
 if [ ! -f "$SELF_DIR/sing-box" ] || [ ! -f "$SELF_DIR/vpnhub-client" ]; then
-  echo "==> VPN-HUB-Client-OpenWrt-$ARCH"
-  if release_file "VPN-HUB-Client-OpenWrt-$ARCH.tar.gz" "$TMP/bundle.tgz" && tar -xzf "$TMP/bundle.tgz" -C "$TMP" 2>/dev/null \
-    && [ -f "$TMP/VPN-HUB-Client-OpenWrt-$ARCH/sing-box" ]; then
-    SELF_DIR="$TMP/VPN-HUB-Client-OpenWrt-$ARCH"
+  echo "==> VPN-HUB-OpenWrt-$ARCH"
+  if release_file "VPN-HUB-OpenWrt-$ARCH.tar.gz" "$TMP/bundle.tgz" "VPN-HUB-Client-OpenWrt-$ARCH.tar.gz" && tar -xzf "$TMP/bundle.tgz" -C "$TMP" 2>/dev/null \
+    && ls "$TMP"/VPN-HUB-*OpenWrt-"$ARCH"/sing-box >/dev/null 2>&1; then
+    SELF_DIR=$(echo "$TMP"/VPN-HUB-*OpenWrt-"$ARCH")
+    rm -f "$TMP/bundle.tgz"
   else
     echo "  (no bundle for $ARCH; using the files on GitHub)"
   fi
@@ -137,7 +154,7 @@ elif [ -n "${RELEASE_TAG:-}" ]; then echo "$RELEASE_TAG" > /usr/share/vpnhub-cli
 
 # Per-device and per-domain rules, and what the app's router page needs:
 # Wi-Fi, ports, diagnosis, the first-time setup...
-for f in compose.uc router.uc services.json lang.json guest.nft defaults/dhcp defaults/firewall portal/index.html portal/portal.cgi; do
+for f in compose.uc router.uc own.uc services.json lang.json guest.nft defaults/dhcp defaults/firewall portal/index.html portal/portal.cgi; do
   mkdir -p "/usr/share/vpnhub-client/$(dirname "$f")"
   if [ -f "$SELF_DIR/files/$f" ]; then cp "$SELF_DIR/files/$f" "/usr/share/vpnhub-client/$f"
   else curl -fsSL -o "/usr/share/vpnhub-client/$f" "$RAW/files/$f"; fi
@@ -166,7 +183,52 @@ mkdir -p /etc/hotplug.d/iface
 if [ -f "$SELF_DIR/files/vpnhub-ddns.hotplug" ]; then cp "$SELF_DIR/files/vpnhub-ddns.hotplug" /etc/hotplug.d/iface/95-vpnhub-ddns
 else curl -fsSL -o /etc/hotplug.d/iface/95-vpnhub-ddns "$RAW/files/vpnhub-ddns.hotplug" || true; fi
 
-# LuCI app: 服務 → VPN-HUB 客戶端
+# The server's program: only where there is room for it, and it does nothing
+# until this router is made a server.
+RAWS="https://raw.githubusercontent.com/$REPO/main/server/openwrt"
+SRV_DIR="$SELF_DIR/server"; [ -d "$SRV_DIR" ] || SRV_DIR="$SELF_DIR/../../server/openwrt"
+room() { # <file>: does it fit on /usr/bin, counting the one it replaces?
+  have=$(df -k /usr/bin | awk 'END {print $(NF-2)}')
+  old=$(du -k /usr/bin/vpnhub 2>/dev/null | cut -f1)
+  [ $((have + ${old:-0})) -gt $(($(du -k "$1" | cut -f1) + 768)) ]
+}
+if [ "$SERVER" != 0 ]; then
+  VH="$SRV_DIR/vpnhub"
+  if [ ! -f "$VH" ] && { [ "$SERVER" = 2 ] || [ -x /usr/bin/vpnhub ]; }; then
+    VH="$TMP/vpnhub"
+    release_file "VPN-HUB-Server-Linux-$ARCH.tar.gz" "$TMP/vh.tgz" "vpnhub-linux-$ARCH.tar.gz" && tar -xzf "$TMP/vh.tgz" -C "$TMP" vpnhub || true
+  fi
+  if [ ! -f "$VH" ]; then
+    [ "$SERVER" != 2 ] || { echo "could not download the server for $ARCH"; exit 1; }
+  elif ! room "$VH"; then
+    echo "==> vpnhub (server): not enough space on this router, left out"
+    [ "$SERVER" != 2 ] || exit 1
+  else
+    echo "==> vpnhub (server)"
+    if [ "$(df -k /usr/bin | awk 'END {print $(NF-2)}')" -le $(($(du -k "$VH" | cut -f1) + 256)) ]; then rm -f /usr/bin/vpnhub; fi
+    cp "$VH" /usr/bin/vpnhub.new && chmod 755 /usr/bin/vpnhub.new && mv /usr/bin/vpnhub.new /usr/bin/vpnhub
+    mkdir -p /usr/libexec/vpnhub
+    if [ -f "$SRV_DIR/install.sh" ]; then cp "$SRV_DIR/install.sh" /usr/libexec/vpnhub/install.sh
+    else curl -fsSL -o /usr/libexec/vpnhub/install.sh "$RAWS/install.sh"; fi
+    if [ -f "$SRV_DIR/files/vpnhub.init" ]; then cp "$SRV_DIR/files/vpnhub.init" /etc/init.d/vpnhub
+    else curl -fsSL -o /etc/init.d/vpnhub "$RAWS/files/vpnhub.init"; fi
+    chmod 755 /etc/init.d/vpnhub
+    if [ -d /www/luci-static/resources ]; then
+      for f in usr/share/luci/menu.d/luci-app-vpnhub.json usr/share/rpcd/acl.d/luci-app-vpnhub.json \
+               www/luci-static/resources/view/vpnhub/overview.js www/luci-static/resources/view/vpnhub/users.js \
+               www/luci-static/resources/view/vpnhub/ddns.js; do
+        mkdir -p "/$(dirname "$f")"
+        if [ -f "$SRV_DIR/luci-app-vpnhub/root/$f" ]; then cp "$SRV_DIR/luci-app-vpnhub/root/$f" "/$f"
+        else curl -fsSL -o "/$f" "$RAWS/luci-app-vpnhub/root/$f" || echo "  (could not fetch $f)"; fi
+      done
+    fi
+    # A server that runs goes on with the new program.
+    [ ! -e /etc/rc.d/S99vpnhub ] || /etc/init.d/vpnhub restart 2>/dev/null || true
+  fi
+fi
+MODE=$(/usr/bin/vpnhub-client mode)
+
+# LuCI app: 服務 → VPN-HUB
 if [ -d /www/luci-static/resources ]; then
   echo "==> luci-app-vpnhub-client"
   LUCI_FILES="usr/share/luci/menu.d/luci-app-vpnhub-client.json
@@ -186,6 +248,9 @@ www/luci-static/resources/vpnhub-client/qrcode.js"
     THEME_FILES="usr/share/ucode/luci/template/themes/vhos/header.ut
 usr/share/ucode/luci/template/themes/vhos/footer.ut
 usr/share/ucode/luci/template/themes/vhos/sysauth.ut
+usr/share/ucode/luci/template/themes/vhos/wordmark.ut
+usr/share/luci/menu.d/luci-theme-vhos.json
+usr/share/rpcd/acl.d/luci-theme-vhos.json
 www/luci-static/vhos/cascade.css
 www/luci-static/vhos/logo.svg
 www/luci-static/vhos/fonts/barlow-sc-400.woff2
@@ -193,6 +258,18 @@ www/luci-static/vhos/fonts/barlow-sc-500.woff2
 www/luci-static/vhos/fonts/barlow-sc-600.woff2
 www/luci-static/vhos/fonts/OFL.txt
 www/luci-static/resources/menu-vhos.js
+www/luci-static/resources/vhos/kit.js
+www/luci-static/resources/view/vhos/home.js
+www/luci-static/resources/view/vhos/wan.js
+www/luci-static/resources/view/vhos/wifi.js
+www/luci-static/resources/view/vhos/devices.js
+www/luci-static/resources/view/vhos/vpn.js
+www/luci-static/resources/view/vhos/server.js
+www/luci-static/resources/view/vhos/guest.js
+www/luci-static/resources/view/vhos/ports.js
+www/luci-static/resources/view/vhos/ddns.js
+www/luci-static/resources/view/vhos/split.js
+www/luci-static/resources/view/vhos/backup.js
 www/luci-static/resources/view/status/include/00_vhos_devices.js
 etc/uci-defaults/30_luci-theme-vhos"
     for f in $THEME_FILES; do
@@ -217,12 +294,20 @@ echo "* * * * * ucode /usr/share/vpnhub-client/router.uc tick >/dev/null 2>&1" >
 /etc/init.d/cron enable 2>/dev/null || true
 /etc/init.d/cron restart 2>/dev/null || true
 
-if [ -n "$LINK" ]; then
+if [ "$SERVER" = 2 ]; then
+  echo "==> server"
+  if eval "/usr/bin/vpnhub-client mode server $SERVER_ARGS"; then
+    grep -E "Admin panel|Username|Password|Existing data" /tmp/vpnhub-client/mode.log || true
+  else
+    cat /tmp/vpnhub-client/mode.log 2>/dev/null; exit 1
+  fi
+elif [ -n "$LINK" ]; then
+  [ "$MODE" != server ] || /usr/bin/vpnhub-client mode client
   BYPASS_CN_OVERRIDE=$BYPASS /usr/bin/vpnhub-client import "$LINK"
-else
+elif [ "$MODE" = client ]; then
   echo "Now run: vpnhub-client import '<your vpnhub:// link or subscription URL>'"
 fi
-echo "Done. Status: vpnhub-client status, or LuCI → Services → VPN-HUB 客戶端"
+echo "Done. This router is a VPN-HUB $(/usr/bin/vpnhub-client mode). Status: vpnhub-client status, or LuCI → Services → VPN-HUB"
 
 # At a terminal: offer the first-time setup (asked twice; "no" ends here).
-if [ "$SETUP" = 1 ] && [ -t 0 ] && [ -t 1 ]; then /usr/bin/vpnhub-client setup ask; fi
+if [ "$SETUP" = 1 ] && [ "$SERVER" != 2 ] && [ -t 0 ] && [ -t 1 ]; then /usr/bin/vpnhub-client setup ask; fi

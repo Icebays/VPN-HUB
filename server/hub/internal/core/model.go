@@ -128,6 +128,9 @@ type UpdateSettings struct {
 	Window string `json:"window"`
 	// Repo is the GitHub repository releases come from, "owner/name".
 	Repo string `json:"repo"`
+	// Skip is the newest release the admin passed over by picking an older
+	// one: it and those before it are not installed by themselves.
+	Skip string `json:"skip,omitempty"`
 }
 
 type PanelSettings struct {

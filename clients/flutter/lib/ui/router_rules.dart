@@ -25,17 +25,33 @@ typedef DeviceEdit = ({DeviceMode mode, String name, Map<String, Object?>? net})
 
 /// How the router treats one device: its name, its way out, a pause and a
 /// daily time without internet. Null when cancelled.
-Future<DeviceEdit?> showDeviceSheet(BuildContext context, LanDevice d, {required bool bypassCn, bool mine = false, bool multiHop = false, bool net = true}) =>
-    Navigator.of(context).push<DeviceEdit>(
-      MaterialPageRoute(
-        builder: (_) => _DevicePage(device: d, bypassCn: bypassCn, mine: mine, multiHop: multiHop, net: net),
-      ),
-    );
+Future<DeviceEdit?> showDeviceSheet(
+  BuildContext context,
+  LanDevice d, {
+  required bool bypassCn,
+  bool abroad = false,
+  bool vpn = true,
+  bool mine = false,
+  bool multiHop = false,
+  bool net = true,
+}) => Navigator.of(context).push<DeviceEdit>(
+  MaterialPageRoute(
+    builder: (_) => _DevicePage(device: d, bypassCn: bypassCn, abroad: abroad, vpn: vpn, mine: mine, multiHop: multiHop, net: net),
+  ),
+);
 
 class _DevicePage extends StatefulWidget {
-  const _DevicePage({required this.device, required this.bypassCn, required this.mine, required this.multiHop, required this.net});
+  const _DevicePage({
+    required this.device,
+    required this.bypassCn,
+    required this.abroad,
+    required this.vpn,
+    required this.mine,
+    required this.multiHop,
+    required this.net,
+  });
   final LanDevice device;
-  final bool bypassCn, mine, multiHop, net;
+  final bool bypassCn, abroad, vpn, mine, multiHop, net;
 
   @override
   State<_DevicePage> createState() => _DevicePageState();
@@ -59,6 +75,7 @@ class _DevicePageState extends RouterFormState<_DevicePage> {
   }
 
   String _help(DeviceMode m) => switch (m) {
+    DeviceMode.split when widget.abroad => tr('只有自訂規則不經 VPN，其他等同全局'),
     DeviceMode.split when !widget.bypassCn => tr('「國內網站直連」已關閉，目前等同全局'),
     DeviceMode.split => tr('國內網站直連，其他經 VPN'),
     DeviceMode.hop when !widget.multiHop => tr('管理員未開啟多跳，暫時等同全局'),
@@ -115,20 +132,21 @@ class _DevicePageState extends RouterFormState<_DevicePage> {
             SetRow(tr('MAC 地址'), value: d.mac.toUpperCase()),
           ],
         ),
-        Group(
-          title: tr('上網方式'),
-          children: [
-            for (final m in DeviceMode.values)
-              if (m != DeviceMode.hop || widget.multiHop || d.mode == DeviceMode.hop)
-                SetRow(
-                  m.label,
-                  detail: _help(m),
-                  chevron: false,
-                  trailing: Icon(Icons.check, color: _mode == m ? Hue.accent : Colors.transparent),
-                  onTap: () => setState(() => _mode = m),
-                ),
-          ],
-        ),
+        if (widget.vpn)
+          Group(
+            title: tr('上網方式'),
+            children: [
+              for (final m in DeviceMode.values)
+                if (m != DeviceMode.hop || widget.multiHop || d.mode == DeviceMode.hop)
+                  SetRow(
+                    m.label,
+                    detail: _help(m),
+                    chevron: false,
+                    trailing: Icon(Icons.check, color: _mode == m ? Hue.accent : Colors.transparent),
+                    onTap: () => setState(() => _mode = m),
+                  ),
+            ],
+          ),
         if (widget.net) ...[
           Group(
             footer: d.paused && until > 0 ? tr('{} 恢復', [clock(DateTime.fromMillisecondsSinceEpoch(until * 1000))]) : null,

@@ -266,7 +266,8 @@ func cmdServe(args []string) error {
 
 // ---- self update ----
 
-// cmdUpdate: vpnhub update [check|now|tonight|cancel] (default: check).
+// cmdUpdate: vpnhub update [check|now [version]|tonight [version]|cancel]
+// (default: check).
 func cmdUpdate(args []string) error {
 	dir, pos, _, err := dirFlag("update", args)
 	if err != nil {
@@ -281,9 +282,9 @@ func cmdUpdate(args []string) error {
 	case "check", "status":
 		err = call(dir, "POST", "/api/update/check", map[string]any{}, &st)
 	case "now", "tonight", "cancel":
-		err = call(dir, "POST", "/api/update/apply", map[string]string{"when": what}, &st)
+		err = call(dir, "POST", "/api/update/apply", map[string]string{"when": what, "version": strings.Join(pos[1:], "")}, &st)
 	default:
-		return fmt.Errorf("usage: vpnhub update [check|now|tonight|cancel]")
+		return fmt.Errorf("usage: vpnhub update [check|now [version]|tonight [version]|cancel]")
 	}
 	if err != nil {
 		return err
@@ -294,9 +295,16 @@ func cmdUpdate(args []string) error {
 		fmt.Println("up to date")
 	default:
 		fmt.Printf("latest:  %s (%s)\n", st.Latest, st.Kind)
+		if len(st.Versions) > 1 {
+			tags := make([]string, len(st.Versions))
+			for i, v := range st.Versions {
+				tags[i] = v.Tag
+			}
+			fmt.Printf("newer:   %s\n", strings.Join(tags, " "))
+		}
 	}
 	if st.ScheduledAt != nil {
-		fmt.Printf("scheduled: %s\n", st.ScheduledAt.Local().Format("2006-01-02 15:04"))
+		fmt.Printf("scheduled: %s %s\n", st.ScheduledAt.Local().Format("2006-01-02 15:04"), st.Target)
 	}
 	if st.State == "restarting" {
 		fmt.Println("installed, restarting")

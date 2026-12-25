@@ -147,6 +147,7 @@ struct CertificateView: View {
                     FieldLine("AccessKey ID", $keyID)
                     FieldLine("AccessKey Secret", $secret, prompt: again, kind: .secret)
                 } else if way != "http", way != "ddns" {
+                    if way == "cloudflare" { CloudflareTokenLink() }
                     FieldLine("Token", $token, prompt: again, kind: .secret)
                 }
             }
@@ -235,6 +236,19 @@ struct CertificateView: View {
             await load()
         } catch {
             model.say(error.localizedDescription, error: true)
+        }
+    }
+}
+
+/// Opens Cloudflare's page for a new token, with the two permissions
+/// filled in (DNS edit, zone read).
+struct CloudflareTokenLink: View {
+    private static let page = URL(string: "https://dash.cloudflare.com/profile/api-tokens?permissionGroupKeys=%5B%7B%22key%22%3A%22dns%22%2C%22type%22%3A%22edit%22%7D%2C%7B%22key%22%3A%22zone%22%2C%22type%22%3A%22read%22%7D%5D&accountId=*&zoneId=all&name=VPN-HUB")!
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Link(L("到 Cloudflare 建立 Token"), destination: Self.page)
+            Text(L("權限已填好，登入後確認建立，再把 Token 複製貼上。")).font(.footnote).foregroundStyle(.secondary)
         }
     }
 }

@@ -46,6 +46,7 @@ dependencies:
   cupertino_native_better: ^2.24.2
   url_launcher: ^6.3.3
   qr: ^4.0.1
+  file_selector: ^1.1.0
 
 dev_dependencies:
   flutter_test:

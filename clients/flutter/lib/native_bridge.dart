@@ -86,6 +86,15 @@ class NativeBridge {
     'exits': [for (final e in (j['exits'] as List?) ?? const []) _exit(HopExit.fromJson((e as Map).cast<String, dynamic>()))],
   };
 
+  /// A router's own VPN, with its place named as an exit is.
+  Object? _vpn(Object? v) =>
+      v is! Map ? null : {...v, 'place': v['place'] is Map ? _exit(HopExit.fromJson((v['place'] as Map).cast<String, dynamic>())) : null};
+
+  Map<String, Object?> _vpns(Map<String, dynamic> j) => {
+    ...j,
+    if (j['list'] is List) 'list': [for (final v in j['list'] as List) _vpn(v)],
+  };
+
   Map<String, Object?> snapshot() {
     final d = c.diagnosis;
     final findings = d?.findings ?? const <Finding>[];
@@ -364,20 +373,21 @@ class NativeBridge {
   Future<Object?> _routerOp(PairedRouter paired, RouterClient r, String op, Map<String, Object?> a) async {
     switch (op) {
       case 'status':
-        return await r.status();
+        final s = await r.status();
+        return {...s, 'vpn': _vpn(s['vpn'])};
       case 'lan':
         final (devices, rules, mode) = await r.lan();
         return {
           'devices': [
-            for (final d in devices) {...d.raw, 'label': d.label, 'mode': d.mode.name},
+            for (final d in devices) {...d.raw, 'label': d.label, 'mode': d.mode.name, 'kind': d.kind},
           ],
           'rules': rules.toJson(),
           'default_mode': mode?.name,
         };
       case 'get':
-        return r.get(_op(a));
+        return _vpns(await r.get(_op(a)));
       case 'post':
-        return r.post(_op(a), (a['body'] as Map?)?.cast<String, Object?>() ?? const {});
+        return _vpns(await r.post(_op(a), (a['body'] as Map?)?.cast<String, Object?>() ?? const {}));
       case 'backups':
         return c.routerBackups.list();
       case 'backupNow':
@@ -396,7 +406,15 @@ class NativeBridge {
       case 'profileLink':
         return c.linkOf(_profile(a['profile']));
       case 'importProfile':
-        return r.post('import', {'link': await c.linkOf(_profile(a['profile']))});
+        await r.changeVpn('import', {'link': await c.linkOf(_profile(a['profile']))});
+      // A change of the router's VPN, answered once it was tried.
+      case 'changeVpn':
+        await r.changeVpn(a['name'] == 'import' ? 'import' : 'vpn', (a['body'] as Map).cast<String, Object?>());
+      // Client or server, answered once it is.
+      case 'become':
+        await r.become(a['mode'] as String, host: a['host'] as String?, password: a['password'] as String?);
+      case 'vpnPlaces':
+        return _hop({'enabled': true, 'exits': await r.vpnPlaces(a['vpn'] as String)});
       case 'check':
         await r.check();
       case 'update':
