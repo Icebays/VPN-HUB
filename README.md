@@ -27,7 +27,7 @@
    | 裝置 | 下載 |
    |---|---|
    | Android 手機 / 平板 | [VPN-HUB-Client-Android.apk](https://github.com/icebays/vpn-hub/releases/latest/download/VPN-HUB-Client-Android.apk)（64 位元 Android 7 或以上通用） |
-   | iPhone / iPad | [VPN-HUB-Client-iOS-unsigned.ipa](https://github.com/icebays/vpn-hub/releases/latest/download/VPN-HUB-Client-iOS-unsigned.ipa)（需自行簽名，見 [iOS 簽名](#ios-簽名)） |
+   | iPhone / iPad | 不提供安裝檔，可以自行編譯，見 [iOS 簽名](#ios-簽名) |
    | Mac | [VPN-HUB-Client-macOS.dmg](https://github.com/icebays/vpn-hub/releases/latest/download/VPN-HUB-Client-macOS.dmg) |
    | Windows | [VPN-HUB-Client-Windows.zip](https://github.com/icebays/vpn-hub/releases/latest/download/VPN-HUB-Client-Windows.zip) |
    | Linux 桌面 | [VPN-HUB-Client-Linux.tar.gz](https://github.com/icebays/vpn-hub/releases/latest/download/VPN-HUB-Client-Linux.tar.gz) |
@@ -35,7 +35,7 @@
 
 3. **加入伺服器**：App 掃描面板上用戶的二維碼，或貼上 `vpnhub://` 鏈接，按連接。第三方客戶端（Shadowrocket、Clash、v2rayN 等）用面板上的訂閱鏈接。
 
-每個版本的 [Releases 頁面](https://github.com/icebays/vpn-hub/releases/latest) 只有這五個 App，頂部有同樣的步驟。檔名寫明用途：`VPN-HUB-Client-<裝置>` 是客戶端，`VPN-HUB-Server-<裝置>` 是伺服器。伺服器程式和路由器安裝包放在旁邊的 `files-<版本>` 預發佈版本，由安裝指令和面板自動更新下載，不用理會。
+每個版本的 [Releases 頁面](https://github.com/icebays/vpn-hub/releases/latest) 只有 Android、Mac、Windows、Linux 四個 App，頂部有同樣的步驟。檔名寫明用途：`VPN-HUB-Client-<裝置>` 是客戶端，`VPN-HUB-Server-<裝置>` 是伺服器。伺服器程式和路由器安裝包放在旁邊的 `files-<版本>` 預發佈版本，由安裝指令和面板自動更新下載，不用理會。
 
 ## 功能
 
@@ -539,7 +539,6 @@ flutter build ipa                                     # 或用 Xcode 打開 ios/
 ```
 
 在 Apple Developer 網站為 `BUNDLE_ID` 和 `BUNDLE_ID.PacketTunnel` 啟用 **Network Extensions** 與 **App Groups**（`group.BUNDLE_ID`）。
-CI 產出的 `VPN-HUB-Client-iOS-unsigned.ipa` 也可用 Sideloadly 等工具配合你的開發者帳號重新簽名。
 
 ### OpenWrt 路由器客戶端（全屋翻牆）
 
@@ -623,7 +622,7 @@ clients/flutter/apple/Demo/screenshots.sh out
 
 - `.github/workflows/ci.yml`：每次推送執行伺服器單元測試（所有產生的設定都經 `sing-box check` 驗證）、端到端測試（nftables 與 iptables 兩種後端）、Flutter 靜態分析、shellcheck，並在 macOS 26 編譯 iPhone / Mac 的 SwiftUI 畫面、在模擬器截圖（`apple-screenshots`）。
 - `.github/workflows/release.yml`：推送 `v*` tag（例如 `git tag v2.0.0 && git push origin v2.0.0`）後自動編譯並發佈：
-  - `v<版本>`（Releases 頁面）：五個客戶端 App——`VPN-HUB-Client-Android.apk`（通用 APK）、`-iOS-unsigned.ipa`、`-macOS.dmg`、`-Windows.zip`、`-Linux.tar.gz`。
+  - `v<版本>`（Releases 頁面）：四個客戶端 App——`VPN-HUB-Client-Android.apk`（通用 APK）、`-macOS.dmg`、`-Windows.zip`、`-Linux.tar.gz`。
   - `files-v<版本>`（預發佈，安裝指令和面板更新用）：`VPN-HUB-Server-Linux-<CPU>.tar.gz`（12 款 CPU）、`VPN-HUB-Client-OpenWrt-<CPU>.tar.gz` 和 `VPN-HUB-Server-OpenWrt-<CPU>.tar.gz`（各 5 款 CPU，`packaging/openwrt/make-bundles.sh`）、`SHA256SUMS`。
   - Docker 映像推送到 `ghcr.io/icebays/vpn-hub`。
   - 想要 `.ipk` / `.apk` 套件可自行用 `packaging/openwrt/build-packages.sh` 建置。

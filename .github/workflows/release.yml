@@ -12,8 +12,13 @@ on:
         description: "Existing tag (e.g. v1.0.0): rebuild it and upload to its release. Empty: build only."
         required: false
         default: ""
+      from_run:
+        description: "With a tag: publish the files an earlier run of this workflow built from it, without building again."
+        required: false
+        default: ""
 
 permissions:
+  actions: read
   contents: write
   packages: write
 
@@ -30,6 +35,7 @@ env:
 jobs:
   server-binaries:
     name: vpnhub (Linux / OpenWrt)
+    if: inputs.from_run == ''
     runs-on: ubuntu-latest
     steps:
       # This repository uses SHA-256 object IDs, which actions/checkout
@@ -57,6 +63,7 @@ jobs:
 
   docker:
     name: Docker image
+    if: inputs.from_run == ''
     runs-on: ubuntu-latest
     steps:
       # This repository uses SHA-256 object IDs, which actions/checkout
@@ -107,6 +114,7 @@ jobs:
 
   android:
     name: Android APK
+    if: inputs.from_run == ''
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -193,8 +201,12 @@ jobs:
           name: android
           path: clients/flutter/out/*.apk
 
+  # The iPhone app only goes out through TestFlight and the App Store
+  # (testflight.yml): there is no IPA to download. A trial run still checks
+  # that it builds and starts.
   ios:
-    name: iOS IPA (unsigned)
+    name: iPhone app (check only)
+    if: github.event_name == 'workflow_dispatch' && inputs.tag == ''
     runs-on: xcode-27  # iOS 27.1+ SDK: iPhone Duo full screen and side bars; Liquid Glass
     timeout-minutes: 90
     defaults:
@@ -236,16 +248,6 @@ jobs:
       - name: Build Vpnhubcore + HevSocks5Tunnel frameworks
         run: ios/scripts/build-frameworks.sh
       - run: flutter build ios --release --no-codesign --dart-define=APP_VERSION=${{ env.APP_VERSION }}
-      - name: Package unsigned IPA
-        run: |
-          mkdir -p out/Payload
-          cp -R build/ios/iphoneos/Runner.app out/Payload/
-          (cd out && zip -qry VPN-HUB-Client-iOS-unsigned.ipa Payload)
-      # Before the simulator: a slow one must not cost the release its IPA.
-      - uses: actions/upload-artifact@v4
-        with:
-          name: ios
-          path: clients/flutter/out/*.ipa
       # The SwiftUI screens get their state from the Dart side: check that
       # the real app shows it (simulator, debug build; no VPN there).
       - name: Smoke test in the simulator
@@ -285,6 +287,7 @@ jobs:
 
   macos:
     name: macOS app
+    if: inputs.from_run == ''
     runs-on: xcode-27  # iOS 27.1+ SDK: iPhone Duo full screen and side bars; Liquid Glass
     defaults:
       run:
@@ -359,6 +362,7 @@ jobs:
 
   windows:
     name: Windows app
+    if: inputs.from_run == ''
     runs-on: windows-latest
     defaults:
       run:
@@ -411,6 +415,7 @@ jobs:
 
   linux-desktop:
     name: Linux desktop app
+    if: inputs.from_run == ''
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -463,6 +468,7 @@ jobs:
 
   openwrt-packages:
     name: OpenWrt bundles
+    if: inputs.from_run == ''
     needs: server-binaries
     runs-on: ubuntu-latest
     steps:
@@ -505,8 +511,8 @@ jobs:
 
   publish:
     name: Publish release
-    if: startsWith(github.ref, 'refs/tags/v') || inputs.tag != ''
-    needs: [server-binaries, docker, android, ios, macos, windows, linux-desktop, openwrt-packages]
+    if: ${{ !cancelled() && !failure() && (startsWith(github.ref, 'refs/tags/v') || inputs.tag != '') }}
+    needs: [server-binaries, docker, android, macos, windows, linux-desktop, openwrt-packages]
     runs-on: ubuntu-latest
     steps:
       # This repository uses SHA-256 object IDs, which actions/checkout
@@ -516,30 +522,43 @@ jobs:
         working-directory: .
         env:
           TOKEN: ${{ github.token }}
+          # The notes: with from_run, the ones of the branch it is started on.
+          CHECKOUT_REF: ${{ inputs.from_run && github.sha || env.CHECKOUT_REF }}
         run: |
           git init -q --object-format=sha256 .
           git remote add origin "https://github.com/${GITHUB_REPOSITORY}.git"
           auth="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$TOKEN" | base64 | tr -d '\n')"
           git -c http.extraheader="$auth" fetch -q --depth 1 origin "${CHECKOUT_REF}"
           git checkout -q --detach FETCH_HEAD
+      - name: The earlier run built this very tag
+        if: inputs.from_run != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FROM_RUN: ${{ inputs.from_run }}
+        run: |
+          built=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$FROM_RUN" --jq '.path + " " + .head_sha')
+          tag=$(git ls-remote origin "refs/tags/$RELEASE_TAG" "refs/tags/$RELEASE_TAG^{}" | tail -1 | cut -f1)
+          echo "run: $built; tag: $tag"
+          [ -n "$tag" ] && [ "$built" = ".github/workflows/release.yml $tag" ]
       # Each artifact in its own folder; the "!(...)" pattern did not leave
       # out the simulator smoke tests, so the build parts are picked by name.
       - uses: actions/download-artifact@v4
         with:
           path: downloaded
-      # The release people see holds only the five client apps, one per device.
+          run-id: ${{ inputs.from_run || github.run_id }}
+          github-token: ${{ github.token }}
+      # The release people see holds only the four client apps, one per device.
       # Everything that install scripts and the in-panel updater download
       # (server archives, router bundles, SHA256SUMS) goes to a separate
       # "files-<tag>" pre-release.
       - name: Sort files
         run: |
           mkdir -p apps files artifacts
-          for a in server openwrt android ios macos windows linux-desktop; do
+          for a in server openwrt android macos windows linux-desktop; do
             mv downloaded/"$a"/* artifacts/
           done
-          mv artifacts/VPN-HUB-Client-Android.apk artifacts/VPN-HUB-Client-iOS-unsigned.ipa \
-             artifacts/VPN-HUB-Client-macOS.dmg artifacts/VPN-HUB-Client-Windows.zip \
-             artifacts/VPN-HUB-Client-Linux.tar.gz apps/
+          mv artifacts/VPN-HUB-Client-Android.apk artifacts/VPN-HUB-Client-macOS.dmg \
+             artifacts/VPN-HUB-Client-Windows.zip artifacts/VPN-HUB-Client-Linux.tar.gz apps/
           for f in artifacts/vpnhub-linux-*.tar.gz; do
             cpu=${f#artifacts/vpnhub-linux-}
             mv "$f" "files/VPN-HUB-Server-Linux-$cpu"
