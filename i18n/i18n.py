@@ -29,6 +29,7 @@ APP = "clients/flutter/"
 SWIFT = APP + "apple/VPNHubUI/Sources/VPNHubUI/"
 PORTAL = "clients/openwrt/files/portal/index.html"
 ROUTER = "clients/openwrt/files/router.uc"
+OWN = "clients/openwrt/files/own.uc"
 
 
 def read(path):
@@ -180,13 +181,13 @@ def used():
     for f in files(APP + "android/app/src/main/kotlin/**/*.kt"):
         if not f.endswith("Strings.kt"):
             add(app, f, [t for _, t in literals(read(f), "kotlin")])
-    router = [t for _, t in literals(re.sub(r"(?m)^#!.*|^\s*//.*", "", read(ROUTER)), "js")]
-    add(app, ROUTER, router)
+    for f in (ROUTER, OWN):
+        add(app, f, [t for _, t in literals(re.sub(r"(?m)^#!.*|^\s*//.*", "", read(f)), "js")])
     add(app, "services.json", [s["name"] for s in json.loads(read("clients/openwrt/files/services.json"))])
     add(app, "vpnhub-router-api", re.findall(r'fail "[^"]*" "([^"]*)"', re.sub(r"\$\{?\w+\}?", "{}", read("clients/openwrt/vpnhub-router-api"))))
     client = read("clients/openwrt/vpnhub-client")
     add(app, "vpnhub-client", shell_texts(client, r'(?:err|errs|msg|DD_ERR)="'))
-    add(app, "vpnhub-client", shell_texts(client, r'(?:import_state failed|up_fail) "'))
+    add(app, "vpnhub-client", shell_texts(client, r'(?:import_state failed|up_fail|try_lines) "'))
     client = re.sub(r"\$\{?\w+\}?", "{}", client)
     a = client.index("ddns_check_conf() {")
     add(app, "vpnhub-client", re.findall(r'echo "([^"]*)"', client[a : client.index("\n}", a)]))

@@ -8,7 +8,7 @@ and a machine on the internet side, and checks what traffic really does.
 IMAGE: a docker image of OpenWrt with curl (default: built from the
 OpenWrt download site, version OPENWRT). Needs docker, iproute2, curl.
 """
-import base64, json, os, re, socket, subprocess, sys, tempfile, threading, time, traceback, shutil
+import base64, json, os, re, shutil, socket, subprocess, sys, tempfile, threading, time, traceback, urllib.parse
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SRC = os.path.dirname(HERE)
@@ -119,7 +119,7 @@ def push():
                  ('files/vpnhub-client.init', 'etc/init.d/vpnhub-client'), ('files/vpnhub-router.init', 'etc/init.d/vpnhub-router')):
         shutil.copy(f'{SRC}/{a}', f'{d}/{b}')
         os.chmod(f'{d}/{b}', 0o755)
-    for f in ('compose.uc', 'router.uc', 'services.json', 'lang.json', 'guest.nft'):
+    for f in ('compose.uc', 'router.uc', 'own.uc', 'services.json', 'lang.json', 'guest.nft'):
         shutil.copy(f'{SRC}/files/{f}', share)
     for f in ('defaults', 'portal'):
         shutil.copytree(f'{SRC}/files/{f}', share + f)
@@ -182,6 +182,8 @@ printf '#!/bin/sh\\ncp /etc/lab-network /etc/config/network\\n' > /bin/config_ge
     ns(WAN, 'ip', 'addr', 'add', '198.51.100.7/32', 'dev', 'lo')
     for i in ('lo', 'eth0'):
         ns(WAN, 'ip', 'link', 'set', i, 'up')
+    # The hub's WireGuard waits for a default route.
+    ns(WAN, 'ip', 'route', 'add', 'default', 'dev', 'eth0')
     sh('docker', 'exec', PC, 'sh', '-c', 'mkdir -p /srv; echo home-pc > /srv/index.html; uhttpd -h /srv -p 0.0.0.0:8080')
     sh('docker', 'exec', WAN, 'sh', '-c', 'mkdir -p /srv; echo internet > /srv/index.html; head -c 300000 /dev/zero > /srv/big; uhttpd -h /srv -p 0.0.0.0:80')
     wait(lambda: 'uhttpd' in rt('ps w; ip -4 -o addr', check=False) and '192.168.1.1/' in rt('ip -4 -o addr', check=False), 60, 'the router to start')
@@ -661,6 +663,48 @@ s.sendto(q, ("8.8.8.8", 53)); d = s.recv(512); print(".".join(map(str, d[-4:])))
 '''
 
 
+SITE = 'https://198.51.100.7:8443/'
+
+
+def hub(cmd, check=True):
+    return sh('docker', 'exec', WAN, 'sh', '-c', 'export VPNHUB_DIR=/tmp/hub; ' + cmd, check=check)
+
+
+def vc(*a, check=True):
+    return rt(f"VPNHUB_PROBE_URL={SITE} VPNHUB_LOCAL_PROBES=http://198.51.100.7/ VPNHUB_REGION_LOOKUP=http://198.51.100.7/trace "
+              f"VPNHUB_SURFSHARK_API=http://198.51.100.7 vpnhub-client {' '.join(a)}", check=check)
+
+
+def current():
+    return json.loads(vc('status --json'))['current']
+
+
+def surf():
+    return web(PC, 'http://198.51.100.7/')[1].strip() == 'internet'
+
+
+def start_hub():
+    """A real hub on the internet side; its link for this router. The hub's
+    own panel is the site Reality borrows its handshake from, and what the
+    lines are tested with."""
+    if hub('ls /tmp/hub/control.sock', check=False).strip():
+        return hub('cat /tmp/hub.link').strip()
+    for v, name in (('VPNHUB', 'vpnhub'), ('SING_BOX', 'sing-box')):
+        sh('docker', 'cp', '-L', os.environ[v], f'{WAN}:/usr/bin/{name}')
+    hub('vpnhub init --dir /tmp/hub --host 198.51.100.7 --admin-pass hub-password --firewall nft >/dev/null')
+    c = json.loads(hub('cat /tmp/hub/config.json'))
+    c['protocols']['vless_reality'].update(handshake_server='198.51.100.7', handshake_port=8443)
+    c['client']['urltest_url'] = SITE
+    sh('docker', 'exec', '-i', WAN, 'sh', '-c', 'cat > /tmp/hub/config.json', inp=json.dumps(c).encode())
+    sh('docker', 'exec', '-d', WAN, 'sh', '-c', 'cd /tmp; VPNHUB_DIR=/tmp/hub exec vpnhub serve > /tmp/hub.log 2>&1')
+    wait(lambda: hub('ls /tmp/hub/control.sock', check=False), 20, 'the hub')
+    link = re.search(r'vpnhub://\S+', hub('vpnhub user add router')).group(0)
+    hub(f"printf %s '{link}' > /tmp/hub.link")
+    cert = ns(WAN, 'python3', '-c', 'import ssl; print(ssl.get_server_certificate(("198.51.100.7", 8443)))')
+    sh('docker', 'exec', '-i', RT, 'sh', '-c', 'cat >> /etc/ssl/certs/ca-certificates.crt', inp=cert.encode())
+    return link
+
+
 @test
 def lines():
     """The lines, against a real hub on the internet side (VPNHUB: a static
@@ -669,35 +713,12 @@ def lines():
         print('      skipped: needs VPNHUB and SING_BOX')
         return
 
-    def hub(cmd, check=True):
-        return sh('docker', 'exec', WAN, 'sh', '-c', 'export VPNHUB_DIR=/tmp/hub; ' + cmd, check=check)
-    for v, name in (('VPNHUB', 'vpnhub'), ('SING_BOX', 'sing-box')):
-        sh('docker', 'cp', '-L', os.environ[v], f'{WAN}:/usr/bin/{name}')
-    # The hub's own panel is the site Reality borrows its handshake from, and
-    # what the lines are tested with.
-    site = 'https://198.51.100.7:8443/'
-    hub('vpnhub init --dir /tmp/hub --host 198.51.100.7 --admin-pass hub-password --firewall nft >/dev/null')
-    c = json.loads(hub('cat /tmp/hub/config.json'))
-    c['protocols']['vless_reality'].update(handshake_server='198.51.100.7', handshake_port=8443)
-    c['client']['urltest_url'] = site
-    sh('docker', 'exec', '-i', WAN, 'sh', '-c', 'cat > /tmp/hub/config.json', inp=json.dumps(c).encode())
-    sh('docker', 'exec', '-d', WAN, 'sh', '-c', 'cd /tmp; VPNHUB_DIR=/tmp/hub exec vpnhub serve > /tmp/hub.log 2>&1')
-    wait(lambda: hub('ls /tmp/hub/control.sock', check=False), 20, 'the hub')
-    link = re.search(r'vpnhub://\S+', hub('vpnhub user add router')).group(0)
-    cert = ns(WAN, 'python3', '-c', 'import ssl; print(ssl.get_server_certificate(("198.51.100.7", 8443)))')
-    sh('docker', 'exec', '-i', RT, 'sh', '-c', 'cat >> /etc/ssl/certs/ca-certificates.crt', inp=cert.encode())
-
-    def vc(*a):
-        return rt(f"VPNHUB_PROBE_URL={site} VPNHUB_LOCAL_PROBES=http://198.51.100.7/ vpnhub-client {' '.join(a)}")
-
-    def current():
-        return json.loads(vc('status --json'))['current']
+    link = start_hub()
     rt('uci set vpnhub_client.main.bypass_cn=0; uci commit vpnhub_client')
     vc(f"import '{link}'")
     wait(lambda: current(), 20, 'the VPN to start')
     p = json.loads(rt('cat /tmp/vpnhub-client/run.json'))
     eq(('VLESS' in current(), p['outbounds'][0]['type'], p.get('endpoints')), (True, 'keep', []), 'starts on Reality, no tunnel')
-    surf = lambda: web(PC, 'http://198.51.100.7/')[1].strip() == 'internet'
     wait(surf, 15, 'the internet through the VPN')
 
     # New connections to the hub's lines, by port.
@@ -744,6 +765,107 @@ chain x { type filter hook prerouting priority -140; th dport @cut drop
     vc('select smart')
     wait(lambda: 'VLESS' in current() and surf(), 20, 'smart again')
     eq(json.loads(rt('cat /tmp/vpnhub-client/run.json')).get('endpoints'), [], 'no tunnel left')
+
+
+@test
+def own_vpn():
+    """A VPN added to the router itself: links, WireGuard, OpenVPN, a wrong
+    key, Surfshark's list, and mainland rules only in mainland China."""
+    if not (os.environ.get('VPNHUB') and os.environ.get('SING_BOX')):
+        print('      skipped: needs VPNHUB and SING_BOX')
+        return
+    link = urllib.parse.parse_qs(urllib.parse.urlparse(start_hub()).query)['url'][0]
+    sub = lambda f: web(WAN, f'{link}?format={f}')[1]
+
+    def vpn(body, want='202'):
+        if body:
+            sh('docker', 'exec', '-i', RT, 'sh', '-c', 'cat > /tmp/body', inp=json.dumps(body).encode())
+        st, _, text = vc('api', 'vpn', '"$(cat /tmp/body)"' if body else '').partition('\n')
+        eq(st[:3], want, f'{str(body)[:60]} {text[:200]}')
+        return json.loads(text)
+
+    def tried():
+        wait(lambda: good('import')['state'] != 'running', 60, 'the VPN to be tried')
+        return good('import')
+    vc('forget')
+    rt('uci -q delete vpnhub_client.main.sub_url; uci set vpnhub_client.main.bypass_cn=1; uci commit vpnhub_client; rm -f /etc/vpnhub-client/region')
+    eq(json.loads(vc('status --json'))['configured'], False, 'no VPN yet')
+    eq(vpn(None, '200')['list'], [], 'no VPN yet')
+    for text, why in (('vpnhub://import?url=x', 'VPN-HUB'), ('hello', '找不到'), ('[Interface]\nPrivateKey = x', '金鑰')):
+        assert why in vpn({'add': {'text': text}}, '400')['error'], text
+    assert '私鑰' in vpn({'add': {'kind': 'surfshark', 'text': 'abc'}}, '400')['error']
+
+    # The hub's links, as from any other provider.
+    vpn({'add': {'text': sub('v2ray'), 'name': 'My links'}})
+    eq(tried(), {'state': 'done', 'error': ''}, 'links')
+    st = json.loads(vc('status --json'))
+    eq((st['configured'], st['source'], st['hub'], st['vpn']['kind'], st['state']['condition']), (True, 'own', 'My links', 'links', 'normal'), 'status')
+    eq({n['proto'] for n in st['state']['nodes']} >= {'vless-reality', 'hysteria2', 'shadowsocks', 'vmess-ws'}, True, 'protocols')
+    eq([n for n in st['state']['nodes'] if n['delay'] < 0], [], 'every line answers')
+    wait(surf, 15, 'the internet through the links')
+    mac = pc_mac()
+    rt(f'vpnhub-client device {mac} direct; vpnhub-client domain add proxy example.com')
+    r = json.loads(rt('cat /tmp/vpnhub-client/run.json'))['route']['rules']
+    assert any(x.get('source_mac_address') == [mac] and x['outbound'] == 'direct' for x in r) and any('example.com' in x.get('domain_suffix', []) for x in r), r
+    rt(f'vpnhub-client device {mac} split; vpnhub-client domain del proxy example.com')
+
+    # Files.
+    wg = web(WAN, link + '/wireguard.conf')[1]
+    vpn({'add': {'text': wg, 'name': 'Home WG'}})
+    eq(tried(), {'state': 'done', 'error': ''}, 'WireGuard')
+    eq((current(), surf()), ('Home WG', True), 'WireGuard')
+    ovpn = web(WAN, link + '/openvpn.ovpn')[1]
+    eq('auth-user-pass' in ovpn, True, 'a file with a login')
+    if 'auth-user-pass\n' in ovpn:
+        eq(vpn({'add': {'text': ovpn}}, '400').get('need'), 'login', 'asks for the login')
+    c = json.loads(hub('cat /tmp/hub/state.json'))['users'][0]
+    vpn({'add': {'text': ovpn, 'name': 'Office', 'username': c['name'], 'password': c['password']}})
+    eq(tried(), {'state': 'done', 'error': ''}, 'OpenVPN')
+    eq((current(), surf()), ('Office', True), 'OpenVPN')
+
+    # Someone else's key: back to the one before.
+    key = re.search(r'PrivateKey = (\S+)', wg)[1]
+    vpn({'add': {'text': wg.replace(key, 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA='), 'name': 'Wrong'}})
+    j = tried()
+    eq((j['state'], '已還原' in j['error']), ('failed', True), 'wrong key')
+    wait(lambda: current() == 'Office' and surf(), 30, 'the VPN before')
+    v = vpn(None, '200')
+    eq([x['name'] for x in v['list']], ['My links', 'Home WG', 'Office'], 'what is kept')
+
+    # Surfshark: near this router, or the place picked.
+    pub = re.search(r'PublicKey = (\S+)', wg)[1]
+    places = [{'country': n, 'countryCode': c, 'location': n, 'connectionName': f'{c.lower()}.example', 'pubKey': pub, 'load': l, 'coordinates': {'latitude': 1, 'longitude': 2}}
+              for n, c, l in (('Japan', 'JP', 9), ('Hong Kong', 'HK', 50), ('Norway', 'NO', 1))]
+    sh('docker', 'exec', '-i', WAN, 'sh', '-c', 'mkdir -p /srv/v4/server/clusters; cat > /srv/v4/server/clusters/generic', inp=json.dumps(places).encode())
+    hub("printf 'fl=1\\nloc=HK\\nwarp=off\\n' > /srv/trace")
+    eq(vc('region').strip(), 'HK', 'region')
+    j = vpn({'add': {'kind': 'surfshark', 'text': key}})
+    eq((j['list'][-1]['kind'], j['list'][-1]['place']['country']), ('surfshark', 'HK'), 'Surfshark')
+    eq(len(vpn({'places': j['list'][-1]['id']}, '200')['places']), 3, 'places')
+    eq(tried()['state'], 'failed', 'Surfshark that does not answer')
+
+    # Mainland sites go around the VPN in mainland China only.
+    lists = 'for t in geosite-cn geoip-cn; do printf SRS > /etc/vpnhub-client/$t.srs; done; '
+    vc('update force')
+    st = json.loads(vc('status --json'))
+    eq((st['region'], st['bypass_cn']), ('HK', False), 'outside China')
+    hub("sed -i s/HK/CN/ /srv/trace")
+    vc('region')
+    st = json.loads(vc('status --json'))
+    eq((st['region'], st['bypass_cn']), ('CN', True), 'in China')
+    out = rt(lists + 'ucode /usr/share/vpnhub-client/own.uc profile /tmp/p.json /tmp/i.json 1 x 0; cat /tmp/p.json; rm -f /etc/vpnhub-client/*.srs')
+    eq([x['tag'] for x in json.loads(out)['route']['rule_set']], ['geosite-cn', 'geoip-cn'], 'mainland lists')
+
+    # Another one of the list, then none.
+    vpn({'use': v['list'][1]['id']})
+    eq(tried()['state'], 'done', 'another one')
+    eq(current(), 'Home WG', 'another one')
+    b = good('backup')
+    eq(len(b['client']['own']['list']), 3, 'in the backup')
+    for x in v['list']:
+        vpn({'remove': x['id']}, '200')
+    wait(lambda: not rt('pidof sing-box', check=False).strip() and online(), 20, 'the internet without a VPN')
+    eq(json.loads(vc('status --json'))['configured'], False, 'none left')
 
 
 def main():

@@ -1,6 +1,5 @@
 'use strict';
 'require view';
-'require network';
 'require ui';
 'require vhos.kit as kit';
 
@@ -10,43 +9,26 @@
  */
 
 const { h, svg } = kit;
+const BAND = { '2g': 'Wi-Fi 2.4G', '5g': 'Wi-Fi 5G', '6g': 'Wi-Fi 6G' };
 const DAYS = [ '日', '一', '二', '三', '四', '五', '六' ];
 
 return view.extend({
 	load() {
-		return Promise.all([ kit.api('lan'), this.stations() ]).then(r => this.keep(r));
+		return kit.api('lan').then(r => this.keep(r));
 	},
 
-	keep([ lan, wifi ]) {
+	keep(lan) {
 		const was = this.lan, now = Date.now();
 		const before = {};
 		if (was) was.devices.forEach(d => { before[d.mac] = d; });
 		lan.devices.forEach(d => {
-			const w = wifi[d.mac], b = before[d.mac];
-			Object.assign(d, { title: d.name || d.hostname || d.ip || d.mac, wifi: w || null, online: d.online || !!w });
+			const b = before[d.mac];
+			Object.assign(d, { title: d.name || d.hostname || d.ip || d.mac });
 			d.kind = kit.guess(d.name || d.hostname, d.mac).kind;
 			d.speed = b && now - this.at > 1000 ? Math.max(0, d.usage.today[1] - b.usage.today[1]) / ((now - this.at) / 1000) : 0;
 		});
 		this.lan = lan;
 		this.at = now;
-		this.hasWifi = Object.keys(wifi).length > 0;
-	},
-
-	/* mac -> band and signal, of what is on this router's Wi-Fi */
-	stations() {
-		/* right after login LuCI may still be asking what the router can do; network.js needs that */
-		return L.resolveDefault(L.probeSystemFeatures()).then(() => {
-			network.flushCache();
-			return network.getWifiNetworks();
-		}).catch(() => []).then(nets => Promise.all(nets.map(n =>
-			L.resolveDefault(n.getAssocList(), []).then(list => ({ f: n.getFrequency ? n.getFrequency() : null, list }))
-		))).then(all => {
-			const out = {};
-			all.forEach(w => (w.list || []).forEach(s => {
-				out[s.mac.toLowerCase()] = { band: !w.f ? 'Wi-Fi' : w.f >= 5.9 ? 'Wi-Fi 6G' : w.f >= 4.9 ? 'Wi-Fi 5G' : 'Wi-Fi 2.4G', signal: s.signal };
-			}));
-			return out;
-		});
 	},
 
 	render() {
@@ -58,7 +40,7 @@ return view.extend({
 		this.pick = this.lan.devices.some(d => d.mac == asked) ? asked : first && first.online ? first.mac : null;
 		this.draw();
 		this.drawSide();
-		kit.every(6, () => Promise.all([ kit.api('lan'), this.stations() ]).then(r => {
+		kit.every(6, () => kit.api('lan').then(r => {
 			this.keep(r);
 			this.draw();
 			if (!this.side.contains(document.activeElement) || document.activeElement.tagName == 'BUTTON') this.drawSide();
@@ -135,9 +117,9 @@ return view.extend({
 		const d = this.lan.devices.filter(x => x.mac == this.pick)[0];
 		if (!d) return this.side.replaceChildren(h('p.vh-sub', {}, '揀一部裝置，就可以改名、固定 IP，或者暫停它上網。'));
 
-		const again = () => Promise.all([ kit.api('lan'), this.stations() ]).then(r => { this.keep(r); this.draw(); this.drawSide(); });
+		const again = () => kit.api('lan').then(r => { this.keep(r); this.draw(); this.drawSide(); });
 		const usage = d.usage.today[0] + d.usage.today[1], s = d.schedule;
-		const how = !d.online ? '離線' : d.wifi ? d.wifi.band + (d.wifi.signal ? '，' + (d.wifi.signal > -60 ? '訊號好' : d.wifi.signal > -72 ? '訊號一般' : '訊號弱') : '') : '有線／在線';
+		const how = !d.online ? '離線' : d.wifi ? (BAND[d.wifi.band] || 'Wi-Fi') + (d.wifi.signal ? '，' + (d.wifi.signal > -60 ? '訊號好' : d.wifi.signal > -72 ? '訊號一般' : '訊號弱') : '') : '有線';
 		const name = kit.input(d.name || d.hostname, { maxlength: 40, placeholder: '裝置名稱' });
 		const rename = () => name.value.trim() == (d.name || d.hostname) ? null :
 			kit.api('device', { mac: d.mac, mode: d.mode, name: name.value.trim() }).then(() => { kit.say('已改名'); return again(); });

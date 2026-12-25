@@ -17,7 +17,7 @@
 	const easy = ctx.request_path?.[1] == 'vhos' || ctx.path?.[1] == 'vhos';
 
 	/* No subscription: nothing about a VPN is shown, until one is added. */
-	const vpn = length(cursor().get('vpnhub_client', 'main', 'sub_url') ?? '') > 0;
+	const vpn = length(cursor().get('vpnhub_client', 'main', 'sub_url') ?? '') > 0 || cursor().get('vpnhub_client', 'main', 'source') == 'own';
 
 	http.prepare_content('text/html; charset=UTF-8');
 -%}

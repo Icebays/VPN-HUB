@@ -183,10 +183,11 @@ function quiet_lines() {
 	const find = (tag, kind) => filter(outs, (o) => o.tag == tag && o.type == kind)[0];
 	const sel = find('proxy', 'selector');
 	if (!sel) return;
-	const protos = { vless: 'vless-reality', vmess: 'vmess-ws', 'openvpn-client': 'openvpn' };
+	const proto_of = (o) => o.type == 'vless' ? (o.tls?.reality ? 'vless-reality' : 'vless')
+		: o.type == 'vmess' ? (o.transport?.type == 'ws' ? 'vmess-ws' : 'vmess') : o.type == 'openvpn-client' ? 'openvpn' : o.type;
 	let proto = {}, tunnel = {};
-	for (let o in outs) proto[o.tag] = protos[o.type] ?? o.type;
-	for (let o in as_list(profile.endpoints)) { proto[o.tag] = protos[o.type] ?? o.type; tunnel[o.tag] = true; }
+	for (let o in outs) proto[o.tag] = proto_of(o);
+	for (let o in as_list(profile.endpoints)) { proto[o.tag] = proto_of(o); tunnel[o.tag] = true; }
 	const all = filter(sel.outbounds, (t) => t != 'auto' && t != 'direct');
 
 	const main = (k) => ctx.get('vpnhub_client', 'main', k);
@@ -239,6 +240,10 @@ function quiet_lines() {
 		if (c.detour == 'proxy' || c.detour == 'auto') c.detour = plain && plain != lines[0] ? plain : 'proxy';
 }
 if (ARGV[2] == 'quiet') quiet_lines();
+
+// The router's own way around the VPN ("around" in vpnhub-client).
+profile.inbounds = [...as_list(profile.inbounds), { type: 'mixed', tag: 'around', listen: '127.0.0.1', listen_port: 2082 }];
+splice(rules, 0, 0, { inbound: ['around'], action: 'route', outbound: direct_tag });
 
 writefile(out, sprintf('%.J\n', profile));
 print(sprintf('%d device rule(s), %d direct, %d proxy and %d hop target(s)%s\n',

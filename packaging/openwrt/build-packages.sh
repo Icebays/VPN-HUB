@@ -181,7 +181,7 @@ install -Dm755 "$ROOT/clients/openwrt/vpnhub-client" "$r/usr/bin/vpnhub-client"
 install -Dm755 "$ROOT/clients/openwrt/files/vpnhub-client.init" "$r/etc/init.d/vpnhub-client"
 install -Dm755 "$ROOT/clients/openwrt/vpnhub-router-api" "$r/www/cgi-bin/vpnhub"
 install -Dm755 "$ROOT/clients/openwrt/files/vpnhub-router.init" "$r/etc/init.d/vpnhub-router"
-for f in compose.uc router.uc services.json lang.json guest.nft defaults/dhcp defaults/firewall portal/index.html portal/portal.cgi; do
+for f in compose.uc router.uc own.uc services.json lang.json guest.nft defaults/dhcp defaults/firewall portal/index.html portal/portal.cgi; do
   install -Dm644 "$ROOT/clients/openwrt/files/$f" "$r/usr/share/vpnhub-client/$f"
 done
 echo "v$VER" > "$r/usr/share/vpnhub-client/version"

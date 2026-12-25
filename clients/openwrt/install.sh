@@ -137,7 +137,7 @@ elif [ -n "${RELEASE_TAG:-}" ]; then echo "$RELEASE_TAG" > /usr/share/vpnhub-cli
 
 # Per-device and per-domain rules, and what the app's router page needs:
 # Wi-Fi, ports, diagnosis, the first-time setup...
-for f in compose.uc router.uc services.json lang.json guest.nft defaults/dhcp defaults/firewall portal/index.html portal/portal.cgi; do
+for f in compose.uc router.uc own.uc services.json lang.json guest.nft defaults/dhcp defaults/firewall portal/index.html portal/portal.cgi; do
   mkdir -p "/usr/share/vpnhub-client/$(dirname "$f")"
   if [ -f "$SELF_DIR/files/$f" ]; then cp "$SELF_DIR/files/$f" "/usr/share/vpnhub-client/$f"
   else curl -fsSL -o "/usr/share/vpnhub-client/$f" "$RAW/files/$f"; fi

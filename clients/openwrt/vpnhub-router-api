@@ -21,6 +21,7 @@
 #   POST ?op=import   {link}     change the subscription (goes back if it fails); GET: how it went
 #   POST ?op=password {password, new}   change the router's password
 #   POST ?op=reset    {password} forget every setting and start the first-time setup
+#   GET|POST ?op=vpn             the VPNs added to this router itself: see own.uc
 #   system wifi guest confirm device_net default_mode services ports ddns
 #   diagnose fix reboot backup restore notices: see router.uc
 #
@@ -48,6 +49,7 @@ CONF_DIR=/etc/vpnhub-client
 TOKENS=$CONF_DIR/app_tokens
 RUN=/tmp/vpnhub-client
 ROUTER=/usr/share/vpnhub-client/router.uc
+OWN=/usr/share/vpnhub-client/own.uc
 TAB=$(printf '\t')
 
 reply() { # reply <status> <json>
@@ -152,7 +154,7 @@ hello)
 	json_add_string host "$(lan_ip)"
 	json_add_string model "$(cat /tmp/sysinfo/model 2>/dev/null)"
 	json_add_boolean paired "$(authed && echo 1 || echo 0)"
-	json_add_boolean configured "$([ -n "$(uci -q get vpnhub_client.main.sub_url)" ] && echo 1 || echo 0)"
+	json_add_boolean configured "$([ -n "$(uci -q get vpnhub_client.main.sub_url)" ] || [ "$(uci -q get vpnhub_client.main.source)" = own ] && echo 1 || echo 0)"
 	json_add_boolean setup "$(in_setup && echo 1 || echo 0)"
 	reply "200 OK" "$(json_dump)"
 	;;
@@ -303,6 +305,11 @@ import)
 		( $CLIENT import-safe "$link" </dev/null >/dev/null 2>&1 & )
 	fi
 	reply "200 OK" "$(cat "$RUN/import.json" 2>/dev/null || echo '{"state":"none","error":""}')"
+	;;
+vpn)
+	need_auth
+	ROUTER=$OWN
+	router vpn
 	;;
 system|wan|wifi|guest|confirm|device_net|default_mode|services|ports|ddns|diagnose|fix|reboot|backup|restore|notices)
 	need_auth
