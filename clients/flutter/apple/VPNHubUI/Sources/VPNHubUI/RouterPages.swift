@@ -201,12 +201,15 @@ struct PendingChange: Identifiable {
     let seconds: Int
     var ssid: String?
     var key: String?
+    /// The router's new address, when that is what changed.
+    var address: String?
 
-    init(_ d: [String: Any], ssid: String? = nil, key: String? = nil) {
+    init(_ d: [String: Any], ssid: String? = nil, key: String? = nil, address: String? = nil) {
         id = d["id"] as? String ?? ""
         seconds = d["seconds"] == nil ? 300 : int(d["seconds"])
         self.ssid = ssid
         self.key = key
+        self.address = address
     }
 }
 
@@ -229,6 +232,8 @@ struct KeepChangeView: View {
                 Section {
                     if over {
                         Text(failed ?? L("沒有裝置用新設定連回來，路由器已還原。"))
+                    } else if change.address != nil {
+                        Text(L("等這部裝置重新取得地址，約半分鐘。連回路由器後，新設定會自動保留。"))
                     } else if let ssid = change.ssid {
                         Text(L("到系統設定連接「\(ssid)」。連上後，新設定會自動保留。"))
                     } else {
@@ -242,7 +247,7 @@ struct KeepChangeView: View {
                 }
             }
             .formStyle(.grouped)
-            .navigationTitle(over ? L("已還原舊設定") : L("重新連接 Wi-Fi"))
+            .navigationTitle(over ? L("已還原舊設定") : change.address.map { L("正在搬到 \($0)") } ?? L("重新連接 Wi-Fi"))
             #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
             #endif
@@ -759,6 +764,7 @@ struct RouterPortsView: View {
     @EnvironmentObject var model: AppModel
     let routerID: String
     let devices: [LanDevice]
+    var server = false
     @StateObject private var task = RouterTask()
     @State private var info: [String: Any]?
     @State private var adding = false
@@ -784,6 +790,9 @@ struct RouterPortsView: View {
                 }
             } footer: {
                 if open { Text(L("外面用 \(ip) 加端口連接。")) }
+            }
+            if let info {
+                DmzUpnpSections(routerID: routerID, devices: devices, dmz: server ? nil : info["dmz"] as? [String: Any], task: task)
             }
         }
         .task { task.run { info = try await model.routerGet(routerID, "ports") } }
@@ -1428,40 +1437,11 @@ struct RouterDeviceView: View {
         Section {
             Toggle(L("定時斷網"), isOn: $plan.enabled)
             if plan.enabled {
-                DatePicker(L("開始"), selection: time(\.from), displayedComponents: .hourAndMinute)
-                DatePicker(L("結束"), selection: time(\.to), displayedComponents: .hourAndMinute)
-                HStack {
-                    ForEach(0..<7, id: \.self) { i in
-                        day(i)
-                        if i < 6 { Spacer(minLength: 0) }
-                    }
-                }
+                DatePicker(L("開始"), selection: clockBinding($plan.from), displayedComponents: .hourAndMinute)
+                DatePicker(L("結束"), selection: clockBinding($plan.to), displayedComponents: .hourAndMinute)
+                DaysRow(days: $plan.days)
             }
         }
-    }
-
-    private func day(_ i: Int) -> some View {
-        let on = plan.days.contains(i)
-        return Button {
-            if on { plan.days.remove(i) } else { plan.days.insert(i) }
-        } label: {
-            Text([L("日"), L("一"), L("二"), L("三"), L("四"), L("五"), L("六")][i])
-                .frame(width: 36, height: 36)
-                .foregroundStyle(on ? Color.white : Color.primary)
-                .background(on ? Color.brand : Color.secondary.opacity(0.15), in: Circle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityAddTraits(on ? .isSelected : [])
-    }
-
-    private func time(_ k: WritableKeyPath<DaySchedule, String>) -> Binding<Date> {
-        Binding(
-            get: {
-                let p = plan[keyPath: k].split(separator: ":").compactMap { Int($0) }
-                return Calendar.current.date(bySettingHour: p.first ?? 0, minute: p.last ?? 0, second: 0, of: Date()) ?? Date()
-            },
-            set: { plan[keyPath: k] = hhmm($0) }
-        )
     }
 
     /// [pause]: what to do about a pause, at once.

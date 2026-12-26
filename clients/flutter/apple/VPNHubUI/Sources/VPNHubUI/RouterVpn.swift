@@ -309,6 +309,10 @@ private struct VpnForm: View {
     @State private var login = false
     @State private var choosing = false
     @State private var scanning = false
+    /// Where to go out, of Surfshark and NordVPN; nil: the router picks.
+    @State private var place: HopExitItem?
+    @State private var places: [HopExitItem] = []
+    @State private var placing = false
 
     var body: some View {
         RouterForm(title: kind.label, task: task, action: L("加入"), symbol: "plus", onAction: add) {
@@ -328,6 +332,24 @@ private struct VpnForm: View {
                 }
                 site
                 content
+                if kind == .surfshark || kind == .nordvpn {
+                    Section {
+                        Button {
+                            placing = true
+                        } label: {
+                            HStack {
+                                Text(L("地點")).foregroundStyle(.primary)
+                                Spacer(minLength: 12)
+                                Text(place?.label ?? L("自動選擇（最近的）")).foregroundStyle(.secondary).multilineTextAlignment(.trailing)
+                                Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
+                            }
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                    } footer: {
+                        Text(L("之後隨時可以更換"))
+                    }
+                }
                 if login {
                     Section {
                         FieldLine(L("用戶名"), $user)
@@ -345,6 +367,20 @@ private struct VpnForm: View {
         .interactiveDismissDisabled(task.busy)
         .onChange(of: text) { t in
             login = kind == .file && t.range(of: "(?m)^\\s*auth-user-pass", options: .regularExpression) != nil
+        }
+        .sheet(isPresented: $placing) {
+            HopExitPicker(
+                current: place?.id, places: true, automatic: L("自動選擇（最近的）"),
+                loader: {
+                    if places.isEmpty { places = try await model.vpnPlaces(routerID, kind.rawValue) }
+                    return places
+                },
+                saver: { id in
+                    place = places.first { $0.id == id }
+                    return true
+                }
+            )
+            .environmentObject(model)
         }
         .fileImporter(isPresented: $choosing, allowedContentTypes: [.data, .text]) { r in read(r) }
         #if os(iOS)
@@ -426,6 +462,7 @@ private struct VpnForm: View {
             return
         }
         var a: [String: Any] = ["kind": kind.rawValue, "text": t, "name": name.trimmingCharacters(in: .whitespaces)]
+        if let place { a["place"] = place.id }
         if login {
             a["username"] = user.trimmingCharacters(in: .whitespaces)
             a["password"] = password

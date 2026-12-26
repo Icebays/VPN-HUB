@@ -37,8 +37,7 @@ return view.extend({
 
 		return h('div.vh-page', {}, [
 			all.length > 1 ? h('section.vh-box.slim', {}, kit.toggle(all.map(r => BAND[r.band] || r.band).filter((b, i, l) => l.indexOf(b) == i).join('、') + ' 用同一個名', same, (v) => { this.one = v; draw(); return Promise.resolve(); }, '裝置會自己揀較快的一個')) : null,
-			forms,
-			h('div.vh-btns', {}, kit.button('儲存', () => this.save(), 'primary'))
+			forms
 		]);
 	},
 
@@ -59,9 +58,11 @@ return view.extend({
 		f.enc = kit.select(encs.map(e => [ e, ENC[e] || e ]), r.encryption, lock);
 		lock();
 		if (list.length == 1) f.radio = this.radioFields(r);
-		f.el = kit.card(title, [ f.on, h('div.vh-form', {}, [ kit.field('名稱', f.ssid), key, kit.field('加密方式', f.enc) ]), f.hidden, f.radio ? h('div.vh-form', {}, f.radio.fields) : null ]);
+		f.el = kit.card(title, [ f.on, h('div.vh-form', {}, [ kit.field('名稱', f.ssid), key, kit.field('加密方式', f.enc) ]), f.hidden, f.radio ? h('div.vh-form', {}, f.radio.fields) : null, this.button() ]);
 		return f;
 	},
+
+	button() { return kit.button('儲存', () => this.save(), 'primary.wide'); },
 
 	radioFields(r) {
 		const ch = kit.select([ [ 'auto', '自動' ] ].concat((r.channels || []).map(c => [ String(c), String(c) + (c.dfs ? '（雷達頻道）' : '') ])), r.channel);
@@ -73,7 +74,7 @@ return view.extend({
 
 	radios(all) {
 		this.shared = all.map(r => Object.assign(this.radioFields(r), { band: BAND[r.band] || r.band }));
-		return kit.card('頻道和頻寬', this.shared.map(s => [ h('h4', {}, s.band), h('div.vh-form.two', {}, s.fields) ]), '一般用「自動」就可以。附近很多 Wi-Fi 時，換頻道可能會快一點。');
+		return kit.card('頻道和頻寬', this.shared.map(s => [ h('h4', {}, s.band), h('div.vh-form.two', {}, s.fields) ]).concat([ this.button() ]), '一般用「自動」就可以。附近很多 Wi-Fi 時，換頻道可能會快一點。');
 	},
 
 	save() {

@@ -89,11 +89,11 @@ return view.extend({
 		on.forEach(r => { const k = r.ssid + '\n' + r.key; (names[k] = names[k] || { r, bands: [] }).bands.push(r.band); });
 		const list = Object.values(names);
 		const G = { '2g': '2.4G', '5g': '5G', '6g': '6G', '60g': '60G' };
+		const bands = (l) => l.map(b => G[b] || b).join('、');
 		return kit.card('Wi-Fi', [
-			list.length ? list.map(n => [
-				h('div.vh-kv', {}, [ h('span', {}, '名稱' + (list.length > 1 ? '（' + n.bands.map(b => G[b] || b).join('、') + '）' : '')), h('b', {}, n.r.ssid) ]),
-				list.length < 3 ? this.password(n.r.key) : null
-			]) : h('p.vh-sub', {}, 'Wi-Fi 已關閉'),
+			h('div.vh-state.' + (list.length ? 'ok' : 'off'), {}, list.length ? '已開啟' : '已關閉'),
+			h('p.vh-sub', {}, list.length ? bands(on.map(r => r.band).filter((b, k, l) => l.indexOf(b) == k)) : '裝置要用網線連接'),
+			list.map(n => [ kit.row(list.length > 1 ? bands(n.bands) : '名稱', n.r.ssid), list.length < 3 ? this.password(n.r.key) : null ]),
 			kit.toggle('訪客 Wi-Fi', w.guest.enabled, (v) => {
 				if (v && (!w.guest.ssid || !w.guest.key)) { window.location = kit.link('guest'); return Promise.resolve(); }
 				return kit.api('guest', { enabled: v }).then(() => { w.guest.enabled = v; kit.say(v ? '訪客 Wi-Fi 已開啟' : '訪客 Wi-Fi 已關閉'); });
@@ -103,8 +103,8 @@ return view.extend({
 	},
 
 	password(key) {
-		const text = h('b', {}, key ? '••••••••' : '沒有密碼');
-		return h('div.vh-kv', {}, [ h('span', {}, '密碼'), text, key ? h('button.vh-show', { type: 'button', on: { click: (ev) => {
+		const text = h('span', {}, key ? '••••••••' : '沒有密碼');
+		return kit.row('密碼', [ text, key ? h('button.vh-show', { type: 'button', on: { click: (ev) => {
 			const show = text.textContent != key;
 			text.textContent = show ? key : '••••••••';
 			ev.target.textContent = show ? '隱藏' : '顯示';
@@ -158,12 +158,11 @@ return view.extend({
 		this.now = h('div.vh-now');
 		this.chart = h('div.vh-chart', { 'aria-hidden': 'true' });
 		this.drawSpeed();
-		const m = this.sys.memory || {};
 		return kit.card('目前速度', [
 			this.now, this.chart,
 			kit.row('今日用量', kit.bytes(t[0] + t[1])),
-			m.total ? kit.row('記憶體', '已用 ' + Math.round((1 - m.available / m.total) * 100) + '%') : null,
-			kit.row('已開機', kit.time(this.sys.uptime))
+			kit.link_row('內網 IP', this.sys.lan_ip || '—', 'lan'),
+			h('a.btn.wide', { href: kit.link('devices') }, '管理裝置')
 		]);
 	},
 
@@ -249,9 +248,8 @@ return view.extend({
 				h('i', {}, kit.icon(kit.guess(d.name || d.hostname, d.mac).kind)),
 				h('span', {}, [ h('b', {}, d.name || d.hostname || d.ip || d.mac), h('small', {}, d.blocked ? '已暫停上網' : this.vpn.configured ? word[d.mode] || d.mode : d.ip) ]),
 				h('em', {}, kit.bytes(d.usage.today[0] + d.usage.today[1]))
-			])))),
-			h('a.btn', { href: kit.link('devices') }, '管理裝置')
-		], '用量由今日零時計起') ];
+			]))))
+		], '用量由今日零時計起', h('a.btn', { href: kit.link('devices') }, '管理裝置')) ];
 	},
 
 	handleSaveApply: null,

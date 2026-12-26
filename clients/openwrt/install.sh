@@ -266,10 +266,13 @@ www/luci-static/resources/view/vhos/wifi.js
 www/luci-static/resources/view/vhos/devices.js
 www/luci-static/resources/view/vhos/vpn.js
 www/luci-static/resources/view/vhos/server.js
+www/luci-static/resources/view/vhos/lan.js
 www/luci-static/resources/view/vhos/guest.js
 www/luci-static/resources/view/vhos/ports.js
 www/luci-static/resources/view/vhos/ddns.js
+www/luci-static/resources/view/vhos/routes.js
 www/luci-static/resources/view/vhos/split.js
+www/luci-static/resources/view/vhos/system.js
 www/luci-static/resources/view/vhos/backup.js
 www/luci-static/resources/view/status/include/00_vhos_devices.js
 etc/uci-defaults/30_luci-theme-vhos"

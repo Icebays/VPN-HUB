@@ -151,6 +151,8 @@ struct HopExitPicker: View {
     var current: String?
     /// The places of a router's own VPN: one is always picked.
     var places = false
+    /// What letting the router pick is called, when it may.
+    var automatic: String? = nil
     /// Where the exits come from and how the pick is saved: by default this
     /// user's own; a router's, or an admin's for a user, otherwise.
     var loader: (() async throws -> [HopExitItem])? = nil
@@ -179,6 +181,19 @@ struct HopExitPicker: View {
                         .foregroundStyle(.secondary)
                 }
                 if query.trimmingCharacters(in: .whitespaces).isEmpty {
+                    if let automatic {
+                        Button {
+                            pick("")
+                        } label: {
+                            HStack {
+                                Text(automatic).foregroundStyle(.primary)
+                                Spacer(minLength: 0)
+                                if current == nil { Image(systemName: "checkmark").foregroundStyle(Color.brand).fontWeight(.semibold) }
+                            }
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                    }
                     if current != nil, !places {
                         Button(role: .destructive) {
                             pick("")

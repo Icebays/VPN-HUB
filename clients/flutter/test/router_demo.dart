@@ -246,7 +246,57 @@ Map<String, Object?> demoAnswers({
         {'id': id, 'name': name, 'target': to},
     ],
   },
+  'lan_net': {
+    'ip': '192.168.1.1',
+    'mask': 24,
+    'netmask': '255.255.255.0',
+    'mac': '9c:9d:7e:10:20:30',
+    'dhcp': {'enabled': true, 'start': '192.168.1.100', 'end': '192.168.1.249', 'lease': 720, 'gateway': '', 'dns': <String>[]},
+    'hosts': [
+      {'mac': '${_mac}5', 'ip': '192.168.1.10', 'name': 'NAS', 'online': true},
+    ],
+    'pending': null,
+  },
+  'upnp': {
+    'installed': true,
+    'enabled': true,
+    'install': 'none',
+    'error': '',
+    'ports': [
+      {'proto': 'udp', 'port': 3074, 'ip': '192.168.1.23', 'to_port': 3074, 'name': 'Switch'},
+    ],
+  },
+  'routes': {
+    'routes': [
+      {'id': 'vpnhub_route_1', 'target': '10.0.5.0/24', 'gateway': '192.168.1.2', 'via': 'lan', 'enabled': true, 'managed': true},
+    ],
+    'table': [
+      {'target': 'default', 'gateway': '203.0.113.1', 'dev': 'pppoe-wan'},
+      {'target': '192.168.1.0/24', 'gateway': '', 'dev': 'br-lan'},
+    ],
+  },
+  'sys': {
+    'name': 'Home-Router',
+    'time': '2026-12-26 21:30:05',
+    'zone': 'Asia/Hong Kong',
+    'zones': ['Asia/Hong_Kong', 'Asia/Shanghai', 'Asia/Tokyo', 'UTC'],
+    'ntp': true,
+    'servers': <String>[],
+    'reboot': {
+      'enabled': true,
+      'days': [1],
+      'time': '04:30',
+    },
+    'leds': {'supported': true, 'on': true},
+  },
+  'log': {
+    'lines': [
+      'Sat Dec 26 21:29:58 2026 daemon.info dnsmasq-dhcp[1]: DHCPACK(br-lan) 192.168.1.23',
+      'Sat Dec 26 21:20:11 2026 user.notice vpnhub-client: sing-box started',
+    ],
+  },
   'ports': {
+    'dmz': {'enabled': false, 'ip': ''},
     'ports': [
       {'id': 'a', 'kind': 'forward', 'name': 'NAS 網頁', 'proto': 'tcp', 'port': '5001', 'ip': '192.168.1.50', 'to_port': '5001', 'enabled': true},
       {'id': 'b', 'kind': 'forward', 'name': 'Minecraft', 'proto': 'tcp udp', 'port': '25565', 'ip': '192.168.1.50', 'to_port': '25565', 'enabled': false},

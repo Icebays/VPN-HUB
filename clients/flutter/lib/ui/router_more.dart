@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../controller.dart';
 import '../router_client.dart';
+import 'router_net.dart';
 import 'router_wifi.dart';
 import 'settings_kit.dart';
 import 'theme.dart';
@@ -191,8 +192,9 @@ const protoNames = {'tcp udp': 'TCP + UDP', 'tcp': 'TCP', 'udp': 'UDP'};
 
 /// Ports open from the internet.
 class PortsPage extends StatefulWidget {
-  const PortsPage({super.key, required this.api, required this.devices});
+  const PortsPage({super.key, required this.api, required this.devices, this.server = false});
   final RouterClient api;
+  final bool server;
   final List<LanDevice> devices;
 
   @override
@@ -251,6 +253,7 @@ class _PortsPageState extends RouterFormState<PortsPage> {
               ),
           ],
         ),
+        if (_j != null) DmzUpnp(api: widget.api, devices: widget.devices, dmz: widget.server ? null : (_j!['dmz'] as Map?)?.cast(), run: run),
       ],
       loading: _j == null,
       action: tr('新增'),

@@ -1015,7 +1015,7 @@ class AppController extends ChangeNotifier {
     return pairRouter(l.host, code: l.code, pin: l.pin);
   }
 
-  RouterClient routerClient(PairedRouter r) => RouterClient(r, onPin: () => unawaited(_saveRouters()));
+  RouterClient routerClient(PairedRouter r) => RouterClient(r, onChanged: () => unawaited(_saveRouters()));
 
   final routerBackups = RouterBackups();
 

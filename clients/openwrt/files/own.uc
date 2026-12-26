@@ -10,6 +10,7 @@
 //   ucode own.uc refresh            a current server and link list
 //   ucode own.uc undo               back to before the last change
 //   ucode own.uc other              another server for a VPN just added
+//   ucode own.uc smaller            smaller packets through a WireGuard line
 //
 // Kept in /etc/vpnhub-client/own.json (it holds the keys):
 //   { use, list: [{ id, kind, name, key, address, place, lines, url, ... }] }
@@ -26,6 +27,8 @@ const OWN = CONF + '/own.json';
 const PREV = CONF + '/own.prev.json';
 const SURFSHARK = getenv('VPNHUB_SURFSHARK_API') || 'https://api.surfshark.com';
 const NORD = getenv('VPNHUB_NORD_API') || 'https://api.nordvpn.com';
+// Their own name servers, reached through the tunnel.
+const DNS = { surfshark: ['162.252.172.57', '149.154.159.92'], nordvpn: ['103.86.96.100', '103.86.99.100'] };
 const PROBE = getenv('VPNHUB_PROBE_URL') || 'https://www.gstatic.com/generate_204';
 
 const ctx = cursor();
@@ -328,6 +331,7 @@ function parse_wg(text) {
 		switch (section + k) {
 		case '[interface]privatekey': c.private_key = v; break;
 		case '[interface]address': for (let a in list_of(v)) push(c.address, index(a, '/') < 0 ? a + (index(a, ':') < 0 ? '/32' : '/128') : a); break;
+		case '[interface]dns': c.dns = filter(list_of(v), (a) => match(a, /^[0-9]+(\.[0-9]+){3}$/)); break;
 		case '[interface]mtu': if (+v >= 576 && +v <= 9000) c.mtu = int(v); break;
 		case '[interface]jc': case '[interface]s1': case '[interface]h1': c.amnezia = true; break;
 		case '[peer]publickey': c.public_key = v; break;
@@ -518,9 +522,10 @@ function view(o) {
 
 // The change is tried in the background; when no line answers, everything
 // is as before (own-try in vpnhub-client).
-function attempt(o, source) {
+// any: the place is this router's choice, so another one will do as well.
+function attempt(o, source, any) {
 	const m = ctx.get_all('vpnhub_client', 'main') ?? {};
-	write_json(PREV, { own: load(), source: m.source ?? '', selection: m.selection ?? '', node: m.node ?? '', node_proto: m.node_proto ?? '' });
+	write_json(PREV, { any: !!any, own: load(), source: m.source ?? '', selection: m.selection ?? '', node: m.node ?? '', node_proto: m.node_proto ?? '' });
 	write_json(OWN, o);
 	cfg_set('source', source);
 	// A line of the other VPN means nothing here.
@@ -571,6 +576,7 @@ function add(o, a) {
 			v.kind = 'surfshark'; v.key = c.private_key; v.address = c.address;
 			v.place = { id: c.host, country: uc(substr(c.host, 0, 2)), country_name: '', city: '' };
 		}
+		if (length(c.dns)) v.dns = c.dns;
 		v.lines = [{ ...wg_line(c), name: null, tag: v.name || (v.key ? 'Surfshark ' + split(c.host, '.')[0] : clean(c.host, 60)) }];
 	} else if (match(text, /(^|\n)[ \t]*remote[ \t]+[^ \t\r\n]+/)) {
 		v.kind = 'openvpn';
@@ -589,14 +595,14 @@ function add(o, a) {
 		if (!length(v.lines)) bad('找不到可以用的線路。支援 Shadowsocks、VLESS、VMess、Trojan、Hysteria2、TUIC 和 AnyTLS。');
 	}
 	if (v.key && !v.lines) {
-		const e = set_place(v, null);
+		const e = set_place(v, length(a.place ?? '') ? '' + a.place : null);
 		if (e) bad(e);
 	}
 	v.name ||= { surfshark: 'Surfshark', nordvpn: 'NordVPN', wireguard: 'WireGuard', openvpn: 'OpenVPN' }[v.kind] ??
 		(v.url ? match(v.url, /^https?:\/\/([^\/:]+)/)?.[1] : v.lines[0].tag);
 	push(o.list, v);
 	o.use = v.id;
-	attempt(o, 'own');
+	attempt(o, 'own', !length(a.place ?? ''));
 }
 
 function op_vpn(method, a) {
@@ -604,7 +610,8 @@ function op_vpn(method, a) {
 	if (method != 'POST') reply('200 OK', view(o));
 	const find = (id) => filter(o.list, (v) => v.id == id)[0] ?? bad('找不到這個 VPN');
 	if (a.places != null) {
-		const v = find(a.places);
+		// By the id of a VPN, or by its kind before there is one.
+		const v = a.places == 'surfshark' || a.places == 'nordvpn' ? { kind: a.places, key: a.places } : find(a.places);
 		if (!v.key) bad('這個 VPN 沒有地點可以選');
 		const l = v.kind == 'surfshark' ? surfshark_places() : nord_places();
 		if (!l) reply('502 Bad Gateway', { error: NO_LIST });
@@ -679,11 +686,30 @@ function refresh() {
 function other() {
 	let o = load();
 	const v = active(o), p = read_json(PREV, null);
-	if (!v?.key || !p || filter(p.own.list, (x) => x.id == v.id)[0]) return 1;
+	if (!v?.key || !p?.any) return 1;
 	const host = v.lines[0].end.peers[0].address;
 	if (set_place(v, null, host) || v.lines[0].end.peers[0].address == host) return 1;
 	write_json(OWN, o);
 	return 0;
+}
+
+// Some broadband (PPPoE, DS-Lite, mobile) loses full-size packets on the way
+// without a word: the handshake works, then nothing else gets through.
+const SMALL = 1280;
+function smaller() {
+	let o = load();
+	const v = active(o), l = v?.lines?.[0];
+	if (l?.end?.type != 'wireguard' || (v.mtu ?? l.end.mtu) <= SMALL) return 1;
+	v.mtu = SMALL;
+	write_json(OWN, o);
+	return 0;
+}
+
+// What fits in one packet of the broadband.
+function wan_mtu() {
+	const dev = match(run('ip -4 route show default').out, / dev ([^ \n]+)/)?.[1];
+	const n = +trim((dev ? readfile(`/sys/class/net/${dev}/mtu`) : null) ?? '');
+	return n >= SMALL ? n : 1500;
 }
 
 // WireGuard's own tools make private keys with these bits set; a key
@@ -700,7 +726,11 @@ function profile(out, info, bypass, secret, ipv6) {
 	if (!v) return 1;
 	let outs = [], ends = [], tags = [], tunnels = [];
 	for (let l in v.lines) {
-		if (l.end) { push(ends, { ...l.end, tag: l.tag }); push(tunnels, l.tag); }
+		if (l.end) {
+			let e = { ...l.end, tag: l.tag };
+			if (e.type == 'wireguard') e.mtu = min(e.mtu, v.mtu ?? e.mtu, max(SMALL, wan_mtu() - (index(e.peers[0].address, ':') < 0 ? 60 : 80)));
+			push(ends, e); push(tunnels, l.tag);
+		}
 		else { push(outs, { ...l.out, tag: l.tag }); push(tags, l.tag); }
 	}
 	const all = [...(length(tags) ? ['auto'] : []), ...tags, ...tunnels, 'direct'];
@@ -718,8 +748,11 @@ function profile(out, info, bypass, secret, ipv6) {
 	if (filter(sets, (s) => s.tag == 'geosite-cn')[0]) push(dns, { rule_set: 'geosite-cn', action: 'route', server: 'local' });
 	// Browsers fall back to HTTPS at once where the line carries no UDP.
 	if (length(tags)) push(rules, { network: ['udp'], port: [443], action: 'reject' });
-	for (let t in ['remote', 'remote-2']) push(dns, { action: 'evaluate', tag: t, server: t, timeout: '3s' });
-	for (let t in ['remote', 'remote-2']) for (let code in ['NOERROR', 'NXDOMAIN'])
+	// The provider's own name servers too: some let no others through.
+	const own_dns = map(length(ends) ? DNS[v.kind] ?? v.dns ?? [] : [], (a, i) => ({ type: 'udp', tag: 'remote-own-' + i, server: a, detour: 'proxy' }));
+	const ask = ['remote', 'remote-2', ...map(own_dns, (d) => d.tag)];
+	for (let t in ask) push(dns, { action: 'evaluate', tag: t, server: t, timeout: '3s' });
+	for (let t in ask) for (let code in ['NOERROR', 'NXDOMAIN'])
 		push(dns, { match_response: t, response_rcode: code, action: 'respond', race: true });
 
 	const here = region();
@@ -731,6 +764,7 @@ function profile(out, info, bypass, secret, ipv6) {
 				{ type: 'udp', tag: 'local', server: here == 'CN' || !length(here) ? '223.5.5.5' : '1.1.1.1' },
 				{ type: 'local', tag: 'system' },
 				{ type: 'https', tag: 'remote-2', server: '8.8.8.8', detour: 'proxy' },
+				...own_dns,
 				{ type: 'tcp', tag: 'remote-last', server: '8.8.8.8', detour: 'proxy' }
 			],
 			rules: dns, final: 'remote-last', strategy: 'ipv4_only'
@@ -775,6 +809,7 @@ case 'profile': exit(profile(ARGV[1], ARGV[2], ARGV[3] == '1', ARGV[4], ARGV[5] 
 case 'refresh': exit(refresh());
 case 'undo': undo(); exit(0);
 case 'other': exit(other());
+case 'smaller': exit(smaller());
 case 'public-key': exit(looks_public(active(load())?.lines?.[0]?.end?.private_key) ? 0 : 1);
 case 'keep': unlink(PREV); exit(0);
 case 'about': exit(about());

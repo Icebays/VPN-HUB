@@ -195,7 +195,8 @@ Future<void> pickHopExit(BuildContext context, AppController c) async {
 
 /// Shows the exits [load] returns and saves the one picked with [save],
 /// which returns the exit now in use. Also used for a router's exit and,
-/// by an admin, for a user's. True when something was saved.
+/// by an admin, for a user's. True when something was saved. [none] is what
+/// having no pick is called; [quiet]: the pick is used later, says nothing.
 Future<bool> pickExit(
   BuildContext context, {
   required Future<List<HopExit>> Function() load,
@@ -203,6 +204,8 @@ Future<bool> pickExit(
   required Future<HopExit?> Function(String id) save,
   String Function(int countries)? title,
   bool optional = true,
+  String? none,
+  bool quiet = false,
 }) async {
   final messenger = ScaffoldMessenger.maybeOf(context);
   void say(String m, {bool bad = false}) => messenger?.showSnackBar(SnackBar(content: Text(m), backgroundColor: bad ? Hue.coral : null));
@@ -219,13 +222,21 @@ Future<bool> pickExit(
   if (!context.mounted) return false;
   final id = await Navigator.of(context).push<String>(
     MaterialPageRoute(
-      builder: (_) =>
-          _ExitPicker(exits: list, current: current, label: label, countryName: countryName, title: title ?? (n) => tr('選擇出口國家（{}）', [n]), optional: optional),
+      builder: (_) => _ExitPicker(
+        exits: list,
+        current: current,
+        label: label,
+        countryName: countryName,
+        title: title ?? (n) => tr('選擇出口國家（{}）', [n]),
+        optional: optional,
+        none: none,
+      ),
     ),
   );
   if (id == null) return false;
   try {
     final e = await save(id);
+    if (quiet) return true;
     if (e != null && e.error != null) {
       say(tr('出口未能連線：{}', [e.error]), bad: true);
     } else {
@@ -242,11 +253,20 @@ Future<bool> pickExit(
 /// country picks its least busy server, or opens to show its cities.
 /// Searching lists matching cities directly.
 class _ExitPicker extends StatefulWidget {
-  const _ExitPicker({required this.exits, required this.current, required this.label, required this.countryName, required this.title, required this.optional});
+  const _ExitPicker({
+    required this.exits,
+    required this.current,
+    required this.label,
+    required this.countryName,
+    required this.title,
+    required this.optional,
+    this.none,
+  });
   final String Function(int countries) title;
 
   /// "None" can be picked too.
   final bool optional;
+  final String? none;
   final List<HopExit> exits;
   final String? current;
   final String Function(HopExit?) label;
@@ -308,7 +328,9 @@ class _ExitPickerState extends State<_ExitPicker> {
     return Scaffold(
       appBar: AppBar(
         title: Text(widget.title(_byCountry.length)),
-        actions: [if (widget.optional && widget.current != null) TextButton(onPressed: () => Navigator.pop(context, ''), child: Text(tr('取消多跳')))],
+        actions: [
+          if (widget.optional && widget.current != null) TextButton(onPressed: () => Navigator.pop(context, ''), child: Text(widget.none ?? tr('取消多跳'))),
+        ],
       ),
       body: Column(
         children: [

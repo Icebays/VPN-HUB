@@ -591,7 +591,7 @@ public final class DemoBackend: Backend {
             ] as [String: Any]]
         case "system":
             return [
-                "name": "客廳 OpenWrt", "model": "GL.iNet GL-MT6000", "firmware": "OpenWrt 24.10.4 r28959", "uptime": 1_112_400,
+                "name": "客廳 OpenWrt", "model": "GL.iNet GL-MT6000", "firmware": "OpenWrt 24.10.4 r28959", "uptime": 1_112_400, "lan_ip": "192.168.1.1",
                 "wan": ["present": true, "up": true, "link": true, "proto": "pppoe", "ip": "203.0.113.24", "public": true, "uptime": 372_000] as [String: Any],
                 "online": 4, "today": [734_003_200, 9_556_302_233], "ssids": ["Lok Home"], "wifi": true,
                 "notice": ["title": "有新裝置連入"], "password_set": true,
@@ -632,8 +632,33 @@ public final class DemoBackend: Backend {
                     ["id": "a", "kind": "forward", "name": "NAS 網頁", "proto": "tcp", "port": "5001", "ip": "192.168.1.24", "to_port": "5001", "enabled": true],
                     ["id": "b", "kind": "forward", "name": "Minecraft", "proto": "tcp udp", "port": "25565", "ip": "192.168.1.24", "to_port": "25565", "enabled": false],
                 ] as [[String: Any]],
-                "wan_ip": "203.0.113.24", "public": true,
+                "wan_ip": "203.0.113.24", "public": true, "dmz": ["enabled": false, "ip": ""] as [String: Any],
             ]
+        case "lan_net":
+            return [
+                "ip": "192.168.1.1", "mask": 24, "netmask": "255.255.255.0", "mac": "9c:9d:7e:10:20:30",
+                "dhcp": ["enabled": true, "start": "192.168.1.100", "end": "192.168.1.249", "lease": 720, "gateway": "", "dns": [String]()] as [String: Any],
+                "hosts": [["mac": "00:11:32:10:00:05", "ip": "192.168.1.24", "name": "NAS", "online": true]] as [[String: Any]],
+            ]
+        case "upnp":
+            return [
+                "installed": true, "enabled": true, "install": "none", "error": "",
+                "ports": [["proto": "udp", "port": 3074, "ip": "192.168.1.61", "to_port": 3074, "name": "PlayStation"]] as [[String: Any]],
+            ]
+        case "routes":
+            return [
+                "routes": [["id": "vpnhub_route_1", "target": "10.0.5.0/24", "gateway": "192.168.1.2", "via": "lan", "enabled": true, "managed": true]] as [[String: Any]],
+                "table": [
+                    ["target": "default", "gateway": "203.0.113.1", "dev": "pppoe-wan"], ["target": "192.168.1.0/24", "gateway": "", "dev": "br-lan"],
+                ] as [[String: Any]],
+            ]
+        case "sys":
+            return [
+                "name": "Home-Router", "time": "2026-12-26 21:30:05", "zone": "Asia/Hong Kong", "zones": ["Asia/Hong_Kong", "Asia/Shanghai", "Asia/Tokyo", "UTC"],
+                "ntp": true, "reboot": ["enabled": true, "days": [1], "time": "04:30"] as [String: Any], "leds": ["supported": true, "on": true] as [String: Any],
+            ]
+        case "log":
+            return ["lines": ["Sat Dec 26 21:29:58 2026 daemon.info dnsmasq-dhcp[1]: DHCPACK(br-lan) 192.168.1.61"]]
         case "ddns":
             return ["provider": "cloudflare", "domain": "home.example.com", "has_token": true, "enabled": true, "ipv4": "203.0.113.24", "updated_at": 1_798_000_000, "error": ""]
         case "notices":

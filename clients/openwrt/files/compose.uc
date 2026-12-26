@@ -242,6 +242,22 @@ function quiet_lines() {
 if (ARGV[2] == 'quiet') quiet_lines();
 
 // The router's own way around the VPN ("around" in vpnhub-client).
+// Static routes lead to networks behind another device: not the VPN's.
+let around = [];
+ctx.foreach('network', 'route', (r) => {
+	const m = match(r.target ?? '', /^([0-9.]+)(\/[0-9]{1,2})?$/);
+	if (!m || r.disabled == '1' || m[1] == '0.0.0.0') return;
+	let bits = m[2];
+	if (!bits && r.netmask) {
+		let n = 0;
+		for (let o in split(r.netmask, '.')) for (let b = +o; b > 0; b >>= 1) n += b & 1;
+		bits = '/' + n;
+	}
+	push(around, m[1] + (bits || '/32'));
+});
+if (length(around)) for (let i in as_list(profile.inbounds)) if (i.type == 'tun')
+	i.route_exclude_address = [...as_list(i.route_exclude_address), ...around];
+
 profile.inbounds = [...as_list(profile.inbounds), { type: 'mixed', tag: 'around', listen: '127.0.0.1', listen_port: 2082 }];
 splice(rules, 0, 0, { inbound: ['around'], action: 'route', outbound: direct_tag });
 

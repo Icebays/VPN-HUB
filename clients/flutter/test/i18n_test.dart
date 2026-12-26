@@ -7,6 +7,7 @@ import 'package:vpnhub/router_client.dart';
 import 'package:vpnhub/ui/localizations.dart';
 import 'package:vpnhub/ui/manage_page.dart';
 import 'package:vpnhub/ui/router_more.dart';
+import 'package:vpnhub/ui/router_net.dart';
 import 'package:vpnhub/ui/router_page.dart';
 import 'package:vpnhub/ui/router_setup.dart';
 import 'package:vpnhub/ui/router_wifi.dart';
@@ -75,6 +76,9 @@ void main() {
         ('services', false, ServicesPage(api: api, multiHop: true)),
         ('ports', false, PortsPage(api: api, devices: const [])),
         ('ddns', false, DdnsPage(api: api)),
+        ('lan', false, LanPage(api: api, devices: const [])),
+        ('routes', false, RoutesPage(api: api)),
+        ('clock', false, ClockPage(api: api)),
         ('notices', false, NoticesPage(api: api)),
         ('diagnose', false, DiagnosePage(api: api)),
         ('reset', false, ResetPage(controller: c, router: demoRouter)),

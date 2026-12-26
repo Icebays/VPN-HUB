@@ -255,7 +255,7 @@ struct PairRouterView: View {
 
 /// The pages behind the rows.
 enum RouterPage: String {
-    case wifi, guest, qr, wan, services, ports, ddns, vpns, mode, password, reset, notices, backups, diagnose
+    case wifi, guest, qr, wan, services, ports, ddns, vpns, mode, password, reset, notices, backups, diagnose, lan, routes, clock, log
 }
 
 /// A paired router: 總覽 (how it is), 一般 (what people change) and 進階.
@@ -533,7 +533,11 @@ struct RouterMainView: View {
         case .qr: RouterQRView(routerID: routerID)
         case .wan: RouterWanView(routerID: routerID)
         case .services: RouterServicesView(routerID: routerID, multiHop: rules.multiHop)
-        case .ports: RouterPortsView(routerID: routerID, devices: devices)
+        case .lan: RouterLanView(routerID: routerID, devices: devices)
+        case .routes: RouterRoutesView(routerID: routerID)
+        case .clock: RouterClockView(routerID: routerID)
+        case .log: RouterLogView(routerID: routerID)
+        case .ports: RouterPortsView(routerID: routerID, devices: devices, server: status?["mode"] as? String == "server")
         case .ddns: RouterDdnsView(routerID: routerID)
         case .vpns: RouterVpnView(routerID: routerID)
         case .mode: RouterModeView(routerID: routerID)
@@ -901,8 +905,10 @@ struct RouterMainView: View {
             if let sys {
                 let proto = (sys["wan"] as? [String: Any])?["proto"] as? String ?? ""
                 link(L("寬頻"), .wan, value: WanMode(rawValue: proto)?.label)
+                link(L("內網"), .lan, value: sys["lan_ip"] as? String)
                 link(L("端口開放"), .ports)
                 link("DDNS", .ddns)
+                link(L("靜態路由"), .routes)
             }
             if let host = model.state.routers.first(where: { $0.id == routerID })?.host, let url = URL(string: "http://\(host)/") {
                 Link(destination: url) { ValueRow(L("路由器網頁"), host) }
@@ -916,6 +922,8 @@ struct RouterMainView: View {
                 link(L("通知"), .notices)
                 link(L("備份"), .backups)
                 link(L("路由器密碼"), .password)
+                link(L("時間和定時重啟"), .clock)
+                link(L("系統日誌"), .log)
             }
             if !old { version }
             if sys != nil {
