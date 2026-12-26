@@ -64,7 +64,7 @@
 	},
 	"admin/vhos/server": {
 		"title": "伺服器",
-		"order": 5,
+		"order": 6,
 		"action": {
 			"type": "view",
 			"path": "vhos/server"
@@ -91,9 +91,17 @@
 			]
 		}
 	},
+	"admin/vhos/lan": {
+		"title": "內網",
+		"order": 7,
+		"action": {
+			"type": "view",
+			"path": "vhos/lan"
+		}
+	},
 	"admin/vhos/guest": {
 		"title": "訪客 Wi-Fi",
-		"order": 6,
+		"order": 8,
 		"action": {
 			"type": "view",
 			"path": "vhos/guest"
@@ -101,7 +109,7 @@
 	},
 	"admin/vhos/ports": {
 		"title": "端口開放",
-		"order": 7,
+		"order": 9,
 		"action": {
 			"type": "view",
 			"path": "vhos/ports"
@@ -109,15 +117,23 @@
 	},
 	"admin/vhos/ddns": {
 		"title": "DDNS",
-		"order": 8,
+		"order": 10,
 		"action": {
 			"type": "view",
 			"path": "vhos/ddns"
 		}
 	},
+	"admin/vhos/routes": {
+		"title": "靜態路由",
+		"order": 11,
+		"action": {
+			"type": "view",
+			"path": "vhos/routes"
+		}
+	},
 	"admin/vhos/split": {
 		"title": "分流",
-		"order": 9,
+		"order": 12,
 		"action": {
 			"type": "view",
 			"path": "vhos/split"
@@ -125,15 +141,23 @@
 	},
 	"admin/vhos/hop": {
 		"title": "多跳",
-		"order": 10,
+		"order": 13,
 		"action": {
 			"type": "view",
 			"path": "vpnhub-client/hop"
 		}
 	},
+	"admin/vhos/system": {
+		"title": "系統",
+		"order": 14,
+		"action": {
+			"type": "view",
+			"path": "vhos/system"
+		}
+	},
 	"admin/vhos/backup": {
-		"title": "設定",
-		"order": 11,
+		"title": "備份和更新",
+		"order": 15,
 		"action": {
 			"type": "view",
 			"path": "vhos/backup"

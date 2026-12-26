@@ -17,8 +17,9 @@ return view.extend({
 			if (f) this.restore(f).catch(e => kit.fail(e));
 		});
 
-		const up = h('div');
+		const up = kit.card('更新', []);
 		const show = (u) => up.replaceChildren(...[
+			h('h3', {}, '更新'),
 			kit.row('目前版本', u.current || '未知'),
 			u.latest ? kit.row('最新版本', u.latest) : null,
 			u.error ? h('p.vh-bad', {}, '上次更新失敗：' + u.error) : null,
@@ -31,15 +32,16 @@ return view.extend({
 		return h('div.vh-page', {}, h('div.vh-cols', {}, [
 			m ? kit.modeCard(m) : null,
 			kit.card('備份', [
+				h('p.vh-note', {}, '備份裏面有 Wi-Fi 密碼和訂閱連結，不要傳給別人。'), file,
 				kit.button('下載備份', () => this.save(s), 'primary.wide'),
-				kit.button('用備份還原', () => { file.click(); }, 'wide'), file,
-				h('p.vh-note', {}, '備份裏面有 Wi-Fi 密碼和訂閱連結，不要傳給別人。')
+				kit.button('用備份還原', () => { file.click(); }, 'wide')
 			], 'Wi-Fi、訂閱、裝置、端口和 DDNS。換另一部路由器也可以用。'),
-			kit.card('更新', up),
+			up,
 			kit.card('路由器', [
 				kit.row('型號', s.model || '—'),
 				kit.row('系統', s.firmware || '—'),
 				kit.row('已開機', kit.time(s.uptime)),
+				s.memory && s.memory.total ? kit.row('記憶體', '已用 ' + Math.round((1 - s.memory.available / s.memory.total) * 100) + '%') : null,
 				kit.button('重新啟動', () => kit.ask('重新啟動路由器？', '全屋會斷網約兩分鐘。', '重新啟動').then(ok => ok && kit.api('reboot', {}).then(() => kit.say('正在重新啟動'))), 'wide'),
 				kit.button('重設為首次設定', () => this.reset(), 'wide.cbi-button-negative')
 			])

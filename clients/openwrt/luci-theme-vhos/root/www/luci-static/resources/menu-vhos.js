@@ -13,7 +13,7 @@
 /* admin/vhos/*: the everyday pages, and the ones a step further. */
 const LEVELS = [
 	{ id: 'simple', title: '簡易', pages: { home: 'router', wan: 'globe', wifi: 'wifi', devices: 'devices', vpn: 'key', server: 'server' } },
-	{ id: 'advanced', title: '進階', pages: { guest: 'guest', ports: 'port', ddns: 'name', split: 'split', hop: 'hop', backup: 'settings' } }
+	{ id: 'advanced', title: '進階', pages: { lan: 'lan', guest: 'guest', ports: 'port', ddns: 'name', routes: 'route', split: 'split', hop: 'hop', system: 'system', backup: 'backup' } }
 ];
 
 /* Not shown before there is a VPN; the page to add one is (not on a server). */

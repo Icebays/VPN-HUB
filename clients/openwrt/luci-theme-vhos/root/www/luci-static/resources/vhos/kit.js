@@ -33,6 +33,9 @@ const ICONS = {
 	iot:      'M9 17h6M10 20h4M12 3.5a5.7 5.7 0 0 0-3.2 10.4V17h6.4v-3.1A5.7 5.7 0 0 0 12 3.5z',
 	printer:  'M7 9V4h10v5M7 17H4V9h16v8h-3M7 14h10v6H7z',
 	net:      'M4 14h16v5H4zM7.5 16.5h.01M11 16.5h.01M8 14l-2-6M16 14l2-6M9.5 7a3.5 3.5 0 0 1 5 0',
+	lan:      'M12 4v5M6 15v-3h12v3M4 15h4v5H4zM10 15h4v5h-4zM16 15h4v5h-4zM9 4h6',
+	route:    'M6 15.5a2.3 2.3 0 1 0 0 4.6a2.3 2.3 0 1 0 0-4.6M18 4a2.3 2.3 0 1 0 0 4.6A2.3 2.3 0 1 0 18 4M8.3 17.8H15a3 3 0 0 0 0-6H9a3 3 0 0 1 0-6h6.7',
+	system:   'M12 3.5a8.5 8.5 0 1 0 0 17a8.5 8.5 0 1 0 0-17M12 7.5V12l3 2',
 	other:    'M12 8.5a3.5 3.5 0 1 0 0 7a3.5 3.5 0 1 0 0-7M12 3v2.5M12 18.5V21M3 12h2.5M18.5 12H21'
 };
 
@@ -204,13 +207,20 @@ return baseclass.extend({
 		return b;
 	},
 
-	/* A card; "sub" explains it in a line. */
-	card(title, children, sub) {
-		return h('section.vh-box', {}, [ title ? h('h3', {}, title) : null, sub ? h('p.vh-sub', {}, sub) : null, children ]);
+	/* A card; "sub" explains it in a line. What a list is added to with goes at its top right,
+	   what a form is saved with (button.wide) at its foot. */
+	card(title, children, sub, action) {
+		const top = title ? h('h3', {}, title) : null;
+		return h('section.vh-box', {}, [ action ? h('header', {}, [ top, action ]) : top, sub ? h('p.vh-sub', {}, sub) : null, children ]);
 	},
 
 	row(label, value, cls) {
 		return h('div.vh-row' + (cls ? '.' + cls : ''), {}, [ h('span', {}, label), h('span.vh-val', {}, value) ]);
+	},
+
+	/* A row that leads to another page. */
+	link_row(label, value, page) {
+		return h('a.vh-row', { href: this.link(page) }, [ h('span', {}, label), h('span.vh-val', {}, value) ]);
 	},
 
 	field(label, input, hint) {
@@ -429,6 +439,30 @@ return baseclass.extend({
 			window.clearInterval(clock);
 			ui.hideModal();
 			throw e;
+		});
+	},
+
+	/* The router moves to another address, and this page with it. It keeps the new one once
+	   somebody reaches it there, else it goes back. */
+	moved(p, was, ip) {
+		if (window.location.hostname != was)
+			return new Promise(r => window.setTimeout(r, 12000)).then(() => this.api('confirm', { id: p.id })).then(() => { this.say('內網 IP 已改為 ' + ip); });
+		const to = window.location.protocol + '//' + ip + (window.location.port ? ':' + window.location.port : '');
+		const end = Date.now() + p.seconds * 1000, text = h('p.vh-sub');
+		const go = h('a.btn.primary', { href: to + this.link('lan') }, '打開 ' + ip);
+		ui.showModal('正在搬到 ' + ip, [
+			h('p', {}, '這部裝置會重新取得地址，約半分鐘。之後用 ' + to + ' 進入，要再登入一次。'), text, h('div.right', {}, go)
+		]);
+		return new Promise(() => {
+			const look = () => {
+				const left = Math.round((end - Date.now()) / 1000);
+				if (left <= 0) { text.textContent = '沒有人在新地址登入，路由器已還原舊地址。'; go.href = window.location.href; go.textContent = '回到 ' + was; return; }
+				text.textContent = '%d 秒內在新地址登入，否則路由器會還原舊地址。網頁打不開的話，把這部裝置的 Wi-Fi 或網線重新連接一次。'.format(left);
+				const stop = new AbortController(), t = window.setTimeout(() => stop.abort(), 2500);
+				fetch(to + '/luci-static/vhos/logo.svg?' + Date.now(), { mode: 'no-cors', signal: stop.signal }).then(() => { window.location = go.href; }, () => {})
+					.then(() => { window.clearTimeout(t); window.setTimeout(look, 1500); });
+			};
+			look();
 		});
 	},
 

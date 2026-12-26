@@ -129,9 +129,9 @@ return view.extend({
 				});
 				return h('li.vh-with', {}, [ b, h('button.vh-del', { type: 'button', 'aria-label': '移除 ' + v.name, on: { click: () => this.remove(v) } }, '移除') ]);
 			})),
+			h('a.vh-row', { href: L.url('admin/services/vpnhub-client/overview') }, [ h('span', {}, '配對手機 App'), h('span.vh-val', {}, s.paired_devices ? s.paired_devices + ' 部' : '未配對') ]),
 			o.source == 'hub' ? kit.button('更新訂閱', () => kit.api('update', {}).then(() => { kit.say('正在更新'); return this.refresh(6000); }), 'wide') : null,
-			box,
-			h('a.vh-row', { href: L.url('admin/services/vpnhub-client/overview') }, [ h('span', {}, '配對手機 App'), h('span.vh-val', {}, s.paired_devices ? s.paired_devices + ' 部' : '未配對') ])
+			box
 		]);
 	},
 

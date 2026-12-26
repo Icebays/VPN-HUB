@@ -8,9 +8,10 @@
 const { h } = kit;
 
 return view.extend({
-	load() { return Promise.all([ kit.api('ports'), kit.api('lan').catch(() => ({ devices: [] })) ]); },
+	load() { return Promise.all([ kit.api('ports'), kit.api('lan').catch(() => ({ devices: [] })), kit.api('upnp').catch(() => null) ]); },
 
-	render([ j, lan ]) {
+	render([ j, lan, upnp ]) {
+		this.u = upnp;
 		this.devices = lan.devices.filter(d => d.ip);
 		this.box = h('div.vh-page');
 		this.draw(j);
@@ -30,9 +31,54 @@ return view.extend({
 					h('i', {}, kit.icon(p.kind == 'forward' ? 'port' : 'router')),
 					h('span', {}, [ h('b', {}, p.name || '未命名'), h('small', {}, p.proto.toUpperCase().replace(' ', '＋') + ' ' + p.port + ' 到 ' + who(p) + (p.managed ? '' : '，在高級模式加入')) ]),
 					h('em', {}, p.enabled ? '已開放' : '已停用')
-				])))) : h('p.vh-sub', {}, '沒有開放任何端口。'),
-				kit.button('加入', () => this.edit(null), 'primary')
-			], j.wan_ip ? '外面用 ' + j.wan_ip + ' 加端口連進來。只開放真正需要的。' : '只開放真正需要的。'));
+				])))) : h('p.vh-sub', {}, '沒有開放任何端口。')
+			], j.wan_ip ? '外面用 ' + j.wan_ip + ' 加端口連進來。只開放真正需要的。' : '只開放真正需要的。', kit.button('加入', () => this.edit(null), 'primary')),
+			h('div.vh-cols', {}, [ this.dmz(j.dmz || {}), this.upnp() ]));
+	},
+
+	/* Every port to one device. */
+	dmz(z) {
+		if (kit.isServer()) return null;
+		const opts = this.devices.map(d => [ d.ip, (d.name || d.hostname || d.mac) + '（' + d.ip + '）' ]);
+		if (z.ip && !opts.some(o => o[0] == z.ip)) opts.push([ z.ip, z.ip ]);
+		const dev = kit.select(opts, z.ip), on = kit.toggle('開啟', z.enabled);
+		const save = () => {
+			const d = this.devices.filter(x => x.ip == dev.value)[0];
+			return (on.input.checked ? kit.ask('開啟 DMZ？', '外面可以連到這部裝置的每一個端口。裝置自己要有防火牆。', '開啟') : Promise.resolve(true)).then(ok =>
+				ok && kit.api('dmz', { enabled: on.input.checked, ip: dev.value || '', mac: d ? d.mac : '' }).then(() => kit.say('已儲存')));
+		};
+		return kit.card('DMZ', [ on, h('div.vh-form', {}, kit.field('裝置', dev)), kit.button('儲存', save, 'primary.wide') ], '把上面沒有寫的所有端口都交給一部裝置。遊戲機連線有問題時可以試，用完就關閉。');
+	},
+
+	/* Devices open their own ports; the program for it is added when it is first wanted. */
+	upnp() {
+		const u = this.u;
+		if (!u) return null;
+		return this.upnpCard(u);
+	},
+
+	upnpCard(u) {
+		let card;
+		const again = (n) => { this.u = n; const c = this.upnpCard(n); card.replaceWith(c); };
+		const wait = () => new Promise(r => window.setTimeout(r, 3000)).then(() => kit.api('upnp')).then(n => {
+			if (!card.isConnected) return;
+			again(n);
+			if (n.install == 'failed') throw new Error(n.error);
+		});
+		const set = (v) => kit.api('upnp', { enabled: v }).then(n => { again(n); if (n.install != 'running') kit.say(v ? 'UPnP 已開啟' : 'UPnP 已關閉'); });
+		const busy = u.install == 'running';
+		const t = kit.toggle('開啟', u.enabled || busy, set, u.installed || busy ? null : '第一次開啟要下載一個小程式');
+		if (busy) t.input.disabled = true;
+		card = kit.card('UPnP', [
+			t,
+			busy ? h('p.spinning', {}, '正在安裝') : null,
+			u.enabled ? (u.ports.length ? u.ports.map(p => {
+				const d = this.devices.filter(x => x.ip == p.ip)[0];
+				return kit.row([ d && (d.name || d.hostname) || p.ip, h('small', {}, p.name) ], p.proto.toUpperCase() + ' ' + p.port);
+			}) : h('p.vh-sub', {}, '現在沒有裝置用 UPnP 開放端口。')) : null
+		], '遊戲機和下載軟件可以自己開放需要的端口，不用逐個加入。');
+		if (busy) window.setTimeout(() => wait().catch(e => kit.fail(e)), 0);
+		return card;
 	},
 
 	edit(p) {
