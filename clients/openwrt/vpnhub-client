@@ -49,8 +49,7 @@ API=${VPNHUB_API:-http://127.0.0.1:9090}
 # Tested through each node by sing-box: must be https (sing-box replaces
 # http:// test URLs with its default).
 PROBE_URL=${VPNHUB_PROBE_URL:-https://www.gstatic.com/generate_204}
-# By name, without TLS: says that a VPN of one line works where the core cannot
-# check certificates or the site above is not to be had.
+# By name, without TLS: the second opinion on a VPN (delay, why_not).
 PLAIN_URL=${VPNHUB_PLAIN_URL:-http://cp.cloudflare.com/generate_204}
 # Mainland sites, fetched directly: is the router online at all?
 LOCAL_PROBES=${VPNHUB_LOCAL_PROBES:-"http://connect.rom.miui.com/generate_204 http://www.qualcomm.cn/generate_204 http://cp.cloudflare.com/generate_204"}
@@ -179,12 +178,18 @@ delay() {
 	d=$(echo "$r" | jsonfilter -e '@.delay' 2>/dev/null)
 	if [ -n "$d" ] && [ "$d" -gt 0 ] 2>/dev/null; then echo "$d"; return; fi
 	echo "$r" | jsonfilter -e '@.message' > "$RUN/delay.why" 2>/dev/null
-	# With a single line whatever goes through the VPN went through it.
-	if [ "$(grep -c . "$RUN/lines.core" 2>/dev/null)" = 1 ] && d=$(through 4 "$PLAIN_URL" -w '%{time_total}'); then
-		echo "$d" | awk '{ printf "%d\n", $1 * 1000 + 1 }'
-	else
-		echo "-"
+	# No answer in time: the line does not work. An error at once may be about
+	# this test alone (no certificates on the router, a site that refuses): with
+	# a single line whatever goes through the VPN went through it, so fetch a
+	# page, no matter who signed for it, in full-size packets.
+	if ! grep -qi timeout "$RUN/delay.why" && [ "$(grep -c . "$RUN/lines.core" 2>/dev/null)" = 1 ]; then
+		for u in "$PROBE_URL" "$PLAIN_URL"; do
+			d=$(through 4 "$u" -k -H "X-Pad: $(printf '%2000s' | tr ' ' 0)" -w '%{time_total}') || continue
+			echo "$d" | awk '{ printf "%d\n", $1 * 1000 + 1 }'
+			return
+		done
 	fi
+	echo "-"
 }
 # through <seconds> <url> [curl arguments]: fetched through the VPN.
 through() { t_m=$1 t_u=$2; shift 2; curl -sf -o /dev/null --noproxy "" -x http://127.0.0.1:2080 -m "$t_m" "$@" "$t_u"; }
