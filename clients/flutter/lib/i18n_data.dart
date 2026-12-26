@@ -1470,4 +1470,5 @@ const i18nTable = <String, List<String>>{
   '測試中': ['测试中', '測試緊', 'Testing'],
   '上次連不到': ['上次连不上', '上次連唔到', 'Did not connect last time'],
   '路由器的儲存空間不足，儲存不到。請先移除不需要的套件': ['路由器的存储空间不足，无法保存。请先移除不需要的软件包', '路由器嘅儲存空間唔夠，儲存唔到。請先移除唔需要嘅套件', 'The router is out of storage, so this was not saved. Remove packages you do not need first'],
+  'VPN 已連上，但經它查不到網址（DNS），請換一個地點再試': ['VPN 已连上，但通过它查不到网址（DNS），请换一个地点再试', 'VPN 已經連到，但經佢查唔到網址（DNS），請換過個地點再試', 'The VPN is connected, but names cannot be looked up through it (DNS). Try another place'],
 };

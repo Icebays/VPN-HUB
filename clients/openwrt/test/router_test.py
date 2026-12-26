@@ -818,7 +818,7 @@ def hub(cmd, check=True):
 
 
 def vc(*a, check=True):
-    return rt(f"VPNHUB_PROBE_URL={SITE} VPNHUB_LOCAL_PROBES=http://198.51.100.7/ VPNHUB_REGION_LOOKUP=http://198.51.100.7/trace "
+    return rt(f"VPNHUB_PROBE_URL={SITE} VPNHUB_PLAIN_URL=http://198.51.100.7/ VPNHUB_LOCAL_PROBES=http://198.51.100.7/ VPNHUB_REGION_LOOKUP=http://198.51.100.7/trace "
               f"VPNHUB_SURFSHARK_API=http://198.51.100.7 vpnhub-client {' '.join(a)}", check=check)
 
 
@@ -1056,6 +1056,16 @@ def own_vpn():
     pid = rt('pidof sing-box')
     rt('for i in 1 2; do ucode /usr/share/vpnhub-client/router.uc tick; echo 0 > /tmp/vpnhub-client/next; vpnhub-client check quiet; vpnhub-client update; done >/dev/null 2>&1')
     eq((current(), rt('pidof sing-box'), sharks()[-1]), ('Surfshark Hong Kong', pid, (True, False)), 'still there')
+
+    # A router without certificates cannot make the HTTPS test, but the VPN works.
+    rt('mv /etc/ssl /etc/ssl.off')
+    try:
+        vpn({'use': j['list'][-1]['id']})
+        eq(tried(), {'state': 'done', 'error': ''}, 'without certificates')
+        eq((current(), surf(), json.loads(vc('status --json'))['state']['condition']), ('Surfshark Hong Kong', True, 'normal'), 'without certificates')
+        eq(json.loads(rt('cat /tmp/vpnhub-client/run.json'))['certificate'], {'store': 'mozilla'}, "the core's own list")
+    finally:
+        rt('mv /etc/ssl.off /etc/ssl')
 
     # No room on the flash: the list stays as it was.
     before = rt('cat /etc/vpnhub-client/own.json')

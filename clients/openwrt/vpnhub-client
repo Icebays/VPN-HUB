@@ -49,6 +49,9 @@ API=${VPNHUB_API:-http://127.0.0.1:9090}
 # Tested through each node by sing-box: must be https (sing-box replaces
 # http:// test URLs with its default).
 PROBE_URL=${VPNHUB_PROBE_URL:-https://www.gstatic.com/generate_204}
+# By name, without TLS: says that a VPN of one line works where the core cannot
+# check certificates or the site above is not to be had.
+PLAIN_URL=${VPNHUB_PLAIN_URL:-http://cp.cloudflare.com/generate_204}
 # Mainland sites, fetched directly: is the router online at all?
 LOCAL_PROBES=${VPNHUB_LOCAL_PROBES:-"http://connect.rom.miui.com/generate_204 http://www.qualcomm.cn/generate_204 http://cp.cloudflare.com/generate_204"}
 OWN_UC=/usr/share/vpnhub-client/own.uc
@@ -172,9 +175,19 @@ steer() {
 
 # delay <tag> -> ms, or "-" when the probe failed
 delay() {
-	d=$(api GET "/proxies/$(urlenc "$1")/delay?timeout=5000&url=$(urlenc "$PROBE_URL")" | jsonfilter -e '@.delay' 2>/dev/null)
-	if [ -n "$d" ] && [ "$d" -gt 0 ] 2>/dev/null; then echo "$d"; else echo "-"; fi
+	r=$(api GET "/proxies/$(urlenc "$1")/delay?timeout=5000&url=$(urlenc "$PROBE_URL")")
+	d=$(echo "$r" | jsonfilter -e '@.delay' 2>/dev/null)
+	if [ -n "$d" ] && [ "$d" -gt 0 ] 2>/dev/null; then echo "$d"; return; fi
+	echo "$r" | jsonfilter -e '@.message' > "$RUN/delay.why" 2>/dev/null
+	# With a single line whatever goes through the VPN went through it.
+	if [ "$(grep -c . "$RUN/lines.core" 2>/dev/null)" = 1 ] && d=$(through 4 "$PLAIN_URL" -w '%{time_total}'); then
+		echo "$d" | awk '{ printf "%d\n", $1 * 1000 + 1 }'
+	else
+		echo "-"
+	fi
 }
+# through <seconds> <url> [curl arguments]: fetched through the VPN.
+through() { t_m=$1 t_u=$2; shift 2; curl -sf -o /dev/null --noproxy "" -x http://127.0.0.1:2080 -m "$t_m" "$@" "$t_u"; }
 
 # around <curl arguments>: curl on the broadband itself. While the core runs it
 # takes over every TCP connection of the router, even one bound to the WAN
@@ -326,12 +339,16 @@ why_not() {
 	sent=$(watched sent) got=$(watched got)
 	[ "${sent:-0}" -gt 0 ] && [ "${err#路由器}" = "$err" ] || return 0
 	if [ "${got:-0}" -gt 0 ]; then
-		if curl -sf -o /dev/null --noproxy "" -x http://127.0.0.1:2080 -m 6 http://1.1.1.1/; then
+		name=- tls=-
+		if through 6 http://1.1.1.1/; then
 			ip=1 err="VPN 已連上，但線路太慢或者不穩定，請換一個地點再試"
+			through 6 "$PLAIN_URL"; name=$?
+			through 6 "$PROBE_URL"; tls=$?
+			[ $name = 0 ] || err="VPN 已連上，但經它查不到網址（DNS），請換一個地點再試"
 		else
 			ip=0 err="VPN 伺服器有回應，但經它上不到網。請換一個地點再試；每個地點都不行，就檢查這個 VPN 的訂閱是否有效"
 		fi
-		event info "VPN 測試：送出 $sent 個封包，收到 $got 個握手回應、$(watched data) 個資料封包，經 VPN 直接連 IP $([ $ip = 1 ] && echo 成功 || echo 失敗)"
+		event info "VPN 測試：送出 $sent 個封包，收到 $got 個握手回應、$(watched data) 個資料封包，經 VPN 直接連 IP $([ $ip = 1 ] && echo 成功 || echo 失敗)，網址 $name，HTTPS $tls（$(cat "$RUN/delay.why" 2>/dev/null)）"
 		return
 	fi
 	if ucode "$OWN_UC" public-key; then
@@ -360,7 +377,7 @@ cmd_own_try() {
 	mkdir -p "$RUN"
 	nft delete table inet vpnhub_try 2>/dev/null
 	[ "$ENABLED" != 0 ] || { cfg_set enabled 1; uci -q commit vpnhub_client; load_config; }
-	rm -f "$RUN/findings" "$STATE" "$RUN/lines"
+	rm -f "$RUN/findings" "$STATE" "$RUN/lines" "$RUN/delay.why"
 	if cmd_update force >/dev/null 2>&1; then
 		watch_wg
 		try_lines "這個 VPN 連不到，請檢查金鑰、檔案或者連結"
@@ -378,6 +395,7 @@ cmd_own_try() {
 	if [ -z "$err" ]; then
 		ucode "$OWN_UC" keep
 		event info "使用 VPN：$(vpn_name)"
+		[ ! -s "$RUN/delay.why" ] || event info "VPN 上到網，但 HTTPS 測試不成功：$(cat "$RUN/delay.why")"
 		import_state done ""
 		# Not to be had before the tunnel was up?
 		[ "$SOURCE" != own ] || ! geo_lists again || cmd_update force >/dev/null 2>&1
