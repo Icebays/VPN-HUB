@@ -610,7 +610,8 @@ def lan_and_dhcp():
         eq((j['ip'], j['dhcp']['start'], j['dhcp']['end'], j['hosts'][0]['ip'], j['pending']), ('10.20.0.1', '10.20.0.20', '10.20.0.30', '10.20.0.50', None), 'moved')
         eq(web(WAN, 'http://203.0.113.2:8090/')[1].strip(), 'home-pc', 'the forward moved')
         wait(lambda: uci('dhcp.@dnsmasq[0].address') == '/vpnhub-router.internal/10.20.0.1', 20, 'its name')
-        if rt('pidof dnsmasq', check=False).strip():  # it does not start in the older lab image
+        wait(lambda: 'dhcp-range=set:lan,10.20.0.20,10.20.0.30' in rt('cat /var/etc/dnsmasq.conf*'), 20, 'the DHCP range on the new network')
+        if not OPENWRT.startswith('23.'):  # dnsmasq does not start in the older lab image
             wait(lambda: '10.20.0.50' in lease(), 20, 'DHCP on the new network')
     finally:
         r = good('lan_net', {'ip': '192.168.1.1'}, base=new)
