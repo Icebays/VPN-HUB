@@ -11,6 +11,7 @@ import '../router_client.dart';
 import 'router_map.dart';
 import 'router_mode.dart';
 import 'router_more.dart';
+import 'router_net.dart';
 import 'router_rules.dart';
 import 'router_setup.dart';
 import 'router_vpn.dart';
@@ -792,10 +793,16 @@ class _RouterPageState extends State<RouterPage> {
               onTap: () => _open(WanPage(api: _api)),
             ),
             SetRow(
+              tr('內網'),
+              value: sys['lan_ip'] as String?,
+              onTap: () => _open(LanPage(api: _api, devices: _devices)),
+            ),
+            SetRow(
               tr('端口開放'),
-              onTap: () => _open(PortsPage(api: _api, devices: _devices)),
+              onTap: () => _open(PortsPage(api: _api, devices: _devices, server: RouterClient.isServer(s))),
             ),
             SetRow('DDNS', onTap: () => _open(DdnsPage(api: _api))),
+            SetRow(tr('靜態路由'), onTap: () => _open(RoutesPage(api: _api))),
           ],
           SetRow(
             tr('路由器網頁'),
@@ -850,6 +857,8 @@ class _RouterPageState extends State<RouterPage> {
               onTap: () => _open(BackupsPage(controller: widget.controller, router: widget.router)),
             ),
             SetRow(tr('路由器密碼'), onTap: () => _open(PasswordPage(api: _api))),
+            SetRow(tr('時間和定時重啟'), onTap: () => _open(ClockPage(api: _api))),
+            SetRow(tr('系統日誌'), onTap: () => _open(LogPage(api: _api))),
           ],
           if (!_old) _version(),
           if (sys != null) SetRow(tr('重新啟動'), chevron: false, onTap: _working ? null : _reboot),

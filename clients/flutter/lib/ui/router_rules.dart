@@ -104,13 +104,8 @@ class _DevicePageState extends RouterFormState<_DevicePage> {
   }
 
   Future<void> _pick(bool from) async {
-    final v = (from ? _from : _to).split(':');
-    final t = await showTimePicker(
-      context: context,
-      initialTime: TimeOfDay(hour: int.parse(v[0]), minute: int.parse(v[1])),
-    );
-    if (t == null || !mounted) return;
-    final s = '${t.hour.toString().padLeft(2, '0')}:${t.minute.toString().padLeft(2, '0')}';
+    final s = await pickClock(context, from ? _from : _to);
+    if (s == null || !mounted) return;
     setState(() {
       from ? _from = s : _to = s;
       _timeChanged = true;
@@ -175,22 +170,12 @@ class _DevicePageState extends RouterFormState<_DevicePage> {
               if (_timed) ...[
                 SetRow(tr('開始'), value: _from, onTap: () => _pick(true)),
                 SetRow(tr('結束'), value: _to, onTap: () => _pick(false)),
-                Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      for (final (i, n) in [tr('日'), tr('一'), tr('二'), tr('三'), tr('四'), tr('五'), tr('六')].indexed)
-                        _Day(
-                          n,
-                          on: _days.contains(i),
-                          onTap: () => setState(() {
-                            _days.contains(i) ? _days.remove(i) : _days.add(i);
-                            _timeChanged = true;
-                          }),
-                        ),
-                    ],
-                  ),
+                DaysRow(
+                  days: _days,
+                  onTap: (i) => setState(() {
+                    _days.contains(i) ? _days.remove(i) : _days.add(i);
+                    _timeChanged = true;
+                  }),
                 ),
               ],
             ],
@@ -208,6 +193,34 @@ class _DevicePageState extends RouterFormState<_DevicePage> {
       onAction: _save,
     );
   }
+}
+
+/// Asks for a time of day: "04:30".
+Future<String?> pickClock(BuildContext context, String now) async {
+  final v = now.split(':');
+  final t = await showTimePicker(
+    context: context,
+    initialTime: TimeOfDay(hour: int.parse(v[0]), minute: int.parse(v[1])),
+  );
+  return t == null ? null : '${t.hour.toString().padLeft(2, '0')}:${t.minute.toString().padLeft(2, '0')}';
+}
+
+/// The days of the week, any of them; Sunday is 0.
+class DaysRow extends StatelessWidget {
+  const DaysRow({super.key, required this.days, required this.onTap});
+  final Set<int> days;
+  final void Function(int day) onTap;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+    child: Row(
+      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+      children: [
+        for (final (i, n) in [tr('日'), tr('一'), tr('二'), tr('三'), tr('四'), tr('五'), tr('六')].indexed) _Day(n, on: days.contains(i), onTap: () => onTap(i)),
+      ],
+    ),
+  );
 }
 
 class _Day extends StatelessWidget {

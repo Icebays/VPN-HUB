@@ -22,19 +22,22 @@ String widthName(String m) => '${m.replaceAll(RegExp('[^0-9]'), '')} MHz';
 
 /// Keeps a change: the router goes back to the old settings unless this
 /// device reaches it again on the new ones.
-Future<bool> keepChange(BuildContext context, RouterClient api, Json pending, {String? ssid, String? key}) async =>
+Future<bool> keepChange(BuildContext context, RouterClient api, Json pending, {String? ssid, String? key, String? address}) async =>
     await showDialog<bool>(
       context: context,
       barrierDismissible: false,
-      builder: (_) => _KeepChange(api: api, pending: pending, ssid: ssid, wifiKey: key),
+      builder: (_) => _KeepChange(api: api, pending: pending, ssid: ssid, wifiKey: key, address: address),
     ) ??
     false;
 
 class _KeepChange extends StatefulWidget {
-  const _KeepChange({required this.api, required this.pending, this.ssid, this.wifiKey});
+  const _KeepChange({required this.api, required this.pending, this.ssid, this.wifiKey, this.address});
   final RouterClient api;
   final Json pending;
   final String? ssid, wifiKey;
+
+  /// The router's new address, when that is what changed.
+  final String? address;
 
   @override
   State<_KeepChange> createState() => _KeepChangeState();
@@ -81,7 +84,13 @@ class _KeepChangeState extends State<_KeepChange> {
     final left = math.max(0, _end.difference(DateTime.now()).inSeconds);
     final over = _failed != null || left == 0;
     return AlertDialog(
-      title: Text(over ? tr('已還原舊設定') : tr('重新連接 Wi-Fi')),
+      title: Text(
+        over
+            ? tr('已還原舊設定')
+            : widget.address != null
+            ? tr('正在搬到 {}', [widget.address])
+            : tr('重新連接 Wi-Fi'),
+      ),
       content: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -89,7 +98,13 @@ class _KeepChangeState extends State<_KeepChange> {
           if (over)
             Text(_failed ?? tr('沒有裝置用新設定連回來，路由器已還原。'))
           else ...[
-            Text(widget.ssid == null ? tr('連回路由器後，新設定會自動保留。') : tr('到系統設定連接「{}」。連上後，新設定會自動保留。', [widget.ssid])),
+            Text(
+              widget.address != null
+                  ? tr('等這部裝置重新取得地址，約半分鐘。連回路由器後，新設定會自動保留。')
+                  : widget.ssid == null
+                  ? tr('連回路由器後，新設定會自動保留。')
+                  : tr('到系統設定連接「{}」。連上後，新設定會自動保留。', [widget.ssid]),
+            ),
             if (widget.wifiKey?.isNotEmpty ?? false)
               TextButton.icon(
                 onPressed: () => Clipboard.setData(ClipboardData(text: widget.wifiKey!)),

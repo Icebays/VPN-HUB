@@ -30,7 +30,7 @@ return view.extend({
 	password() {
 		const was = kit.secret('', { autocomplete: 'current-password' }), to = kit.secret(''), again = kit.secret('');
 		const save = () => {
-			if (to.input.value.length < 8) throw new Error('新密碼最少 8 個字元');
+			if (to.input.value.length < 6) throw new Error('新密碼最少 6 個字元');
 			if (to.input.value != again.input.value) throw new Error('兩次輸入的新密碼不同');
 			return kit.api('password', { password: was.input.value, 'new': to.input.value }).then(() => {
 				[ was, to, again ].forEach(x => { x.input.value = ''; });
@@ -38,7 +38,7 @@ return view.extend({
 			}, e => { throw e.status == 403 ? new Error('現在的密碼不正確') : e.status == 429 ? new Error('錯得太多次，10 分鐘後再試') : e; });
 		};
 		return kit.card('管理密碼', [
-			h('div.vh-form', {}, [ kit.field('現在的密碼', was), kit.field('新密碼', to, '最少 8 個字元'), kit.field('再輸入一次', again) ]),
+			h('div.vh-form', {}, [ kit.field('現在的密碼', was), kit.field('新密碼', to, '最少 6 個字元'), kit.field('再輸入一次', again) ]),
 			kit.button('更改密碼', save, 'primary.wide')
 		], '登入這個頁面和 SSH 都用這個密碼。');
 	},

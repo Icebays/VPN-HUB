@@ -259,7 +259,7 @@ if use "$iphone"; then
   shoot router-add-surfshark light stopped manage medium -router r1 -routerPage add -vpnForm surfshark
   shoot router-general light stopped manage medium -router r1 -routerTab 1
   shoot router-advanced dark stopped manage medium -router r1 -routerTab 2
-  for p in wifi wan ports qr diagnose notices; do
+  for p in wifi wan lan ports routes clock log qr diagnose notices; do
     shoot "router-$p" light stopped manage medium -router r1 -routerPage "$p"
   done
   # First-time setup, step by step.

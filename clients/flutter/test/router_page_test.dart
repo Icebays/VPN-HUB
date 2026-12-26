@@ -7,6 +7,8 @@ import 'package:vpnhub/controller.dart';
 import 'package:vpnhub/geo.dart';
 import 'package:vpnhub/core/device_kind.dart';
 import 'package:vpnhub/router_client.dart';
+import 'package:vpnhub/ui/router_more.dart';
+import 'package:vpnhub/ui/router_net.dart';
 import 'package:vpnhub/ui/router_page.dart';
 import 'package:vpnhub/ui/router_setup.dart';
 import 'package:vpnhub/ui/router_vpn.dart';
@@ -59,7 +61,7 @@ void main() {
     for (final (tab, rows) in [
       ('總覽', ['Wi-Fi 二維碼', '通知', '主機']),
       ('一般', ['Wi-Fi', '訪客 Wi-Fi', '常用服務', '客廳電視', '細佬 Switch']),
-      ('進階', ['寬頻', '端口開放', 'DDNS', '這部路由器的 VPN', '通知', '路由器密碼', '重設路由器']),
+      ('進階', ['寬頻', '內網', '端口開放', 'DDNS', '靜態路由', '時間和定時重啟', '系統日誌', '這部路由器的 VPN', '通知', '路由器密碼', '重設路由器']),
     ]) {
       await t.tap(find.text(tab));
       await t.pumpAndSettle();
@@ -271,6 +273,56 @@ void main() {
     final radios = (body! as Map)['radios'] as List;
     expect(op, 'wifi');
     expect([for (final r in radios) (r['ssid'], r['channel'], r['htmode'])], [('Lok Home', '6', 'HE20'), ('Lok 5G', '36', 'HE160')]);
+    await leave(t);
+  });
+
+  List<String> sent() => [for (final (op, body) in log) '$op ${jsonEncode(body)}'];
+
+  testWidgets('the router moves to another address, and the app with it', (t) async {
+    final r = PairedRouter(id: 'r9', name: 'R', host: '192.168.1.1', token: 't', pin: 'ab');
+    final answers = demoAnswers();
+    answers['lan_net'] = {
+      ...answers['lan_net']! as Map<String, Object?>,
+      'pending': {'id': 'x', 'seconds': 300},
+    };
+    fakeRouter(answers, log);
+    await show(t, LanPage(api: c.routerClient(r), devices: const []));
+    await t.enterText(find.widgetWithText(TextField, '192.168.1.1'), '192.168.8.1');
+    // The answer holds the address the router moves to.
+    answers['lan_net'] = {...answers['lan_net']! as Map<String, Object?>, 'ip': '192.168.8.1'};
+    fakeRouter(answers, log);
+    await open(t, '儲存');
+    await open(t, '更改');
+    expect(sent().where((e) => e.startsWith('lan_net')).last, 'lan_net {"ip":"192.168.8.1","netmask":"255.255.255.0"}');
+    expect(r.host, '192.168.8.1');
+    await t.pump(const Duration(seconds: 4));
+    await t.pumpAndSettle();
+    expect(sent().any((e) => e.startsWith('confirm')), isTrue);
+    expect(find.text('內網 IP 已改為 192.168.8.1'), findsOneWidget);
+    await leave(t);
+  });
+
+  testWidgets('DMZ asks first; DHCP sends only what changed', (t) async {
+    fakeRouter(demoAnswers(), log);
+    await show(t, LanPage(api: c.routerClient(demoRouter), devices: const []));
+    await t.enterText(find.widgetWithText(TextField, '192.168.1.249'), '192.168.1.200');
+    await open(t, '儲存');
+    expect(sent().where((e) => e.startsWith('lan_net')).last, 'lan_net {"dhcp":{"end":"192.168.1.200"}}');
+    await leave(t);
+    await show(
+      t,
+      PortsPage(
+        api: c.routerClient(demoRouter),
+        devices: [LanDevice(mac: '02:00:00:00:00:05', ip: '192.168.1.10', name: 'NAS')],
+      ),
+    );
+    expect(find.text('UDP 3074'), findsOneWidget);
+    await open(t, '關閉');
+    await open(t, 'NAS  192.168.1.10');
+    expect(sent().any((e) => e.startsWith('dmz')), isFalse);
+    await t.tap(find.widgetWithText(TextButton, '開啟'));
+    await t.pumpAndSettle();
+    expect(sent().where((e) => e.startsWith('dmz')).last, contains('"ip":"192.168.1.10","mac":"02:00:00:00:00:05"'));
     await leave(t);
   });
 

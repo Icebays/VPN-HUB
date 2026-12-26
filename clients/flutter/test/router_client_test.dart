@@ -70,7 +70,7 @@ void main() {
     await expectLater(RouterClient(other).status(), throwsA(isA<RouterException>().having((e) => e.code, 'code', 'pin')));
     var saved = 0;
     final old = PairedRouter.fromJson({...r.toJson()}..remove('pin'));
-    await RouterClient(old, onPin: () => saved++).status();
+    await RouterClient(old, onChanged: () => saved++).status();
     expect((old.pin, saved), (r.pin, 1));
     expect((await api.get('system'))['lan_ip'], host);
     expect((await api.lan()).$1, isA<List<LanDevice>>());

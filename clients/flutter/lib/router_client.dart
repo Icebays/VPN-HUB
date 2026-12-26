@@ -187,12 +187,27 @@ class RouterException implements Exception {
 /// Talks to the router's LAN API (`/cgi-bin/vpnhub`). Requests always go
 /// straight to the LAN, never through a proxy.
 class RouterClient {
-  RouterClient(this.router, {this.onPin});
+  RouterClient(this.router, {this.onChanged});
   final PairedRouter router;
 
-  /// Called when the certificate of a router paired before HTTPS was used
-  /// has been noted, to save it.
-  final void Function()? onPin;
+  /// Called when what is known about the router changed, to save it: its
+  /// address, or the certificate of one paired before HTTPS was used.
+  final void Function()? onChanged;
+
+  /// Routers on their way to another address: the old one, and until when
+  /// they go back to it if nobody reaches them on the new one.
+  static final _moving = <String, (String, DateTime)>{};
+
+  void _goTo(String host) {
+    if (router.host == host) return;
+    router.host = host;
+    onChanged?.call();
+  }
+
+  void _goBack() {
+    final m = _moving.remove(router.id);
+    if (m != null) _goTo(m.$1);
+  }
 
   /// The name every VPN-HUB router publishes through its DNS (dnsmasq),
   /// which reaches devices behind a second router too.
@@ -354,7 +369,7 @@ class RouterClient {
       final r = _info(st, data, router.host);
       if (r == null || r.id != router.id || seen == null) return;
       router.pin = seen;
-      onPin?.call();
+      onChanged?.call();
     } on HandshakeException {
       _plain.add(router.id);
     } catch (_) {}
@@ -362,7 +377,21 @@ class RouterClient {
 
   Future<dynamic> _call(String method, String op, [Object? body, Duration timeout = const Duration(seconds: 6)]) async {
     await _upgradeToTls();
-    final (status, data) = await _request(method, router.host, op, body: body, token: router.token, pin: router.pin, timeout: timeout);
+    late int status;
+    dynamic data;
+    try {
+      (status, data) = await _request(method, router.host, op, body: body, token: router.token, pin: router.pin, timeout: timeout);
+    } catch (_) {
+      if (_moving[router.id]?.$2.isBefore(DateTime.now()) ?? false) _goBack();
+      rethrow;
+    }
+    if (op == 'confirm') status == 410 ? _goBack() : _moving.remove(router.id);
+    // By its name the router is found on the new address too.
+    if (method == 'POST' && op == 'lan_net' && status == 200 && data is Map && data['pending'] is Map && router.host != dnsName) {
+      final left = Duration(seconds: ((data['pending'] as Map)['seconds'] as num? ?? 300).toInt());
+      _moving[router.id] = (router.host, DateTime.now().add(left));
+      _goTo(data['ip'] as String);
+    }
     if (status >= 300) throw RouterException(_error(status, data), status: status, code: data is Map ? data['need'] as String? : null);
     return const {'services', 'diagnose', 'notices', 'ddns', 'import', 'upgrade', 'hop', 'system', 'vpn'}.contains(op) ? _words(data) : data;
   }
@@ -399,6 +428,7 @@ class RouterClient {
       'restore',
       'notices',
     },
+    ...{'lan_net', 'dmz', 'upnp', 'routes', 'sys', 'log'},
     ...{'password', 'reset', 'import', 'vpn', 'setup', 'setup_wan', 'setup_finish'},
   };
 
