@@ -10,7 +10,8 @@
 // Called by /www/cgi-bin/vpnhub (the LAN API, which checks the token), by
 // cron every minute (tick) and by /etc/init.d/vpnhub-router. Changes that
 // can cut the person off (Wi-Fi) are kept only when the app confirms them
-// over the new settings; otherwise the old files come back.
+// over the new settings; otherwise the old files come back. A new address of
+// the router is confirmed by whoever reaches it there.
 
 import { readfile, writefile, popen, stat, unlink, rename } from 'fs';
 import { cursor } from 'uci';
@@ -296,6 +297,8 @@ function notice(kind, title, text) {
 
 // ---- change now, keep only if confirmed ----
 
+function has_wifi() { return stat('/etc/config/wireless') && length(sections('wireless', 'wifi-device')) > 0; }
+
 function pending() { return read_json(PENDING + '/meta.json', null); }
 
 function apply_configs(files) {
@@ -306,6 +309,15 @@ function apply_configs(files) {
 	if (index(files, 'firewall') >= 0) push(cmds, '/etc/init.d/firewall reload');
 	return join('; ', cmds);
 }
+
+// Devices only ask for a new address when their link comes back.
+function renew_clients() {
+	const br = '/sys/class/net/' + lan_info().dev + '/brif';
+	return `sleep 2; l=; for p in $(ls ${br} 2>/dev/null); do [ -e /sys/class/net/$p/phy80211 ] || l="$l $p"; done; ` +
+		'for p in $l; do ip link set $p down; done; ' + (has_wifi() ? 'wifi down; ' : '') + 'sleep 3; for p in $l; do ip link set $p up; done; ' + (has_wifi() ? 'wifi up; ' : '') +
+		`${CLIENT} announce; ${CLIENT} apply`;
+}
+function apply_change(p) { return apply_configs(p.files) + (p.kind == 'lan' ? '; ' + renew_clients() : ''); }
 
 function begin_change(kind, files) {
 	if (pending()) fail('409 Conflict', '上一次更改還未確認，請稍等');
@@ -319,7 +331,7 @@ function finish_change(p) {
 	p.deadline = p.applied + CONFIRM_SECONDS;
 	write_json(PENDING + '/meta.json', p);
 	// After the answer is out: the Wi-Fi goes down with it.
-	bg(`sleep 1; ${apply_configs(p.files)}; sleep ${CONFIRM_SECONDS}; ucode ${SHARE}/router.uc rollback ${p.id}`);
+	bg(`sleep 1; ${apply_change(p)}; sleep ${CONFIRM_SECONDS}; ucode ${SHARE}/router.uc rollback ${p.id}`);
 	return { id: p.id, seconds: CONFIRM_SECONDS };
 }
 
@@ -328,7 +340,7 @@ function rollback(id, why) {
 	if (!p || (id && p.id != id)) return false;
 	for (let f in p.files) system(`cp ${PENDING}/${f} /etc/config/${f}`);
 	system('rm -rf ' + PENDING);
-	system('( ' + apply_configs(p.files) + ' ) >/dev/null 2>&1');
+	system('( ' + apply_change(p) + ' ) >/dev/null 2>&1');
 	notice('router', '設定已還原', why ?? '新設定未有人確認，路由器已還原舊設定');
 	return true;
 }
@@ -336,8 +348,6 @@ function rollback(id, why) {
 // ---- Wi-Fi ----
 
 const GUEST_PREFIX = 'vpnhub_guest_';
-
-function has_wifi() { return stat('/etc/config/wireless') && length(sections('wireless', 'wifi-device')) > 0; }
 
 function band_of(r) {
 	const b = lc(r.band ?? '');
@@ -499,8 +509,18 @@ function op_wifi(method, a) {
 	reply('200 OK', { ok: true, pending: finish_change(p) });
 }
 
+// Whoever asks for anything after the change has found the new address.
+const KEPT = RUN + '/kept';
+function reached() {
+	const p = pending();
+	if (p?.kind != 'lan' || time() - (p.applied ?? time()) < 8) return;
+	system('rm -rf ' + PENDING);
+	writefile(KEPT, p.id);
+}
+
 function op_confirm(a) {
 	const p = pending();
+	if (!p && a.id && trim(readfile(KEPT) ?? '') == a.id) reply('200 OK', { ok: true });
 	if (!p || (a.id && a.id != p.id)) fail('410 Gone', '路由器已還原舊設定');
 	const age = time() - p.applied;
 	// The old Wi-Fi may still be up right after the change.
@@ -512,6 +532,7 @@ function op_confirm(a) {
 		fail('410 Gone', 'Wi-Fi 用新設定啟動不到，路由器已還原舊設定');
 	}
 	system('rm -rf ' + PENDING);
+	writefile(KEPT, p.id);
 	reply('200 OK', { ok: true });
 }
 
@@ -925,6 +946,20 @@ function protos(v) {
 	return filter(['tcp', 'udp'], (p) => index(l, p) >= 0);
 }
 
+// Everything from outside that no other rule wants, to one device. It must be
+// the last one, or the forwards after it would never be asked.
+function dmz_json() {
+	const d = ctx.get_all('firewall', 'vpnhub_dmz');
+	return { enabled: d != null, ip: d?.dest_ip ?? '' };
+}
+function dmz_write(ip) {
+	ctx.delete('firewall', 'vpnhub_dmz');
+	if (!ip) return;
+	ctx.set('firewall', 'vpnhub_dmz', 'redirect');
+	const o = { name: 'VPN-HUB DMZ', src: zone_of(wan_name(), 'wan'), dest: zone_of('lan', 'lan'), proto: 'all', family: 'ipv4', target: 'DNAT', dest_ip: ip };
+	for (let k in o) ctx.set('firewall', 'vpnhub_dmz', k, o[k]);
+}
+
 function ports_json() {
 	let out = [];
 	const wan = zone_of(wan_name(), 'wan');
@@ -942,7 +977,23 @@ function ports_json() {
 			});
 		}
 	const w = wan_info();
-	return { ports: out, wan_ip: w.ip, public: w.public };
+	return { ports: out, wan_ip: w.ip, public: w.public, dmz: dmz_json() };
+}
+
+function op_dmz(method, a) {
+	if (method == 'POST') {
+		if (flag(a.enabled)) {
+			const lan = lan_info();
+			if (cfg('mode') == 'server') bad('這部路由器正在做伺服器，外面的連線要到路由器本身，不可以同時用 DMZ');
+			if (ip4(a.ip) == null || net_of(a.ip, lan.mask) != net_of(lan.ip, lan.mask) || a.ip == lan.ip) bad(`裝置 IP 要是 ${lan.ip}/${lan.mask} 內的一部裝置`);
+			const mac = lc(a.mac ?? '');
+			if (match(mac, mac_re)) fix_ip(mac, a.ip);
+			dmz_write(a.ip);
+		} else dmz_write(null);
+		ctx.commit('firewall');
+		system('/etc/init.d/firewall reload >/dev/null 2>&1');
+	}
+	reply('200 OK', dmz_json());
 }
 
 function op_ports(method, a) {
@@ -985,6 +1036,7 @@ function op_ports(method, a) {
 		} else o = { ...o, target: 'ACCEPT', dest_port: range_str(p) };
 		for (let k in o) ctx.set('firewall', id, k, o[k]);
 		if (a.enabled != null && !flag(a.enabled)) ctx.set('firewall', id, 'enabled', '0');
+		if (dmz_json().enabled) dmz_write(dmz_json().ip);
 	}
 	ctx.commit('firewall');
 	system('/etc/init.d/firewall reload >/dev/null 2>&1');
@@ -1108,7 +1160,7 @@ function backup_json() {
 	for (let s in sections('vpnhub_client', 'device')) push(c.devices, plain(s));
 	// Client or server is this router's own matter.
 	delete c.main.mode;
-	for (let k in ['ddns', 'guest', 'notify']) { const s = ctx.get_all('vpnhub_client', k); if (s) c[k] = plain(s); }
+	for (let k in ['ddns', 'guest', 'notify', 'reboot']) { const s = ctx.get_all('vpnhub_client', k); if (s) c[k] = plain(s); }
 	const own = read_json(CONF + '/own.json', null);
 	if (own) c.own = own;
 	let wifi = [];
@@ -1142,7 +1194,7 @@ function op_restore(a) {
 		ctx.commit('wireless');
 	}
 	const id = cfg('router_id'), mode = cfg('mode');
-	for (let s in ['main', 'ddns', 'guest', 'notify']) ctx.delete('vpnhub_client', s);
+	for (let s in ['main', 'ddns', 'guest', 'notify', 'reboot']) ctx.delete('vpnhub_client', s);
 	for (let s in sections('vpnhub_client', 'device')) ctx.delete('vpnhub_client', s['.name']);
 	const put = (name, kind, o) => {
 		ctx.set('vpnhub_client', name, kind);
@@ -1154,7 +1206,7 @@ function op_restore(a) {
 	else if (own_vpn()) ctx.delete('vpnhub_client', 'main', 'source');
 	if (id) ctx.set('vpnhub_client', 'main', 'router_id', id);
 	for (let d in (b.client.devices ?? [])) if (match(d.mac ?? '', mac_re)) put(dev_section(d.mac), 'device', d);
-	for (let k in ['ddns', 'notify']) if (b.client[k]) put(k, k, b.client[k]);
+	for (let k in ['ddns', 'notify', 'reboot']) if (b.client[k]) put(k, k, b.client[k]);
 	ctx.commit('vpnhub_client');
 	const lan = lan_info(), in_lan = (ip) => ip4(ip) != null && net_of(ip, lan.mask) == net_of(lan.ip, lan.mask);
 	for (let h in (b.hosts ?? [])) {
@@ -1429,6 +1481,319 @@ function op_reset(a) {
 	reply('200 OK', { ok: true, ssid: st.wifi ? st.ssid : '', key: st.wifi ? st.key : '', lan_ip: split(as_list(ctx.get('network', 'lan', 'ipaddr'))[0] ?? '192.168.1.1', '/')[0] });
 }
 
+// ---- the LAN: the router's address, DHCP, fixed addresses ----
+
+function ip_str(n) { return join('.', map([24, 16, 8, 0], (b) => int(n / (1 << b)) % 256)); }
+function mask_str(bits) { return ip_str(4294967296 - (1 << (32 - bits))); }
+function mask_bits(v) {
+	if (match('' + (v ?? ''), /^[0-9]{1,2}$/)) return int(v);
+	const n = ip4(v);
+	for (let b = 1; b <= 30; b++) if (n != null && n == 4294967296 - (1 << (32 - b))) return b;
+	return null;
+}
+function lease_minutes(v) {
+	const m = match(v ?? '12h', /^([0-9]+)([smhd]?)$/);
+	return m ? max(1, int(int(m[1]) * { s: 1, m: 60, h: 3600, d: 86400 }[m[2] || 's'] / 60)) : 720;
+}
+function lan_dhcp() { return filter(sections('dhcp', 'dhcp'), (d) => d.interface == 'lan')[0]; }
+
+// Options 3 (gateway) and 6 (DNS) are the ones on the page; others stay.
+function dhcp_option(d, n) {
+	for (let o in as_list(d?.dhcp_option)) {
+		const m = match(o, /^(option:)?([a-z0-9-]+),(.*)$/);
+		if (m && index(n == 3 ? ['3', 'router'] : ['6', 'dns-server'], m[2]) >= 0) return split(m[3], ',');
+	}
+	return [];
+}
+
+function fixed_hosts() {
+	const t = lan_table();
+	return map(filter(sections('dhcp', 'host'), (h) => h.mac && h.ip), (h) => {
+		const mac = lc(as_list(h.mac)[0]);
+		return { mac, ip: h.ip, name: ctx.get('vpnhub_client', dev_section(mac), 'name') ?? h.name ?? t[mac]?.hostname ?? '', online: t[mac]?.online ?? false };
+	});
+}
+
+function lan_net_json() {
+	const lan = lan_info(), d = lan_dhcp(), size = 1 << (32 - lan.mask), base = ip4(lan.ip) - ip4(lan.ip) % size, p = pending();
+	const from = int(d?.start ?? 100), n = int(d?.limit ?? 150);
+	return {
+		ip: lan.ip, mask: lan.mask, netmask: mask_str(lan.mask), mac: trim(readfile(`/sys/class/net/${lan.dev}/address`) ?? ''),
+		dhcp: {
+			enabled: d != null && !flag(d.ignore) && (d.dhcpv4 ?? 'server') != 'disabled', start: ip_str(base + min(from, size - 2)), end: ip_str(base + min(from + n - 1, size - 2)),
+			lease: lease_minutes(d?.leasetime), gateway: dhcp_option(d, 3)[0] ?? '', dns: dhcp_option(d, 6)
+		},
+		hosts: fixed_hosts(), pending: p ? { id: p.id, kind: p.kind, seconds: max(0, p.deadline - time()) } : null
+	};
+}
+
+// All of it is checked before anything changes; what is not given is kept.
+function op_lan_net(method, a) {
+	if (method == 'GET') reply('200 OK', lan_net_json());
+	const was = lan_net_json(), clean = (v) => trim('' + (v ?? ''));
+	const ip = a.ip != null ? clean(a.ip) : was.ip, n = ip4(ip);
+	const bits = a.netmask != null || a.mask != null ? mask_bits(clean(a.netmask ?? a.mask)) : was.mask;
+	const top = n == null ? 0 : n >> 24;
+	if (n == null || !(top == 10 || (top == 192 && (n >> 16) % 256 == 168) || (top == 172 && (n >> 20) % 16 == 1)))
+		bad('內網 IP 要用 192.168.x.x、10.x.x.x 或者 172.16 至 172.31 開頭的地址');
+	if (bits == null || bits < 8 || bits > 29) bad('子網掩碼無效');
+	const size = 1 << (32 - bits), base = n - n % size;
+	if (n == base || n == base + size - 1) bad('這個 IP 不可以給路由器用，試試用 1 結尾');
+	const moved = ip != was.ip || bits != was.mask;
+	if (moved) for (let i in (ubus_call('network.interface', 'dump')?.interface ?? []))
+		if (i.interface != 'lan') for (let x in (i['ipv4-address'] ?? [])) {
+			const m = min(bits, x.mask);
+			if (m && net_of(x.address, m) == net_of(ip, m)) bad(`這個網段和「${i.interface}」（${x.address}/${x.mask}）重疊，請用另一個`);
+		}
+	const inside = (x) => ip4(x) != null && ip4(x) > base && ip4(x) < base + size - 1;
+	// A device keeps the end of its address on the new network.
+	const old_size = 1 << (32 - was.mask), old_base = ip4(was.ip) - ip4(was.ip) % old_size;
+	const move = (x) => {
+		if (!moved || ip4(x) == null || ip4(x) < old_base || ip4(x) >= old_base + old_size) return x;
+		const to = ip_str(base + (ip4(x) - old_base) % size);
+		return inside(to) && to != ip ? to : null;
+	};
+
+	const h = a.dhcp ?? {}, on = h.enabled != null ? flag(h.enabled) : was.dhcp.enabled;
+	let start = clean(h.start ?? move(was.dhcp.start)), end = clean(h.end ?? move(was.dhcp.end));
+	if (h.start == null && h.end == null && (!inside(start) || !inside(end) || ip4(start) > ip4(end))) {
+		start = ip_str(base + min(int(size / 2), 100));
+		end = ip_str(base + min(size - 2, 249));
+	}
+	if (on && (!inside(start) || !inside(end))) bad(`DHCP 地址範圍要在 ${ip_str(base + 1)} 至 ${ip_str(base + size - 2)} 之內`);
+	if (on && ip4(start) > ip4(end)) bad('DHCP 開始地址要小過結束地址');
+	const lease = h.lease != null ? int(h.lease) : was.dhcp.lease;
+	if (!(lease >= 2 && lease <= 43200)) bad('租期要在 2 分鐘至 30 日之間');
+	const gw = clean(h.gateway ?? move(was.dhcp.gateway)), dns = h.dns != null ? filter(type(h.dns) == 'array' ? map(h.dns, clean) : split(clean(h.dns), /[ ,]+/), length) : was.dhcp.dns;
+	if (gw && !inside(gw)) bad('閘道要是內網入面的一個 IP');
+	for (let x in dns) if (ip4(x) == null) bad('DNS 要填 IP 地址');
+
+	const p = moved ? begin_change('lan', ['network', 'dhcp', 'firewall']) : null;
+	if (moved) {
+		ctx.set('network', 'lan', 'proto', 'static');
+		ctx.set('network', 'lan', 'ipaddr', ip);
+		ctx.set('network', 'lan', 'netmask', mask_str(bits));
+		for (let x in sections('dhcp', 'host')) if (x.ip) set_or_delete('dhcp', x['.name'], 'ip', move(x.ip));
+		for (let x in sections('firewall', 'redirect')) if (x.dest_ip) {
+			const to = move(x.dest_ip);
+			if (to) ctx.set('firewall', x['.name'], 'dest_ip', to);
+			else ctx.set('firewall', x['.name'], 'enabled', '0');
+		}
+		ctx.commit('network');
+		ctx.commit('firewall');
+	}
+	let d = lan_dhcp()?.['.name'];
+	if (!d) { d = 'lan'; ctx.set('dhcp', d, 'dhcp'); ctx.set('dhcp', d, 'interface', 'lan'); }
+	set_or_delete('dhcp', d, 'ignore', on ? null : '1');
+	if (on && ctx.get('dhcp', d, 'dhcpv4') == 'disabled') ctx.set('dhcp', d, 'dhcpv4', 'server');
+	if (on) {
+		ctx.set('dhcp', d, 'start', '' + (ip4(start) - base));
+		ctx.set('dhcp', d, 'limit', '' + (ip4(end) - ip4(start) + 1));
+		ctx.set('dhcp', d, 'leasetime', lease % 60 ? lease + 'm' : (lease / 60) + 'h');
+		const rest = filter(as_list(ctx.get('dhcp', d, 'dhcp_option')), (o) => !match(o, /^(option:)?(3|6|router|dns-server),/));
+		set_or_delete('dhcp', d, 'dhcp_option', [...rest, ...(gw && gw != ip ? ['3,' + gw] : []), ...(length(dns) ? ['6,' + join(',', dns)] : [])]);
+	}
+	ctx.commit('dhcp');
+	if (!moved) bg('/etc/init.d/dnsmasq restart');
+	reply('200 OK', { ok: true, ip, pending: p ? finish_change(p) : null });
+}
+
+// ---- static routes ----
+
+const ROUTE_PREFIX = 'vpnhub_route_';
+
+function routes_json() {
+	let out = [];
+	for (let r in sections('network', 'route')) {
+		let target = r.target ?? '';
+		if (r.netmask && index(target, '/') < 0) target += '/' + (mask_bits(r.netmask) ?? 32);
+		push(out, { id: r['.name'], target, gateway: r.gateway ?? '', via: r.interface ?? '', enabled: !flag(r.disabled), managed: index(r['.name'], ROUTE_PREFIX) == 0 });
+	}
+	let table = [];
+	for (let l in split(run('ip -4 route show').out, '\n')) {
+		const m = match(l, /^([^ ]+)/);
+		if (m) push(table, { target: m[1], gateway: match(l, / via ([^ ]+)/)?.[1] ?? '', dev: match(l, / dev ([^ ]+)/)?.[1] ?? '' });
+	}
+	return { routes: out, table };
+}
+
+function op_routes(method, a) {
+	if (method == 'GET') reply('200 OK', routes_json());
+	if (a.delete) {
+		if (index(a.delete, ROUTE_PREFIX) != 0 || !ctx.get('network', a.delete)) bad('找不到這條規則');
+		ctx.delete('network', a.delete);
+	} else {
+		const t = split(trim('' + (a.target ?? '')), '/'), bits = length(t) > 1 ? mask_bits(t[1]) : a.netmask ? mask_bits(a.netmask) : 32;
+		if (ip4(t[0]) == null || bits == null || bits < 1) bad('目的網絡要好似 10.0.5.0/24');
+		const size = 1 << (32 - bits), target = ip_str(ip4(t[0]) - ip4(t[0]) % size) + '/' + bits, gw = trim('' + (a.gateway ?? ''));
+		if (ip4(gw) == null) bad('請填寫閘道的 IP');
+		let via = null;
+		for (let i in (ubus_call('network.interface', 'dump')?.interface ?? []))
+			for (let x in (i['ipv4-address'] ?? [])) if (net_of(x.address, x.mask) == net_of(gw, x.mask)) {
+				if (x.address == gw) bad('閘道不可以是路由器自己');
+				via = i.interface;
+			}
+		if (!via) bad('閘道要是內網或者寬頻網絡入面的一部裝置');
+		const id = a.id || ROUTE_PREFIX + random_hex(4);
+		if (index(id, ROUTE_PREFIX) != 0) bad('找不到這條規則');
+		for (let r in routes_json().routes) if (r.id != id && r.target == target) bad('這個目的網絡已經有一條路由');
+		ctx.delete('network', id);
+		ctx.set('network', id, 'route');
+		for (let k, v in { interface: via, target, gateway: gw }) ctx.set('network', id, k, v);
+		if (a.enabled != null && !flag(a.enabled)) ctx.set('network', id, 'disabled', '1');
+	}
+	ctx.commit('network');
+	system('/etc/init.d/network reload >/dev/null 2>&1; sleep 1');
+	restart_vpn_rules();
+	reply('200 OK', routes_json());
+}
+
+// ---- UPnP: games and downloads open their own ports ----
+
+const PKG = RUN + '/pkg.json';
+
+function upnp_json() {
+	const have = !!stat('/etc/init.d/miniupnpd'), s = have ? ctx.get_all('upnpd', 'config') ?? {} : {};
+	let open = [];
+	for (let l in split(readfile(s.upnp_lease_file ?? '/var/run/miniupnpd.leases') ?? '', '\n')) {
+		const m = match(l, /^(TCP|UDP):([0-9]+):([0-9.]+):([0-9]+):[0-9]+:(.*)$/);
+		if (m) push(open, { proto: lc(m[1]), port: int(m[2]), ip: m[3], to_port: int(m[4]), name: plain_text(m[5], 60) });
+	}
+	let p = read_json(PKG, { state: 'none', error: '' });
+	if (p.state == 'running' && time() - p.started > 300) p = { state: 'failed', error: '安裝未能完成，請檢查路由器能否上網' };
+	return { installed: have, enabled: have && flag(s.enabled ?? '0'), ports: open, install: p.state, error: p.error ?? '' };
+}
+
+function op_upnp(method, a) {
+	if (method == 'POST') {
+		if (!stat('/etc/init.d/miniupnpd')) {
+			if (!flag(a.enabled)) reply('200 OK', upnp_json());
+			if (upnp_json().install != 'running') {
+				system('mkdir -p ' + RUN);
+				write_json(PKG, { state: 'running', started: time(), error: '' });
+				bg(`ucode ${SHARE}/router.uc upnp-install`);
+			}
+		} else {
+			ctx.load('upnpd');
+			ctx.set('upnpd', 'config', 'enabled', flag(a.enabled) ? '1' : '0');
+			ctx.commit('upnpd');
+			system('/etc/init.d/miniupnpd ' + (flag(a.enabled) ? 'enable; /etc/init.d/miniupnpd restart' : 'stop; /etc/init.d/miniupnpd disable') + ' >/dev/null 2>&1');
+		}
+	}
+	reply('200 OK', upnp_json());
+}
+
+function upnp_install() {
+	const done = ok('command -v apk') ? ok('apk update && apk add miniupnpd-nftables') : ok('opkg update && opkg install miniupnpd-nftables');
+	if (done && stat('/etc/init.d/miniupnpd')) {
+		ctx.load('upnpd');
+		ctx.set('upnpd', 'config', 'enabled', '1');
+		ctx.commit('upnpd');
+		system('/etc/init.d/miniupnpd enable; /etc/init.d/miniupnpd restart');
+		write_json(PKG, { state: 'done', error: '' });
+	} else write_json(PKG, { state: 'failed', error: '下載不到 UPnP 套件，請檢查路由器能否上網，或者空間是否足夠' });
+}
+
+// ---- time, lights, restarting on a schedule, the log ----
+
+const ZONES = {
+	'Asia/Hong_Kong': 'HKT-8', 'Asia/Shanghai': 'CST-8', 'Asia/Taipei': 'CST-8', 'Asia/Macau': 'CST-8', 'Asia/Singapore': '<+08>-8', 'Asia/Kuala_Lumpur': '<+08>-8', 'Asia/Manila': 'PST-8',
+	'Asia/Tokyo': 'JST-9', 'Asia/Seoul': 'KST-9', 'Asia/Bangkok': '<+07>-7', 'Asia/Ho_Chi_Minh': '<+07>-7', 'Asia/Jakarta': 'WIB-7', 'Asia/Kolkata': 'IST-5:30', 'Asia/Dubai': '<+04>-4',
+	'Europe/Moscow': 'MSK-3', 'Europe/Istanbul': '<+03>-3', 'Europe/Berlin': 'CET-1CEST,M3.5.0,M10.5.0/3', 'Europe/Paris': 'CET-1CEST,M3.5.0,M10.5.0/3', 'Europe/London': 'GMT0BST,M3.5.0/1,M10.5.0', 'UTC': 'UTC0',
+	'America/Sao_Paulo': '<-03>3', 'America/Toronto': 'EST5EDT,M3.2.0,M11.1.0', 'America/New_York': 'EST5EDT,M3.2.0,M11.1.0', 'America/Chicago': 'CST6CDT,M3.2.0,M11.1.0', 'America/Denver': 'MST7MDT,M3.2.0,M11.1.0',
+	'America/Los_Angeles': 'PST8PDT,M3.2.0,M11.1.0', 'America/Vancouver': 'PST8PDT,M3.2.0,M11.1.0', 'Australia/Perth': 'AWST-8', 'Australia/Sydney': 'AEST-10AEDT,M10.1.0,M4.1.0/3', 'Pacific/Auckland': 'NZST-12NZDT,M9.5.0,M4.1.0/3'
+};
+const LEDS = getenv('VPNHUB_LEDS') || '/sys/class/leds';
+
+function led_names() { return filter(split(trim(run(`ls ${LEDS}`).out), '\n'), length); }
+
+// What each light showed is kept, to give it back.
+function set_leds(on) {
+	const f = RUN + '/leds.json';
+	let was = read_json(f, null);
+	if (on) {
+		for (let n in (was ?? {})) {
+			writefile(`${LEDS}/${n}/trigger`, was[n][0]);
+			if (was[n][0] == 'none') writefile(`${LEDS}/${n}/brightness`, was[n][1]);
+		}
+		unlink(f);
+		if (was) system('/etc/init.d/led restart >/dev/null 2>&1');
+		return;
+	}
+	if (!was) {
+		was = {};
+		for (let n in led_names()) was[n] = [match(readfile(`${LEDS}/${n}/trigger`) ?? '', /\[([^\]]+)\]/)?.[1] ?? 'none', trim(readfile(`${LEDS}/${n}/brightness`) ?? '0')];
+		system('mkdir -p ' + RUN);
+		write_json(f, was);
+	}
+	for (let n in was) { writefile(`${LEDS}/${n}/trigger`, 'none'); writefile(`${LEDS}/${n}/brightness`, '0'); }
+}
+
+function sys_json() {
+	const s = ctx.get_all('system', '@system[0]') ?? {}, r = ctx.get_all('vpnhub_client', 'reboot') ?? {}, t = localtime();
+	const ntp = ctx.get_all('system', 'ntp') ?? {};
+	return {
+		name: s.hostname ?? 'OpenWrt', time: sprintf('%04d-%02d-%02d %02d:%02d:%02d', t.year, t.mon, t.mday, t.hour, t.min, t.sec), zone: s.zonename ?? 'UTC', zones: keys(ZONES),
+		ntp: flag(ntp.enabled ?? '1'), servers: as_list(ntp.server),
+		reboot: { enabled: flag(r.enabled), days: map(as_list(r.days), (d) => int(d)), time: r.time ?? '04:30' },
+		leds: { supported: length(led_names()) > 0, on: !flag(cfg('leds_off')) }
+	};
+}
+
+function op_sys(method, a) {
+	if (method == 'GET') reply('200 OK', sys_json());
+	if (a.zone != null && !exists(ZONES, a.zone)) bad('時區無效');
+	if (a.name != null && !match(a.name, /^[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?$/)) bad('路由器名稱只可以用英文字母、數字和連字號');
+	const r = a.reboot, days = filter(map(r?.days ?? [], (d) => int(d)), (d) => d >= 0 && d < 7);
+	if (r && minutes(r.time) == null) bad('時間無效');
+	if (r && flag(r.enabled) && !length(days)) bad('請最少選一日');
+	if (a.now != null && !(int(a.now) > 1700000000)) bad('時間無效');
+	if (!ctx.get('system', '@system[0]')) { ensure('system'); ctx.add('system', 'system'); }
+	if (a.zone != null) {
+		ctx.set('system', '@system[0]', 'zonename', replace(a.zone, '_', ' '));
+		ctx.set('system', '@system[0]', 'timezone', ZONES[a.zone]);
+	}
+	if (a.name != null) ctx.set('system', '@system[0]', 'hostname', a.name);
+	if (a.ntp != null) {
+		if (!ctx.get('system', 'ntp')) ctx.set('system', 'ntp', 'timeserver');
+		ctx.set('system', 'ntp', 'enabled', flag(a.ntp) ? '1' : '0');
+	}
+	if (a.zone != null || a.name != null || a.ntp != null) {
+		ctx.commit('system');
+		system('/etc/init.d/system reload >/dev/null 2>&1');
+		if (a.ntp != null) bg('/etc/init.d/sysntpd ' + (flag(a.ntp) ? 'enable; /etc/init.d/sysntpd restart' : 'stop; /etc/init.d/sysntpd disable'));
+	}
+	// The phone's or computer's clock, for a router that is not online yet.
+	if (a.now != null) system(`date -s @${int(a.now)} >/dev/null 2>&1; /etc/init.d/sysfixtime stop >/dev/null 2>&1`);
+	if (r) {
+		ctx.set('vpnhub_client', 'reboot', 'reboot');
+		ctx.set('vpnhub_client', 'reboot', 'enabled', flag(r.enabled) ? '1' : '0');
+		ctx.set('vpnhub_client', 'reboot', 'time', r.time);
+		set_or_delete('vpnhub_client', 'reboot', 'days', join(' ', days));
+	}
+	if (a.leds != null) {
+		set_or_delete('vpnhub_client', 'main', 'leds_off', flag(a.leds) ? null : '1');
+		set_leds(flag(a.leds));
+	}
+	ctx.commit('vpnhub_client');
+	// This program read the time zone when it started.
+	print('200 OK\n');
+	system(`ucode ${SHARE}/router.uc sys-json`);
+	exit(0);
+}
+
+// Not in the first ten minutes: the clock may still jump.
+function reboot_due() {
+	const r = ctx.get_all('vpnhub_client', 'reboot'), t = localtime();
+	if (!flag(r?.enabled) || (ubus_call('system', 'info')?.uptime ?? 0) < 600 || pending()) return false;
+	return index(as_list(r.days), '' + t.wday % 7) >= 0 && minutes(r.time) == t.hour * 60 + t.min;
+}
+
+function op_log() {
+	const l = filter(split(run('logread -l 400').out, '\n'), length);
+	reply('200 OK', { lines: reverse(l) });
+}
+
 // ---- overview ----
 
 function op_system() {
@@ -1455,6 +1820,7 @@ function op_system() {
 
 function tick() {
 	if (setup_state()) return;
+	if (reboot_due()) { notice('router', '按時間表重新啟動', '路由器約兩分鐘後恢復'); system('sync; sleep 2; reboot'); return; }
 	const p = pending();
 	if (p && time() > p.deadline + 5) rollback(p.id);
 	nft_paused();
@@ -1497,6 +1863,7 @@ function boot() {
 	if (p) rollback(p.id, '路由器重新啟動時，新設定還未確認，已還原舊設定');
 	unlink(RUN + '/paused');
 	nft_table();
+	if (flag(cfg('leds_off'))) set_leds(false);
 }
 
 // ---- dispatch ----
@@ -1511,6 +1878,8 @@ case 'rollback': rollback(ARGV[1]); exit(0);
 case 'push-send': push_send(push_conf(), ARGV[1], ARGV[2]); exit(0);
 case 'diagnose-run': diagnose_run(); exit(0);
 case 'setup-enter': print(sprintf('%J\n', setup_enter(ARGV[1] == 'all' ? 'all' : 'network'))); exit(0);
+case 'upnp-install': upnp_install(); exit(0);
+case 'sys-json': print(sprintf('%J', sys_json()), '\n'); exit(0);
 case 'guest-off':
 	guest_remove();
 	for (let c in ['network', 'dhcp', 'firewall', 'wireless']) ctx.commit(c);
@@ -1526,6 +1895,7 @@ if (method == 'POST') {
 	try { a = length(trim(text)) ? json(text) : {}; } catch (e) { bad('invalid JSON'); }
 	if (type(a) != 'object') bad('invalid JSON');
 }
+if (op != 'confirm' && op != 'setup') reached();
 function post_only() { if (method != 'POST') fail('405 Method Not Allowed', 'use POST'); }
 
 switch (op) {
@@ -1539,6 +1909,12 @@ case 'device_net': post_only(); op_device_net(a);
 case 'default_mode': post_only(); op_default_mode(a);
 case 'services': op_services(method, a);
 case 'ports': op_ports(method, a);
+case 'dmz': op_dmz(method, a);
+case 'upnp': op_upnp(method, a);
+case 'lan_net': op_lan_net(method, a);
+case 'routes': op_routes(method, a);
+case 'sys': op_sys(method, a);
+case 'log': op_log();
 case 'ddns': op_ddns(method, a);
 case 'diagnose':
 	if (method == 'POST') {

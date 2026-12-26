@@ -170,12 +170,12 @@ return view.extend({
 			return [ h('div.vh-form', {}, kit.field('連結', link, '也可以用 VPN-HUB App 掃描二維碼')), send(() => ({ link: need(link.value, '請貼上管理員給你的連結') }), 'import') ];
 		}
 		if (k == 'surfshark' || k == 'nordvpn') {
-			const shark = k == 'surfshark', key = kit.secret('', { autocomplete: 'off' });
+			const shark = k == 'surfshark', key = kit.secret('', { autocomplete: 'off' }), place = kit.placeSelect(k);
 			return [
 				h('p.vh-sub', {}, shark ? [ '在 ', ext('https://my.surfshark.com/', 'Surfshark 網站'), '的「手動設定」選 WireGuard，產生一組金鑰，把私鑰貼到這裡。' ]
 					: [ '在 ', ext('https://my.nordaccount.com/', 'Nord Account'), ' 的 NordVPN 選「手動設定」，產生一個 access token，貼到這裡。' ]),
-				h('div.vh-form', {}, kit.field(shark ? '私鑰（Private key）' : 'Access token', key, '只會存放在這部路由器')),
-				send(() => ({ add: { kind: k, text: need(key.input.value, shark ? '請貼上私鑰' : '請貼上 access token') } }))
+				h('div.vh-form', {}, [ kit.field(shark ? '私鑰（Private key）' : 'Access token', key, '只會存放在這部路由器'), kit.field('地點', place, '之後隨時可以更換') ]),
+				send(() => ({ add: { kind: k, place: place.value, text: need(key.input.value, shark ? '請貼上私鑰' : '請貼上 access token') } }))
 			];
 		}
 		const name = kit.input('', { placeholder: '例如 公司', maxlength: 40 });

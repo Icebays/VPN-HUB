@@ -83,6 +83,22 @@ var OWN = {
 	links: [ '分享連結或訂閱網址', '連結', '每行一條，或者一個訂閱網址。支援 Shadowsocks、VLESS、VMess、Trojan、Hysteria2、TUIC、AnyTLS。' ]
 };
 
+// The name of a place in Chinese: "日本 Tokyo".
+var regions = window.Intl && Intl.DisplayNames ? new Intl.DisplayNames([ 'zh-Hant' ], { type: 'region' }) : null;
+function placeName(p) {
+	var c = p.country_name;
+	try { c = regions.of(p.country); } catch (e) { /* the name in the list */ }
+	return c == p.city ? c : c + ' ' + p.city;
+}
+// The places of Surfshark and NordVPN, asked for once.
+// What was picked, for when the page is drawn again.
+var places = {}, picked = {};
+function placesOf(kind) {
+	return places[kind] = places[kind] || api('vpn', { places: kind }).then(function(j) {
+		return j.places.map(function(p) { return [ p.id, placeName(p) ]; }).sort(function(a, b) { return a[1].localeCompare(b[1], 'zh-Hant'); });
+	}).catch(function() { places[kind] = null; return []; });
+}
+
 // The boxes to type in; clear() empties them.
 var FIELDS = [ 'vh-link', 'vh-kind', 'vh-text', 'vh-user', 'vh-pass' ];
 function clear() { FIELDS.forEach(function(id) { var e = document.getElementById(id); if (e && id != 'vh-kind') e.value = ''; }); }
@@ -119,7 +135,7 @@ return view.extend({
 		var v = function(id) { return document.getElementById(id).value; };
 		var kind = v('vh-kind'), text = v('vh-text').trim();
 		if (!text) return fail(new Error('請貼上' + OWN[kind][1]));
-		return this.changeVpn({ add: { kind: kind, text: text, username: v('vh-user'), password: v('vh-pass') } });
+		return this.changeVpn({ add: { kind: kind, text: text, place: v('vh-place'), username: v('vh-user'), password: v('vh-pass') } });
 	},
 
 	removeVpn: function(v) {
@@ -141,11 +157,25 @@ return view.extend({
 			E('input', { 'id': 'vh-user', 'class': 'cbi-input-text', 'placeholder': '用戶名', 'autocomplete': 'off' }), ' ',
 			E('input', { 'id': 'vh-pass', 'class': 'cbi-input-text', 'type': 'password', 'placeholder': '密碼', 'autocomplete': 'new-password' })
 		]);
+		var place = E('select', { 'id': 'vh-place', 'class': 'cbi-input-select', 'aria-label': '地點', 'data-kind': '' });
+		var where = E('div', { 'style': 'margin-top:8px' }, [ E('label', { 'for': 'vh-place', 'style': 'margin-right:8px' }, '地點'), place ]);
 		var show = function() {
+			var k = kind.value, has = k == 'surfshark' || k == 'nordvpn';
+			where.style.display = has ? '' : 'none';
+			if (place.dataset.kind != k) {
+				place.dataset.kind = k;
+				place.replaceChildren(E('option', { 'value': '' }, '自動選擇（最近的）'));
+				if (has) placesOf(k).then(function(l) {
+					if (place.dataset.kind != k) return;
+					l.forEach(function(p) { place.appendChild(E('option', { 'value': p[0] }, p[1])); });
+					place.value = picked[k] || '';
+				});
+			}
 			help.textContent = OWN[kind.value][2];
 			label.textContent = OWN[kind.value][1];
 			login.style.display = /^\s*auth-user-pass/m.test(text.value) ? '' : 'none';
 		};
+		place.addEventListener('change', function() { picked[kind.value] = place.value; });
 		kind.addEventListener('change', show);
 		text.addEventListener('input', show);
 		text.addEventListener('change', show);
@@ -162,7 +192,7 @@ return view.extend({
 					])
 				]);
 			}, this)) : '',
-			E('div', { 'style': 'margin:8px 0' }, kind), help, label, text, login,
+			E('div', { 'style': 'margin:8px 0' }, kind), help, label, text, login, where,
 			E('div', { 'class': 'right', 'style': 'margin-top:8px' }, E('button', { 'class': 'btn cbi-button cbi-button-apply', 'click': ui.createHandlerFn(this, 'addVpn') }, '加入並測試'))
 		]);
 	},

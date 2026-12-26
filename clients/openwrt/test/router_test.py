@@ -566,6 +566,150 @@ def backup_and_restore():
 
 
 @test
+def lan_and_dhcp():
+    """The router's own address, what DHCP gives out, fixed addresses."""
+    rt('uci set dhcp.lan.dhcpv4=server; uci commit dhcp')
+    j = good('lan_net')
+    eq((j['ip'], j['netmask'], j['dhcp']['enabled'], j['dhcp']['start'], j['dhcp']['end'], j['dhcp']['lease']),
+       ('192.168.1.1', '255.255.255.0', True, '192.168.1.100', '192.168.1.249', 720), 'as it comes')
+    refused('lan_net', {'ip': '8.8.8.8'}, '內網 IP 要用')
+    refused('lan_net', {'ip': '192.168.5.0'}, '不可以給路由器用')
+    refused('lan_net', {'ip': '192.168.5.1', 'netmask': '255.0.255.0'}, '子網掩碼')
+    refused('lan_net', {'dhcp': {'start': '192.168.2.10'}}, 'DHCP 地址範圍')
+    refused('lan_net', {'dhcp': {'start': '192.168.1.90', 'end': '192.168.1.20'}}, '開始地址')
+    refused('lan_net', {'dhcp': {'gateway': '192.168.9.9'}}, '閘道')
+
+    def lease():
+        return sh('docker', 'exec', PC, 'sh', '-c', 'udhcpc -i eth0 -n -q -f -t 4 -T 1 -s /bin/true 2>&1', check=False)
+    good('lan_net', {'dhcp': {'start': '192.168.1.20', 'end': '192.168.1.30', 'lease': 60, 'dns': ['9.9.9.9', '1.1.1.1'], 'gateway': '192.168.1.2'}})
+    j = good('lan_net')['dhcp']
+    eq((j['start'], j['end'], j['lease'], j['dns'], j['gateway']), ('192.168.1.20', '192.168.1.30', 60, ['9.9.9.9', '1.1.1.1'], '192.168.1.2'), 'DHCP')
+    eq((uci('dhcp.lan.start'), uci('dhcp.lan.limit'), uci('dhcp.lan.leasetime')), ('20', '11', '1h'), 'DHCP')
+    mac = pc_mac()
+    good('device_net', {'mac': mac, 'fixed_ip': '192.168.1.50'})
+    eq([(h['mac'], h['ip']) for h in good('lan_net')['hosts']], [(mac, '192.168.1.50')], 'fixed addresses')
+    good('lan_net', {'dhcp': {'gateway': '', 'dns': ''}})
+    eq((good('lan_net')['dhcp']['dns'], uci('dhcp.lan.dhcp_option')), ([], ''), 'back to the router itself')
+    good('lan_net', {'dhcp': {'enabled': False}})
+    eq((uci('dhcp.lan.ignore'), good('lan_net')['dhcp']['enabled'], uci('dhcp.lan.start')), ('1', False, '20'), 'DHCP off')
+    good('lan_net', {'dhcp': {'enabled': True}})
+
+    # Another address: what points into the LAN goes along, and the first
+    # request that finds the router there keeps it.
+    good('ports', {'kind': 'forward', 'name': 'web', 'port': '8090', 'proto': 'tcp', 'ip': '192.168.1.50', 'to_port': '8080'})
+    refused('lan_net', {'ip': '203.0.113.77'}, '內網 IP 要用')
+    r = good('lan_net', {'ip': '10.20.0.1'})
+    eq((r['ip'], r['pending']['seconds']), ('10.20.0.1', 300), 'to be confirmed')
+    new = 'https://10.20.0.1'
+    try:
+        wait(lambda: '10.20.0.1/24' in rt('ip -4 -o addr'), 20, 'the new address')
+        ns(PC, 'ip', 'addr', 'add', '10.20.0.50/24', 'dev', 'eth0')
+        ns(PC, 'ip', 'route', 'replace', 'default', 'via', '10.20.0.1')
+        wait(lambda: api('confirm', {'id': r['pending']['id']}, base=new)[0] == 200, 40, 'the change to be kept')
+        j = good('lan_net', base=new)
+        eq((j['ip'], j['dhcp']['start'], j['dhcp']['end'], j['hosts'][0]['ip'], j['pending']), ('10.20.0.1', '10.20.0.20', '10.20.0.30', '10.20.0.50', None), 'moved')
+        eq(web(WAN, 'http://203.0.113.2:8090/')[1].strip(), 'home-pc', 'the forward moved')
+        wait(lambda: uci('dhcp.@dnsmasq[0].address') == '/vpnhub-router.internal/10.20.0.1', 20, 'its name')
+        if rt('pidof dnsmasq', check=False).strip():  # it does not start in the older lab image
+            wait(lambda: '10.20.0.50' in lease(), 20, 'DHCP on the new network')
+    finally:
+        r = good('lan_net', {'ip': '192.168.1.1'}, base=new)
+    wait(lambda: '192.168.1.1/24' in rt('ip -4 -o addr'), 20, 'the old address')
+    ns(PC, 'ip', 'addr', 'del', '10.20.0.50/24', 'dev', 'eth0', check=False)
+    ns(PC, 'ip', 'addr', 'replace', '192.168.1.50/24', 'dev', 'eth0')
+    ns(PC, 'ip', 'route', 'replace', 'default', 'via', '192.168.1.1')
+    time.sleep(9)
+    good('system')
+    eq(rt('ls /etc/vpnhub-client/pending 2>/dev/null', check=False), '', 'kept without being asked to')
+    eq(good('confirm', {'id': r['pending']['id']}), {'ok': True}, 'kept already')
+
+    # Nobody finds it there: back.
+    r = good('lan_net', {'ip': '10.30.0.1'})
+    wait(lambda: '10.30.0.1/24' in rt('ip -4 -o addr'), 20, 'the new address')
+    rt(f'ucode /usr/share/vpnhub-client/router.uc rollback {r["pending"]["id"]}')
+    wait(lambda: '192.168.1.1/24' in rt('ip -4 -o addr'), 20, 'the old address')
+    eq((good('lan_net')['ip'], good('lan_net')['hosts'][0]['ip']), ('192.168.1.1', '192.168.1.50'), 'as before')
+    good('ports', {'delete': [p for p in good('ports')['ports'] if p['managed']][0]['id']})
+    good('device_net', {'mac': mac, 'fixed_ip': ''})
+
+
+@test
+def dmz_routes_and_upnp():
+    refused('dmz', {'enabled': True, 'ip': '192.168.1.1'}, '裝置 IP')
+    good('dmz', {'enabled': True, 'ip': '192.168.1.50'})
+    eq(good('dmz'), {'enabled': True, 'ip': '192.168.1.50'}, 'DMZ')
+    eq(web(WAN, 'http://203.0.113.2:8080/')[1].strip(), 'home-pc', 'the DMZ')
+    # A forward added later still comes first.
+    good('ports', {'kind': 'forward', 'name': 'web', 'port': '9000', 'proto': 'tcp', 'ip': '192.168.1.50', 'to_port': '8080'})
+    eq(web(WAN, 'http://203.0.113.2:9000/')[1].strip(), 'home-pc', 'a forward beside it')
+    j = good('ports')
+    eq(([p['name'] for p in j['ports'] if p['managed']], j['dmz']['enabled'], all('DMZ' not in p['name'] for p in j['ports'])), (['web'], True, True), 'the list')
+    good('dmz', {'enabled': False})
+    eq(web(WAN, 'http://203.0.113.2:8080/', timeout=3)[0], 0, 'no DMZ')
+    good('ports', {'delete': [p for p in j['ports'] if p['managed']][0]['id']})
+
+    # A network behind another device of the LAN.
+    refused('routes', {'target': 'x', 'gateway': '192.168.1.50'}, '目的網絡')
+    refused('routes', {'target': '10.50.0.0/24', 'gateway': '172.31.9.9'}, '閘道')
+    refused('routes', {'target': '10.50.0.0/24', 'gateway': '192.168.1.1'}, '路由器自己')
+    ns(PC, 'ip', 'addr', 'add', '10.50.0.7/32', 'dev', 'lo')
+    j = good('routes', {'target': '10.50.0.9/255.255.255.0', 'gateway': '192.168.1.50'})
+    eq([(r['target'], r['gateway'], r['via']) for r in j['routes']], [('10.50.0.0/24', '192.168.1.50', 'lan')], 'the route')
+    refused('routes', {'target': '10.50.0.0/24', 'gateway': '192.168.1.50'}, '已經有')
+    eq(rt('uclient-fetch -q -T 5 -O - http://10.50.0.7:8080/ || wget -q -T 5 -O - http://10.50.0.7:8080/').strip(), 'home-pc', 'by the route')
+    assert any(t['target'] == '10.50.0.0/24' for t in good('routes')['table'])
+    good('routes', {'delete': j['routes'][0]['id']})
+    eq(good('routes')['routes'], [], 'no route')
+    ns(PC, 'ip', 'addr', 'del', '10.50.0.7/32', 'dev', 'lo')
+
+    # UPnP: a package that is not there to begin with.
+    eq((good('upnp')['installed'], good('upnp')['enabled']), (False, False), 'no UPnP')
+    rt("""printf '#!/bin/sh\necho "$1" >> /tmp/upnp.log\n' > /etc/init.d/miniupnpd; chmod 755 /etc/init.d/miniupnpd
+printf 'config upnpd config\n\toption enabled 0\n\toption upnp_lease_file /tmp/upnp.leases\n' > /etc/config/upnpd
+echo 'UDP:3074:192.168.1.50:3074:0:Xbox live' > /tmp/upnp.leases""")
+    j = good('upnp', {'enabled': True})
+    eq((j['enabled'], j['ports']), (True, [{'proto': 'udp', 'port': 3074, 'ip': '192.168.1.50', 'to_port': 3074, 'name': 'Xbox live'}]), 'UPnP')
+    good('upnp', {'enabled': False})
+    eq(rt('cat /tmp/upnp.log').split(), ['enable', 'restart', 'stop', 'disable'], 'the service')
+    rt('rm -f /etc/init.d/miniupnpd /etc/config/upnpd /tmp/upnp.*')
+
+
+@test
+def time_lights_and_log():
+    j = good('sys', {'zone': 'Asia/Hong_Kong', 'name': 'Home-Router'})
+    eq((j['zone'], j['name'], uci('system.@system[0].timezone')), ('Asia/Hong Kong', 'Home-Router', 'HKT-8'), 'time zone')
+    hk = time.strftime('%Y-%m-%d %H:%M', time.gmtime(time.time() + 8 * 3600))
+    eq(j['time'][:13], hk[:13], 'the time there')
+    refused('sys', {'zone': 'Mars/Base'}, '時區')
+    refused('sys', {'name': '家'}, '路由器名稱')
+    refused('sys', {'reboot': {'enabled': True, 'time': '04:30', 'days': []}}, '最少選一日')
+    rt('rm -f /tmp/reboots')
+    good('sys', {'reboot': {'enabled': True, 'time': '04:30', 'days': [0, 1, 2, 3, 4, 5, 6]}})
+    rt('ucode /usr/share/vpnhub-client/router.uc tick')
+    now = rt('date +%H:%M').strip()
+    if now != '04:30':
+        eq(rt('cat /tmp/reboots 2>/dev/null', check=False), '', 'not yet')
+    if float(rt('cut -d. -f1 /proc/uptime')) > 600:
+        good('sys', {'reboot': {'enabled': True, 'time': rt('date +%H:%M').strip(), 'days': [0, 1, 2, 3, 4, 5, 6]}})
+        rt('ucode /usr/share/vpnhub-client/router.uc tick')
+        eq(rt('wc -l < /tmp/reboots').strip(), '1', 'at its time')
+    j = good('sys', {'reboot': {'enabled': False, 'time': '04:30', 'days': [1]}})
+    eq(j['reboot'], {'enabled': False, 'days': [1], 'time': '04:30'}, 'off again')
+
+    # The lights, on files in place of the kernel's.
+    rt("""mkdir -p /tmp/leds/power /tmp/leds/wan; echo 'none [default-on] timer' > /tmp/leds/power/trigger; echo 1 > /tmp/leds/power/brightness
+echo '[none] netdev' > /tmp/leds/wan/trigger; echo 1 > /tmp/leds/wan/brightness""")
+    leds = lambda on: rt(f"""echo '{{"leds":{on}}}' | VPNHUB_LEDS=/tmp/leds ucode /usr/share/vpnhub-client/router.uc sys POST; echo; for f in /tmp/leds/*/trigger /tmp/leds/*/brightness; do echo $(cat $f); done""").split()[-4:]
+    eq(leds('false'), ['none', 'none', '0', '0'], 'lights out')
+    eq(uci('vpnhub_client.main.leds_off'), '1', 'kept')
+    eq(leds('true'), ['default-on', 'none', '0', '1'], 'as they were')
+    if rt('pidof logd', check=False).strip():  # not in every lab image
+        rt('logger -t lab hello-log')
+        assert any('hello-log' in l for l in good('log')['lines'][:20])
+    good('sys', {'zone': 'UTC', 'name': 'OpenWrt'})
+
+
+@test
 def import_goes_back():
     refused('import', {'link': 'hello'}, '連結無效')
     rt("uci set vpnhub_client.main.sub_url=https://old.example/s/TOKEN; uci commit vpnhub_client")
@@ -723,6 +867,16 @@ def lines():
     eq(('VLESS' in current(), p['outbounds'][0]['type'], p.get('endpoints')), (True, 'keep', []), 'starts on Reality, no tunnel')
     wait(surf, 15, 'the internet through the VPN')
 
+    # A static route leads past the VPN.
+    ns(PC, 'ip', 'addr', 'add', '10.50.0.7/32', 'dev', 'lo')
+    j = good('routes', {'target': '10.50.0.0/24', 'gateway': '192.168.1.50'})
+    wait(lambda: rt('wget -q -T 3 -O - http://10.50.0.7:8080/', check=False).strip() == 'home-pc', 20, 'a network behind a device')
+    good('routes', {'delete': j['routes'][0]['id']})
+    ns(PC, 'ip', 'addr', 'del', '10.50.0.7/32', 'dev', 'lo')
+    time.sleep(2)
+    wait(surf, 15, 'the internet through the VPN')
+    p = json.loads(rt('cat /tmp/vpnhub-client/run.json'))
+
     # New connections to the hub's lines, by port.
     ns(WAN, 'nft', """table inet seen { set s { type inet_proto . inet_service; flags dynamic; counter; }
 chain c { type filter hook prerouting priority -150; ip saddr 203.0.113.2 th dport != { 53, 80, 8443 } ct state new meta l4proto { tcp, udp } add @s { meta l4proto . th dport }
@@ -862,13 +1016,26 @@ def own_vpn():
     serve = 'cat > /tmp/shark.json; [ ! -f /tmp/shark.pid ] || kill $(cat /tmp/shark.pid); sleep 1; sing-box run -c /tmp/shark.json >/dev/null 2>&1 </dev/null & echo $! > /tmp/shark.pid'
     sh('docker', 'exec', '-i', WAN, 'sh', '-c', 'cat > /srv/v4/server/clusters/generic', inp=json.dumps([{**p, 'pubKey': key[1]} for p in places]).encode())
 
+    # The places are there before the VPN is, and one of them is kept.
+    eq([p['country'] for p in vpn({'places': 'surfshark'}, '200')['places']], ['JP', 'HK', 'NO'], 'places before there is a VPN')
+    assert '已沒有這個地點' in vpn({'add': {'kind': 'surfshark', 'text': known[0], 'place': 'gone.example'}}, '400')['error']
+
     # It answers, but nothing gets through.
     sh('docker', 'exec', '-i', WAN, 'sh', '-c', serve, inp=json.dumps({**srv, 'route': {'rules': [{'inbound': ['wg'], 'action': 'reject'}]}}).encode())
     vpn({'add': {'kind': 'surfshark', 'text': known[0]}})
     j = tried()
     assert '有回應，但經它上不到網' in j['error'], j
 
+    # The broadband loses big packets without a word.
     sh('docker', 'exec', '-i', WAN, 'sh', '-c', serve, inp=json.dumps(srv).encode())
+    ns(WAN, 'nft', 'table inet narrow { chain i { type filter hook prerouting priority -400; udp dport 51820 udp length > 1430 drop; }; chain o { type filter hook output priority 0; udp sport 51820 udp length > 1430 drop; }; }')
+    j = vpn({'add': {'kind': 'surfshark', 'text': known[0], 'place': '203.0.113.9'}})
+    eq(tried(), {'state': 'done', 'error': ''}, 'Surfshark over a narrow line')
+    eq(json.loads(rt('cat /tmp/vpnhub-client/run.json'))['endpoints'][0]['mtu'], 1280, 'smaller packets')
+    eq(surf(), True, 'Surfshark over a narrow line')
+    ns(WAN, 'nft', 'delete table inet narrow')
+    vpn({'remove': j['list'][-1]['id']}, '200')
+
     j = vpn({'add': {'kind': 'surfshark', 'text': known[0]}})
     eq(tried(), {'state': 'done', 'error': ''}, 'Surfshark')
     eq((current(), surf()), ('Surfshark Hong Kong', True), 'Surfshark')

@@ -1372,8 +1372,11 @@ const i18nTable = <String, List<String>>{
   '要指明版本': ['要指明版本', '要指明版本', 'A version is needed'],
   '找不到這部主機的公網 IP，請在「公開 IP 或域名」填上再儲存': ['找不到这部主机的公网 IP，请在“公开 IP 或域名”填上再保存', '搵唔到呢部主機嘅公網 IP，請喺「公開 IP 或域名」填返再儲存', 'Could not find this host’s public IP. Enter it under “Public IP or domain” and save again'],
   '路由器正在連接並測試，最多約一分鐘。': ['路由器正在连接并测试，最多约一分钟。', '路由器連緊同測試緊，最多大約一分鐘。', 'The router is connecting and testing. This takes up to about a minute.'],
-  'VPN 伺服器有回應，但經它上不到網，請換一個地點或稍後再試': ['VPN 服务器有回应，但经它上不了网，请换一个地点或稍后再试', 'VPN 伺服器有回應，但經佢上唔到網，請換個地點或者遲啲再試', 'The VPN server answers, but there is no internet through it. Pick another location or try again later'],
   'Surfshark 沒有回應這組私鑰。請在它的網站「手動設定」重新產生一組金鑰，再貼上新的私鑰；仍然不行就是這個網絡封鎖了 WireGuard': ['Surfshark 没有回应这组私钥。请在它的网站“手动设置”重新生成一组密钥，再粘贴新的私钥；仍然不行就是这个网络封锁了 WireGuard', 'Surfshark 冇回應呢組私鑰。請喺佢網站嘅「手動設定」重新整一組金鑰，再貼新嘅私鑰；仲係唔得就係呢個網絡封鎖咗 WireGuard', 'Surfshark did not answer this private key. Generate a new key pair under Manual setup on its website and paste the new private key. If that fails too, this network blocks WireGuard'],
   'WireGuard 伺服器沒有回應：金鑰已失效，或者這個網絡封鎖了 WireGuard': ['WireGuard 服务器没有回应：密钥已失效，或者这个网络封锁了 WireGuard', 'WireGuard 伺服器冇回應：金鑰失效咗，或者呢個網絡封鎖咗 WireGuard', 'The WireGuard server did not answer: the key is no longer valid, or this network blocks WireGuard'],
   'VPN 伺服器沒有回應這組金鑰。請確認貼上的是私鑰（Private key），不是公鑰（Public key）；如果是私鑰，請重新產生一組再試': ['VPN 服务器没有回应这组密钥。请确认粘贴的是私钥（Private key），不是公钥（Public key）；如果是私钥，请重新生成一组再试', 'VPN 伺服器冇回應呢組金鑰。請睇清楚貼嘅係私鑰（Private key），唔係公鑰（Public key）；如果係私鑰，請重新整一組再試', 'The VPN server did not answer this key. Check that you pasted the private key, not the public key; if it is the private key, generate a new pair and try again'],
+  '之後隨時可以更換': ['之后随时可以更换', '之後隨時都換得', 'You can change it any time'],
+  '自動選擇（最近的）': ['自动选择（最近的）', '自動揀（最近嗰個）', 'Automatic (nearest)'],
+  'VPN 已連上，但線路太慢或者不穩定，請換一個地點再試': ['VPN 已连上，但线路太慢或者不稳定，请换一个地点再试', 'VPN 連到，但條線太慢或者唔穩定，請換個地點再試', 'The VPN is connected, but the line is too slow or unstable. Try another location.'],
+  'VPN 伺服器有回應，但經它上不到網。請換一個地點再試；每個地點都不行，就檢查這個 VPN 的訂閱是否有效': ['VPN 服务器有回应，但经它上不了网。请换一个地点再试；每个地点都不行，就检查这个 VPN 的订阅是否有效', 'VPN 伺服器有回應，但經佢上唔到網。請換個地點再試；個個地點都唔得，就睇下呢個 VPN 嘅訂閱仲有冇效', 'The VPN server answers, but nothing gets through it. Try another location; if none works, check that your subscription to this VPN is still valid.'],
 };

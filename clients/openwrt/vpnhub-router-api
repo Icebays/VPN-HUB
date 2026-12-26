@@ -24,8 +24,8 @@
 #   GET  ?op=mode                {mode: client|server, state, error, server: {...}}
 #   POST ?op=mode     {mode, host, password}   be the other one; host and password for a new server
 #   GET|POST ?op=vpn             the VPNs added to this router itself: see own.uc
-#   system wifi guest confirm device_net default_mode services ports ddns
-#   diagnose fix reboot backup restore notices: see router.uc
+#   system wan wifi guest confirm device_net default_mode services ports dmz
+#   upnp lan_net routes sys log ddns diagnose fix reboot backup restore notices: see router.uc
 #
 # During the first-time setup, whoever is on the setup Wi-Fi (its password
 # is shown on the terminal or in the app) needs no token for:
@@ -350,7 +350,7 @@ vpn)
 	ROUTER=$OWN
 	router vpn
 	;;
-system|wan|wifi|guest|confirm|device_net|default_mode|services|ports|ddns|diagnose|fix|reboot|backup|restore|notices)
+system|wan|wifi|guest|confirm|device_net|default_mode|services|ports|dmz|upnp|lan_net|routes|sys|log|ddns|diagnose|fix|reboot|backup|restore|notices)
 	need_auth
 	router "$op"
 	;;

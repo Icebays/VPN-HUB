@@ -327,6 +327,14 @@ return baseclass.extend({
 	},
 
 	/* Where a VPN of one's own goes out: 日本 Tokyo */
+	/* The places of a VPN provider to pick from, before there is a VPN of it. */
+	placeSelect(kind) {
+		const s = this.select([ [ '', '自動選擇（最近的）' ] ], '');
+		this.api('vpn', { places: kind }).then(j => s.append(...j.places.map(p => [ p.id, this.place(p) ])
+			.sort((x, y) => x[1].localeCompare(y[1], 'zh-Hant')).map(o => h('option', { value: o[0] }, o[1])))).catch(() => {});
+		return s;
+	},
+
 	place(p) { return p ? [ regionName(p.country) || p.country_name, p.city ].filter((x, i, a) => x && a.indexOf(x) == i).join(' ') : ''; },
 
 	/* ---- client or server ---- */

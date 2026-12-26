@@ -227,6 +227,27 @@ class _VpnFormState extends RouterFormState<_VpnForm> {
   /// The OpenVPN file asks for a login.
   bool _login = false;
 
+  /// Where to go out, of Surfshark and NordVPN; null: the router picks.
+  HopExit? _place;
+  List<HopExit>? _places;
+  bool get _hasPlaces => _kind == 'surfshark' || _kind == 'nordvpn';
+
+  Future<void> _pickPlace() async {
+    await pickExit(
+      context,
+      title: (n) => tr('選擇地點（{}）', [n]),
+      load: () async => _places ??= [for (final p in await widget.api.vpnPlaces(_kind)) HopExit.fromJson(p)],
+      current: _place?.id,
+      none: tr('自動選擇'),
+      quiet: true,
+      save: (id) async {
+        _place = _places?.where((p) => p.id == id).firstOrNull;
+        return null;
+      },
+    );
+    if (mounted) setState(() {});
+  }
+
   String get _kind => widget.kind;
 
   @override
@@ -268,7 +289,14 @@ class _VpnFormState extends RouterFormState<_VpnForm> {
       return;
     }
     _send('vpn', {
-      'add': {'kind': _kind, 'text': text, 'name': _name.text.trim(), if (_login) 'username': _user.text.trim(), if (_login) 'password': _password.text},
+      'add': {
+        'kind': _kind,
+        'text': text,
+        'name': _name.text.trim(),
+        'place': ?_place?.id,
+        if (_login) 'username': _user.text.trim(),
+        if (_login) 'password': _password.text,
+      },
     });
   }
 
@@ -373,6 +401,19 @@ class _VpnFormState extends RouterFormState<_VpnForm> {
             if (Plat.mobile && _kind != 'nordvpn') SetRow(tr('掃描二維碼'), chevron: false, onTap: busy ? null : _scan),
           ],
         ),
+        if (_hasPlaces)
+          Group(
+            footer: tr('之後隨時可以更換'),
+            children: [
+              SetRow(
+                tr('地點'),
+                value: _place == null
+                    ? tr('自動選擇（最近的）')
+                    : hopExitLabel(_place, _place!.country == null ? null : World.loaded?.countryName(Spot(country: _place!.country))),
+                onTap: busy ? null : _pickPlace,
+              ),
+            ],
+          ),
         if (_login)
           Group(
             footer: tr('這個 OpenVPN 檔案要用戶名和密碼'),

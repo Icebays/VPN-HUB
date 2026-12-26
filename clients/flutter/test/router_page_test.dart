@@ -183,6 +183,13 @@ void main() {
     await open(t, '加入');
     expect(find.text('請貼上私鑰'), findsOneWidget);
     await t.enterText(find.byType(TextField), 'KEY=');
+    // Where to go out is picked before there is a VPN.
+    await open(t, '地點');
+    await t.enterText(find.byType(TextField), 'tokyo');
+    await t.pumpAndSettle();
+    await t.tap(find.textContaining('Tokyo').last);
+    await t.pumpAndSettle();
+    expect(find.textContaining('Tokyo'), findsOneWidget);
     await open(t, '加入');
     await tried();
     expect(
@@ -190,7 +197,7 @@ void main() {
       jsonEncode([
         'vpn',
         {
-          'add': {'kind': 'surfshark', 'text': 'KEY=', 'name': ''},
+          'add': {'kind': 'surfshark', 'text': 'KEY=', 'name': '', 'place': 'jp-tok.example'},
         },
       ]),
     );

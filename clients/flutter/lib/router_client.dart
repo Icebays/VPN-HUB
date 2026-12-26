@@ -456,7 +456,8 @@ class RouterClient {
     if (j['state'] != 'done') throw RouterException((j['error'] as String?)?.isNotEmpty == true ? j['error'] as String : tr('導入未完成，請稍後再看'));
   }
 
-  /// The places the router's own VPN [id] has.
+  /// The places of the router's own VPN [id], or of a provider ("surfshark",
+  /// "nordvpn") before there is one.
   Future<List<Map<String, dynamic>>> vpnPlaces(String id) async => ((await post('vpn', {'places': id}))['places'] as List).cast<Map<String, dynamic>>();
   Future<void> update() => _call('POST', 'update');
   Future<void> select(String node) => _call('POST', 'select', {'node': node});
