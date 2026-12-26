@@ -74,8 +74,17 @@ class _RouterVpnPageState extends RouterFormState<RouterVpnPage> {
     if (mounted) setState(() => _j = j);
   });
 
+  /// The list again, without a word: what did not work is in it with the reason.
+  Future<void> _refresh() async {
+    try {
+      final j = await widget.api.get('vpn');
+      if (mounted) setState(() => _j = j);
+    } catch (_) {}
+  }
+
   Future<void> _change(Map<String, Object?> body, String done) async {
-    if (await run(() => widget.api.changeVpn('vpn', body), done: done)) await _load();
+    if (await run(() => widget.api.changeVpn('vpn', body), done: done)) return _load();
+    await _refresh();
   }
 
   Future<void> _remove(String id, String name, bool active) async {
@@ -100,7 +109,7 @@ class _RouterVpnPageState extends RouterFormState<RouterVpnPage> {
         final ok = await pickVpnPlace(context, widget.api, id, current: place, trying: () => setState(() => busy = true));
         if (!mounted) return;
         setState(() => busy = false);
-        if (ok) await _load();
+        await (ok ? _load() : _refresh());
       },
       itemBuilder: (_) => [if (places) PopupMenuItem(value: 'place', child: Text(tr('更換地點'))), PopupMenuItem(value: 'remove', child: Text(tr('移除')))],
     ),
@@ -123,6 +132,7 @@ class _RouterVpnPageState extends RouterFormState<RouterVpnPage> {
                 if (vpnKinds[v['kind']] != v['name']) vpnKinds[v['kind']] ?? '',
                 if (v['place'] is Map) vpnPlace(v['place']),
                 if ((v['lines'] as num? ?? 0) > 1) tr('{} 條線路', [v['lines']]),
+                if ((v['failed'] as String? ?? '').isNotEmpty) tr('上次連不到'),
               ].where((x) => x.isNotEmpty).join('  '),
               v['active'] == true,
               places: v['places'] == true,
@@ -139,7 +149,7 @@ class _RouterVpnPageState extends RouterFormState<RouterVpnPage> {
                         builder: (_) => AddVpnPage(controller: widget.controller, api: widget.api),
                       ),
                     );
-                    if (ok == true) await _load();
+                    await (ok == true ? _load() : _refresh());
                   },
           ),
         ],

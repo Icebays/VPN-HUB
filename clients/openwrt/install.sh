@@ -13,6 +13,9 @@
 #          --version TAG   --no-server (leave the server program out: saves about 3 MB)
 #          --server [--host H] [--panel-port P] [--admin-pass PW] [--user NAME] [--protocols LIST]
 set -e
+# An update from the web pages runs with rpcd's umask (077), and the web server
+# answers 403 for files that not everyone may read.
+umask 022
 SING_BOX_VERSION="1.14.9"
 BYPASS=1
 THEME=1

@@ -52,12 +52,15 @@ function read_json(path, dflt) {
 	if (!t) return dflt;
 	try { return json(t) ?? dflt; } catch (e) { return dflt; }
 }
+// False, and the old file stays, when there is no room for the new one.
 function write_json(path, v) {
+	const text = sprintf('%J\n', v);
 	system('mkdir -p ' + CONF);
 	writefile(path + '.tmp', '');
 	system('chmod 600 ' + q(path + '.tmp'));
-	writefile(path + '.tmp', sprintf('%J\n', v));
-	rename(path + '.tmp', path);
+	writefile(path + '.tmp', text);
+	if (readfile(path + '.tmp') != text) { unlink(path + '.tmp'); return false; }
+	return !!rename(path + '.tmp', path);
 }
 function parse(text) { try { return json(text); } catch (e) { return null; } }
 function cfg(opt, dflt) { return ctx.get('vpnhub_client', 'main', opt) ?? dflt; }
@@ -516,7 +519,7 @@ function view(o) {
 	return {
 		source: v ? 'own' : length(hub) ? 'hub' : '', use: v?.id ?? '',
 		hub: length(hub) ? replace(replace(hub, /^[a-z]+:\/\//, ''), /\/.*$/, '') : '',
-		list: map(o.list, (x) => ({ id: x.id, kind: x.kind, name: x.name, place: x.place ?? null, lines: length(x.lines), active: x.id == v?.id, places: !!x.key }))
+		list: map(o.list, (x) => ({ id: x.id, kind: x.kind, name: x.name, place: x.place ?? null, lines: length(x.lines), active: x.id == v?.id, places: !!x.key, failed: x.failed ?? '' }))
 	};
 }
 
@@ -525,8 +528,10 @@ function view(o) {
 // any: the place is this router's choice, so another one will do as well.
 function attempt(o, source, any) {
 	const m = ctx.get_all('vpnhub_client', 'main') ?? {};
-	write_json(PREV, { any: !!any, own: load(), source: m.source ?? '', selection: m.selection ?? '', node: m.node ?? '', node_proto: m.node_proto ?? '' });
-	write_json(OWN, o);
+	if (!write_json(PREV, { any: !!any, own: load(), source: m.source ?? '', selection: m.selection ?? '', node: m.node ?? '', node_proto: m.node_proto ?? '' }) || !write_json(OWN, o)) {
+		unlink(PREV);
+		reply('507 Insufficient Storage', { error: '路由器的儲存空間不足，儲存不到。請先移除不需要的套件' });
+	}
 	cfg_set('source', source);
 	// A line of the other VPN means nothing here.
 	for (let k in ['node', 'node_proto']) cfg_set(k, null);
@@ -538,12 +543,28 @@ function attempt(o, source, any) {
 	reply('202 Accepted', { ...view(o), state: 'running' });
 }
 
-function undo() {
+// What did not work stays in the list, not in use, with the reason: its key
+// or file need not be given again to try once more or at another place.
+function undo(why) {
 	const p = read_json(PREV, null);
 	if (!p) return;
-	write_json(OWN, p.own);
+	const now = load(), id = now.use, was = p.own.list ?? [];
+	const tried = filter(now.list, (v) => v.id == id)[0];
+	if (tried && (id != p.own.use || p.source != 'own')) {
+		const old = filter(was, (v) => v.id == id)[0];
+		if (old) old.failed = why || '連不到';
+		else push(was, { ...tried, failed: why || '連不到' });
+	}
+	write_json(OWN, { ...p.own, list: was });
 	for (let k in ['source', 'selection', 'node', 'node_proto']) cfg_set(k, p[k]);
 	ctx.commit('vpnhub_client');
+	unlink(PREV);
+}
+
+function keep() {
+	let o = load();
+	const v = active(o);
+	if (v?.failed) { delete v.failed; write_json(OWN, o); }
 	unlink(PREV);
 }
 
@@ -600,6 +621,10 @@ function add(o, a) {
 	}
 	v.name ||= { surfshark: 'Surfshark', nordvpn: 'NordVPN', wireguard: 'WireGuard', openvpn: 'OpenVPN' }[v.kind] ??
 		(v.url ? match(v.url, /^https?:\/\/([^\/:]+)/)?.[1] : v.lines[0].tag);
+	// The same one again after it did not work: in place of that.
+	const lines = sprintf('%J', v.lines), had = length(o.list);
+	o.list = filter(o.list, (x) => !(x.failed && x.kind == v.kind && (v.key ? x.key == v.key : sprintf('%J', x.lines) == lines)));
+	if (length(o.list) < had) write_json(OWN, o);
 	push(o.list, v);
 	o.use = v.id;
 	attempt(o, 'own', !length(a.place ?? ''));
@@ -807,10 +832,10 @@ case 'vpn': {
 }
 case 'profile': exit(profile(ARGV[1], ARGV[2], ARGV[3] == '1', ARGV[4], ARGV[5] == '1'));
 case 'refresh': exit(refresh());
-case 'undo': undo(); exit(0);
+case 'undo': undo(ARGV[1]); exit(0);
 case 'other': exit(other());
 case 'smaller': exit(smaller());
 case 'public-key': exit(looks_public(active(load())?.lines?.[0]?.end?.private_key) ? 0 : 1);
-case 'keep': unlink(PREV); exit(0);
+case 'keep': keep(); exit(0);
 case 'about': exit(about());
 }

@@ -317,6 +317,7 @@ return baseclass.extend({
 	vpnState(s, exit) {
 		if (!s.configured) return [ 'off', '未加入 VPN', '加入之後，全屋裝置就可以經 VPN 上網' ];
 		if (!s.enabled) return [ 'off', '已關閉', '所有裝置現在直接上網' ];
+		if (s.trying) return [ 'off', '測試中', '路由器正在連接並測試，最多約一分鐘。用不到就會還原' ];
 		if (!s.running) return [ 'bad', '未運行', '路由器的 VPN 程式沒有啟動' ];
 		const c = (s.state || {}).condition;
 		if (c == 'offline') return [ 'bad', '路由器沒有網絡', '檢查寬頻線和寬頻機' ];

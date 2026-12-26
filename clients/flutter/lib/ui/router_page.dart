@@ -470,6 +470,7 @@ class _RouterPageState extends State<RouterPage> {
 
   (String, Color) _condition(Json s) {
     if (s['enabled'] == false) return (tr('已關閉'), Hue.muted);
+    if (s['trying'] == true) return (tr('測試中'), Hue.amber);
     if (s['running'] != true) return (tr('沒有運行'), Hue.coral);
     return switch ((s['state'] as Map?)?['condition']) {
       'normal' => (tr('正常'), Hue.ok),

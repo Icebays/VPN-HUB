@@ -875,6 +875,9 @@ a.vh-row:hover .vh-val, .vh-go:hover .vh-val { color: var(--text); }
 .vh-list .vh-with > * { min-width: 0; }
 .vh-list .vh-with > .vh-del { flex: none; width: auto; min-height: 44px; padding: 0 4px; color: var(--muted); font-size: 14px; }
 .vh-list.pick .vh-with > .vh-del::before { content: none; }
+/* Why it did not work the last time. */
+.vh-list small.vh-failed { display: block; color: var(--bad); white-space: normal; }
+.vh-list .vh-with > button:has(.vh-failed) { height: auto; padding-top: 10px; padding-bottom: 10px; }
 .vh-list .vh-with > .vh-del:hover { color: var(--bad); }
 .vh-toggle.off { cursor: default; }
 .vh-toggle.off > span { color: var(--muted); }

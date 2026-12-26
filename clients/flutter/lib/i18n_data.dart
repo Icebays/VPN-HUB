@@ -1467,4 +1467,7 @@ const i18nTable = <String, List<String>>{
   '路由器名稱只可以用英文字母、數字和連字號': ['路由器名称只可以用英文字母、数字和连字符', '路由器名稱淨係可以用英文字母、數字同連字號', 'The router\'s name can only have letters, digits and hyphens'],
   '按時間表重新啟動': ['按时间表重新启动', '按時間表重新啟動', 'Scheduled restart'],
   '路由器約兩分鐘後恢復': ['路由器约两分钟后恢复', '路由器大約兩分鐘後恢復', 'The router is back in about two minutes'],
+  '測試中': ['测试中', '測試緊', 'Testing'],
+  '上次連不到': ['上次连不上', '上次連唔到', 'Did not connect last time'],
+  '路由器的儲存空間不足，儲存不到。請先移除不需要的套件': ['路由器的存储空间不足，无法保存。请先移除不需要的软件包', '路由器嘅儲存空間唔夠，儲存唔到。請先移除唔需要嘅套件', 'The router is out of storage, so this was not saved. Remove packages you do not need first'],
 };

@@ -36,6 +36,10 @@
 #   section "ddns": enabled provider domain zone token username password
 #   server url ipv6 wan wan6
 
+# LuCI runs this with rpcd's umask (077); files for the web server must be
+# readable. What is secret gets its own chmod.
+umask 022
+
 CONF_DIR=/etc/vpnhub-client
 PROFILE=$CONF_DIR/sing-box.json
 RUN=/tmp/vpnhub-client
@@ -297,7 +301,9 @@ try_lines() {
 }
 
 # watch_wg: counts what the router sends to a WireGuard server and gets back,
-# for why_not. The next server of the same try adds to it.
+# for why_not. The next server of the same try adds to it. Only an answer to a
+# handshake (type 2) shows that it knows the key: what an earlier connection
+# left behind still comes in for minutes. Data is type 4.
 watch_wg() {
 	[ "$(jsonfilter -i "$RUN/info.json" -e '@.nodes[0].proto' 2>/dev/null)" = wireguard ] || return 0
 	port=$(jsonfilter -i "$RUN/info.json" -e '@.nodes[0].port')
@@ -305,8 +311,10 @@ watch_wg() {
 		table inet vpnhub_try {
 			counter sent { }
 			counter got { }
+			counter data { }
 			chain out { type filter hook output priority -300; udp dport $port counter name sent; }
-			chain in { type filter hook input priority -300; udp sport $port counter name got; }
+			chain in { type filter hook input priority -300; udp sport $port jump kinds; }
+			chain kinds { @th,64,8 2 counter name got; @th,64,8 4 counter name data; }
 		}
 	EOF
 }
@@ -323,7 +331,7 @@ why_not() {
 		else
 			ip=0 err="VPN 伺服器有回應，但經它上不到網。請換一個地點再試；每個地點都不行，就檢查這個 VPN 的訂閱是否有效"
 		fi
-		event info "VPN 測試：送出 $sent 個封包，收到 $got 個，經 VPN 直接連 IP $([ $ip = 1 ] && echo 成功 || echo 失敗)"
+		event info "VPN 測試：送出 $sent 個封包，收到 $got 個握手回應、$(watched data) 個資料封包，經 VPN 直接連 IP $([ $ip = 1 ] && echo 成功 || echo 失敗)"
 		return
 	fi
 	if ucode "$OWN_UC" public-key; then
@@ -375,7 +383,7 @@ cmd_own_try() {
 		[ "$SOURCE" != own ] || ! geo_lists again || cmd_update force >/dev/null 2>&1
 		return 0
 	fi
-	ucode "$OWN_UC" undo
+	ucode "$OWN_UC" undo "$err"
 	load_config
 	# Names asked for through the dead tunnel would stay without an answer.
 	fresh_dns() { ! pidof dnsmasq >/dev/null || /etc/init.d/dnsmasq restart >/dev/null 2>&1; }
@@ -973,11 +981,13 @@ cmd_status() {
 		fi
 		configured && conf=true || conf=false
 		bypass_now && byp=true || byp=false
+		# Being tried: not to be called connected yet.
+		try=false; [ "$(jsonfilter -i "$RUN/import.json" -e '@.state' 2>/dev/null)" != running ] || ! pgrep -f 'vpnhub-client (own-try|import-safe)' >/dev/null || try=true
 		paired=0; [ -f "$TOKENS" ] && paired=$(grep -c . "$TOKENS")
-		printf '{"router_id":%s,"mode":"%s","paired_devices":%s,"configured":%s,"enabled":%s,"running":%s,"hub":%s,"current":%s,"bypass_cn":%s,"region":%s,"source":%s,"vpn":%s,"auto_report":%s,"selection":%s,"preference":%s,"pending_server":%s,"state":%s,"events":%s}\n' \
+		printf '{"router_id":%s,"mode":"%s","paired_devices":%s,"configured":%s,"enabled":%s,"running":%s,"hub":%s,"current":%s,"bypass_cn":%s,"region":%s,"source":%s,"vpn":%s,"trying":%s,"auto_report":%s,"selection":%s,"preference":%s,"pending_server":%s,"state":%s,"events":%s}\n' \
 			"$(jstr "$(router_id)")" "$(role)" "$paired" \
 			$conf "$(bool "$ENABLED" 0 false true)" "$r" \
-			"$(jstr "$host")" "$(jstr "$cur")" $byp "$(jstr "$(region)")" "$(jstr "$SOURCE")" "$vpn" \
+			"$(jstr "$host")" "$(jstr "$cur")" $byp "$(jstr "$(region)")" "$(jstr "$SOURCE")" "$vpn" $try \
 			"$(bool "$AUTO_REPORT" 0 false true)" "$(jstr "$SELECTION")" "$(jstr "$PREFERENCE")" \
 			"$([ -f "$CONF_DIR/pending_server" ] && echo true || echo false)" \
 			"$(cat "$STATE" 2>/dev/null || echo null)" "$(events_json)"

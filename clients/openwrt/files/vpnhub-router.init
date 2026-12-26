@@ -11,6 +11,7 @@ SETUP=/etc/vpnhub-client/setup
 portal_info() { ucode "$ROUTER" setup-info | jsonfilter -e "@.$1"; }
 
 start_service() {
+	umask 022 # started from LuCI it is 077, and the setup page would answer 403
 	ucode "$ROUTER" boot >/dev/null 2>&1
 	nft delete table inet vpnhub_portal 2>/dev/null
 	[ -f "$SETUP" ] || return 0

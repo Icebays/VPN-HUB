@@ -29,6 +29,7 @@ var COND = {
 	udpRestricted: [ 'vh-warn', 'UDP 受限', '上游網絡限制 UDP，已改用 TCP 協議（VLESS、Shadowsocks、VMess）。' ],
 	serverUnreachable: [ 'vh-bad', '伺服器無法連接', '路由器可以上網，但所有節點都失敗：伺服器 IP 可能被封鎖。恢復連接後會自動通知管理員。' ],
 	offline: [ 'vh-bad', '路由器沒有網絡', '請檢查 WAN 連接。偵測暫停，不會誤報。' ],
+	trying: [ 'vh-warn', '測試中', '路由器正在連接並測試，最多約一分鐘。用不到就會還原。' ],
 	unknown: [ 'vh-off', '未偵測', '' ]
 };
 var MODE = { smart: '智能選擇', auto: '最低延遲', manual: '手動' };
@@ -128,7 +129,7 @@ return view.extend({
 			ui.addTimeLimitedNotification(null, E('p', '已連接'), 4000, 'info');
 			clear();
 			return self.refresh();
-		}).catch(fail);
+		}).catch(function(e) { fail(e); return self.refresh(); });
 	},
 
 	addVpn: function() {
@@ -185,7 +186,8 @@ return view.extend({
 			o.list.length ? E('table', { 'class': 'table' }, o.list.map(function(v) {
 				var p = v.place;
 				return E('tr', { 'class': 'tr' + (v.active ? ' vh-cur' : '') }, [
-					E('td', { 'class': 'td left' }, [ v.name, p ? '（' + (p.city || p.country_name || p.country) + '）' : '', ' ', v.active ? E('span', { 'class': 'vh-badge vh-ok' }, '使用中') : '' ]),
+					E('td', { 'class': 'td left' }, [ v.name, p ? '（' + (p.city || p.country_name || p.country) + '）' : '', ' ', v.active ? E('span', { 'class': 'vh-badge vh-ok' }, s.trying ? '測試中' : '使用中') : '',
+						v.failed ? E('div', { 'class': 'cbi-value-description' }, '上次連不到。' + v.failed) : '' ]),
 					E('td', { 'class': 'td cbi-section-actions' }, [
 						v.active ? '' : E('button', { 'class': 'btn cbi-button', 'click': ui.createHandlerFn(this, 'changeVpn', { use: v.id }) }, '使用'), ' ',
 						E('button', { 'class': 'btn cbi-button cbi-button-negative', 'click': ui.createHandlerFn(this, 'removeVpn', v) }, '移除')
@@ -329,12 +331,12 @@ return view.extend({
 	body: function(s) {
 		if (!s.configured) return E('div', { 'id': 'vh-root' }, [ this.importBox(true), this.ownBox(s), this.appBox(s), this.upgradeBox() ]);
 		var st = s.state || {};
-		var cond = COND[s.running ? st.condition || 'unknown' : 'unknown'] || COND.unknown;
+		var cond = COND[s.trying ? 'trying' : s.running ? st.condition || 'unknown' : 'unknown'] || COND.unknown;
 		var nodes = st.nodes || [];
 		var cur = s.current;
 
 		var info = E('table', { 'class': 'table' }, [
-			[ '狀態', E('span', { 'class': 'vh-badge ' + (s.running ? 'vh-ok' : s.enabled ? 'vh-bad' : 'vh-off') }, s.running ? '已連接' : s.enabled ? '未運行' : '已停用') ],
+			[ '狀態', E('span', { 'class': 'vh-badge ' + (s.trying ? 'vh-warn' : s.running ? 'vh-ok' : s.enabled ? 'vh-bad' : 'vh-off') }, s.trying ? '測試中' : s.running ? '已連接' : s.enabled ? '未運行' : '已停用') ],
 			[ s.source == 'own' ? 'VPN' : '伺服器', s.hub ],
 			[ '網絡狀況', [ E('span', { 'class': 'vh-badge ' + cond[0] }, cond[1]), cond[2] ? E('div', { 'class': 'vh-muted', 'style': 'margin-top:4px' }, cond[2]) : '' ] ],
 			[ '目前線路', cur ? cur + ' · ' + (MODE[s.selection] || s.selection) : '—' ],
