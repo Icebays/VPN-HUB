@@ -612,13 +612,17 @@ def lan_and_dhcp():
         wait(lambda: uci('dhcp.@dnsmasq[0].address') == '/vpnhub-router.internal/10.20.0.1', 20, 'its name')
         wait(lambda: 'dhcp-range=set:lan,10.20.0.20,10.20.0.30' in rt('cat /var/etc/dnsmasq.conf*'), 20, 'the DHCP range on the new network')
         if not OPENWRT.startswith('23.'):  # dnsmasq does not start in the older lab image
-            wait(lambda: '10.20.0.50' in lease(), 20, 'DHCP on the new network')
+            try:
+                wait(lambda: '10.20.0.50' in lease(), 20, 'DHCP on the new network')
+            except AssertionError:
+                print(lease(), rt("ps w | grep '[d]nsmasq'; grep -h dhcp- /var/etc/dnsmasq.conf*; cat /tmp/dhcp.leases /var/run/dnsmasq*.dhcp; ip -4 -o addr; nft list ruleset | grep -n '67\\|68\\|input' ; logread | grep dnsmasq | grep -v 'locally-known' | tail -40", check=False))
+                raise
     finally:
         r = good('lan_net', {'ip': '192.168.1.1'}, base=new)
-    wait(lambda: '192.168.1.1/24' in rt('ip -4 -o addr'), 20, 'the old address')
-    ns(PC, 'ip', 'addr', 'del', '10.20.0.50/24', 'dev', 'eth0', check=False)
-    ns(PC, 'ip', 'addr', 'replace', '192.168.1.50/24', 'dev', 'eth0')
-    ns(PC, 'ip', 'route', 'replace', 'default', 'via', '192.168.1.1')
+        wait(lambda: '192.168.1.1/24' in rt('ip -4 -o addr'), 20, 'the old address')
+        ns(PC, 'ip', 'addr', 'del', '10.20.0.50/24', 'dev', 'eth0', check=False)
+        ns(PC, 'ip', 'addr', 'replace', '192.168.1.50/24', 'dev', 'eth0')
+        ns(PC, 'ip', 'route', 'replace', 'default', 'via', '192.168.1.1')
     time.sleep(9)
     good('system')
     eq(rt('ls /etc/vpnhub-client/pending 2>/dev/null', check=False), '', 'kept without being asked to')
