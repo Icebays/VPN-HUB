@@ -156,6 +156,7 @@ config interface 'wan'
 	option gateway '203.0.113.9'
 E
 cp /etc/config/network /etc/lab-network; : > /etc/config/vpnhub_client
+rm -f /sbin/ujail  # its jail does not start in every container, and dnsmasq with it
 uci -q delete firewall.t1; uci -q commit firewall
 printf '#!/bin/sh\\necho "$@" >> /tmp/reboots\\n' > /sbin/reboot.lab; rm -f /sbin/reboot; mv /sbin/reboot.lab /sbin/reboot; chmod 755 /sbin/reboot
 printf '#!/bin/sh\\necho "wifi $@" >> /tmp/wifi.log\\n[ "$1" = config ] && cp /etc/lab-wireless /etc/config/wireless\\nexit 0\\n' > /sbin/wifi; chmod 755 /sbin/wifi
@@ -611,12 +612,7 @@ def lan_and_dhcp():
         eq(web(WAN, 'http://203.0.113.2:8090/')[1].strip(), 'home-pc', 'the forward moved')
         wait(lambda: uci('dhcp.@dnsmasq[0].address') == '/vpnhub-router.internal/10.20.0.1', 20, 'its name')
         wait(lambda: 'dhcp-range=set:lan,10.20.0.20,10.20.0.30' in rt('cat /var/etc/dnsmasq.conf*'), 20, 'the DHCP range on the new network')
-        if not OPENWRT.startswith('23.'):  # dnsmasq does not start in the older lab image
-            try:
-                wait(lambda: '10.20.0.50' in lease(), 20, 'DHCP on the new network')
-            except AssertionError:
-                print(lease(), rt("ps w | grep '[d]nsmasq'; grep -h dhcp- /var/etc/dnsmasq.conf*; cat /tmp/dhcp.leases /var/run/dnsmasq*.dhcp; ip -4 -o addr; nft list ruleset | grep -n '67\\|68\\|input' ; logread | grep dnsmasq | grep -v 'locally-known' | tail -40", check=False))
-                raise
+        wait(lambda: '10.20.0.50' in lease(), 20, 'DHCP on the new network')
     finally:
         r = good('lan_net', {'ip': '192.168.1.1'}, base=new)
         wait(lambda: '192.168.1.1/24' in rt('ip -4 -o addr'), 20, 'the old address')
