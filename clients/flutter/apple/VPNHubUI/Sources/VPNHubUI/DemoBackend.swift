@@ -591,7 +591,7 @@ public final class DemoBackend: Backend {
             ] as [String: Any]]
         case "system":
             return [
-                "name": "客廳 OpenWrt", "model": "GL.iNet GL-MT6000", "firmware": "OpenWrt 24.10.4 r28959", "uptime": 1_112_400,
+                "name": "客廳 OpenWrt", "model": "GL.iNet GL-MT6000", "firmware": "OpenWrt 24.10.4 r28959", "uptime": 1_112_400, "lan_ip": "192.168.1.1",
                 "wan": ["present": true, "up": true, "link": true, "proto": "pppoe", "ip": "203.0.113.24", "public": true, "uptime": 372_000] as [String: Any],
                 "online": 4, "today": [734_003_200, 9_556_302_233], "ssids": ["Lok Home"], "wifi": true,
                 "notice": ["title": "有新裝置連入"], "password_set": true,

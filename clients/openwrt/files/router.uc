@@ -308,7 +308,7 @@ function apply_configs(files) {
 	// The network reloads in the background. A new LAN address that arrives while
 	// dnsmasq starts is missed: it would go on handing out the old network.
 	if (index(files, 'network') >= 0 && index(files, 'dhcp') >= 0)
-		push(cmds, 'a=$(uci -q get network.lan.ipaddr); a=${a%% *}; a=${a%%/*}; n=0; ' +
+		push(cmds, 'a=$(uci -q get network.lan.ipaddr); a=${a%% *}; a=${a%/[0-9]*}; n=0; ' +
 			'while [ -n "$a" ] && [ $n -lt 15 ] && ! ubus call network.interface.lan status | grep -qF "\\"$a\\""; do n=$((n+1)); sleep 1; done');
 	if (index(files, 'dhcp') >= 0) push(cmds, '/etc/init.d/dnsmasq restart');
 	if (index(files, 'firewall') >= 0) push(cmds, '/etc/init.d/firewall reload');
