@@ -9,6 +9,7 @@
 //   ucode own.uc profile <out> <info> <bypass 0|1> <clash secret> <ipv6 0|1>
 //   ucode own.uc refresh            a current server and link list
 //   ucode own.uc undo               back to before the last change
+//   ucode own.uc other              another server for a VPN just added
 //
 // Kept in /etc/vpnhub-client/own.json (it holds the keys):
 //   { use, list: [{ id, kind, name, key, address, place, lines, url, ... }] }
@@ -49,6 +50,7 @@ function read_json(path, dflt) {
 	try { return json(t) ?? dflt; } catch (e) { return dflt; }
 }
 function write_json(path, v) {
+	system('mkdir -p ' + CONF);
 	writefile(path + '.tmp', '');
 	system('chmod 600 ' + q(path + '.tmp'));
 	writefile(path + '.tmp', sprintf('%J\n', v));
@@ -446,13 +448,13 @@ function nord_places() {
 }
 
 // The server NordVPN recommends in a city, or anywhere.
-function nord_server(city) {
+function nord_server(city, not) {
 	const r = fetch(NORD + '/v1/servers/recommendations?filters%5Bservers_technologies%5D%5Bidentifier%5D=wireguard_udp&limit=5' +
 		(city ? '&filters%5Bcountry_city_id%5D=' + city : ''));
 	for (let s in ((r.code == 200 ? parse(r.body) : null) ?? []))
 		for (let t in (s.technologies ?? []))
 			if (t.identifier == 'wireguard_udp') for (let m in (t.metadata ?? []))
-				if (m.name == 'public_key' && match(m.value ?? '', key_re) && match(s.station ?? '', host_re)) {
+				if (m.name == 'public_key' && s.station != not && match(m.value ?? '', key_re) && match(s.station ?? '', host_re)) {
 					const c = s.locations?.[0]?.country;
 					return { host: s.station, public_key: m.value, place: { id: '' + (city ?? c?.city?.id ?? ''), country: uc(c?.code ?? ''), country_name: c?.name ?? '', city: c?.city?.name ?? '' } };
 				}
@@ -461,22 +463,39 @@ function nord_server(city) {
 
 function place_of(p) { return { id: p.id, country: p.country, country_name: p.country_name, city: p.city }; }
 
+// The rest of the list, the closest to p first.
+function near(all, p) {
+	const far = (x) => {
+		const a = (x.lat ?? 0) - (p.lat ?? 0);
+		let b = (x.lon ?? 0) - (p.lon ?? 0);
+		if (b < 0) b = -b;
+		if (b > 180) b = 360 - b;
+		return a * a + b * b * 0.6;
+	};
+	return sort(filter(all, (x) => x.id != p.id), (x, y) => far(x) - far(y));
+}
+
+// Where Surfshark has nothing in the country itself.
+const NEXT_DOOR = { CN: 'HK', MO: 'HK' };
+
 const NO_LIST = '拿不到伺服器清單。這個網絡可能連不到服務商，可以改為導入它的 WireGuard 檔案。';
 
 // Puts v on the place [id]; without one, near this router or the quietest.
-function set_place(v, id) {
+// not: a server that did not answer.
+function set_place(v, id, not) {
 	if (v.kind == 'surfshark') {
 		const all = surfshark_places();
 		if (!all) return NO_LIST;
 		let l = id ? filter(all, (p) => p.id == id) : filter(all, (p) => p.country == region());
 		if (!length(l) && id) return '已沒有這個地點，請選另一個';
+		if (!length(l)) l = filter(all, (p) => p.country == NEXT_DOOR[region()]);
 		if (!length(l)) l = all;
-		const p = sort(l, (a, b) => a.load - b.load)[0];
+		const p = not ? near(all, filter(all, (p) => p.id == not)[0] ?? all[0])[0] : sort(l, (a, b) => a.load - b.load)[0];
 		v.place = place_of(p);
 		v.lines = [{ ...wg_line({ host: p.id, port: 51820, public_key: p.key, private_key: v.key, address: v.address }), name: null, tag: clean('Surfshark ' + p.city, 60) }];
 		return null;
 	}
-	const s = nord_server(id);
+	const s = nord_server(id, not);
 	if (!s) return id ? '這個城市暫時沒有伺服器，請選另一個' : NO_LIST;
 	if (s.place.country || !v.place) v.place = s.place;
 	v.lines = [{ ...wg_line({ host: s.host, port: 51820, public_key: s.public_key, private_key: v.key, address: ['10.5.0.2/32'] }), name: null, tag: clean('NordVPN ' + v.place.city, 60) }];
@@ -599,7 +618,7 @@ function op_vpn(method, a) {
 		write_json(OWN, o);
 		reply('200 OK', view(o));
 	}
-	if (read_json(RUN + '/import.json', {}).state == 'running' && run('pidof vpnhub-client').code == 0)
+	if (read_json(RUN + '/import.json', {}).state == 'running' && run('pgrep -f "vpnhub-client (own-try|import-safe)"').code == 0)
 		reply('409 Conflict', { error: '上一次更改還未完成，請稍等' });
 	if (a.remove != null) {
 		const was = active(o);
@@ -653,6 +672,25 @@ function refresh() {
 	if (sprintf('%J', v.lines) == was) return 1;
 	write_json(OWN, o);
 	return 0;
+}
+
+// A VPN just added gets a second server before its key is blamed. A place
+// that was picked stays.
+function other() {
+	let o = load();
+	const v = active(o), p = read_json(PREV, null);
+	if (!v?.key || !p || filter(p.own.list, (x) => x.id == v.id)[0]) return 1;
+	const host = v.lines[0].end.peers[0].address;
+	if (set_place(v, null, host) || v.lines[0].end.peers[0].address == host) return 1;
+	write_json(OWN, o);
+	return 0;
+}
+
+// WireGuard's own tools make private keys with these bits set; a key
+// without them that no server answers is most likely the public one.
+function looks_public(key) {
+	const k = b64(key ?? '');
+	return length(k) == 32 && !!((ord(k, 0) & 7) || (ord(k, 31) & 0xc0) != 0x40);
 }
 
 // The same shape as the hub's profile (gen/client.go), so that compose.uc
@@ -736,6 +774,8 @@ case 'vpn': {
 case 'profile': exit(profile(ARGV[1], ARGV[2], ARGV[3] == '1', ARGV[4], ARGV[5] == '1'));
 case 'refresh': exit(refresh());
 case 'undo': undo(); exit(0);
+case 'other': exit(other());
+case 'public-key': exit(looks_public(active(load())?.lines?.[0]?.end?.private_key) ? 0 : 1);
 case 'keep': unlink(PREV); exit(0);
 case 'about': exit(about());
 }

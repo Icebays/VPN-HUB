@@ -78,7 +78,7 @@ return view.extend({
 	/* ---- router: Wi-Fi, VPN, speed ---- */
 
 	router() {
-		return [ this.wifiCard(), kit.isServer() ? this.serverCard() : this.vpn.configured ? this.vpnCard() : null, this.speedCard() ];
+		return [ this.wifiCard(), kit.isServer() ? this.serverCard() : this.vpn.configured ? this.vpnCard() : this.noVpnCard(), this.speedCard() ];
 	},
 
 	wifiCard() {
@@ -126,6 +126,13 @@ return view.extend({
 		] : h('p.spinning', {}, '正在讀取'));
 	},
 
+	noVpnCard() {
+		return kit.card('VPN', [
+			h('p.vh-sub', {}, '未加入 VPN，裝置現在直接上網。可以用 VPN-HUB、Surfshark、NordVPN、WireGuard、OpenVPN 或分享連結。'),
+			h('a.btn.wide.primary', { href: kit.link('vpn') }, '加入 VPN')
+		]);
+	},
+
 	vpnCard() {
 		const s = this.vpn, v = kit.vpnState(s, this.exit());
 		return kit.card('VPN', [
@@ -156,7 +163,7 @@ return view.extend({
 			this.now, this.chart,
 			kit.row('今日用量', kit.bytes(t[0] + t[1])),
 			m.total ? kit.row('記憶體', '已用 ' + Math.round((1 - m.available / m.total) * 100) + '%') : null,
-			this.vpn.configured || kit.isServer() ? kit.row('已開機', kit.time(this.sys.uptime)) : h('a.vh-row', { href: kit.link('vpn') }, [ h('span', {}, '加入 VPN'), h('span.vh-val') ])
+			kit.row('已開機', kit.time(this.sys.uptime))
 		]);
 	},
 

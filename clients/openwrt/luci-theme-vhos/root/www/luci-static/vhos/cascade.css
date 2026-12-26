@@ -1003,6 +1003,8 @@ a.vh-row:hover .vh-val, .vh-go:hover .vh-val { color: var(--text); }
 .vh-beam .vh-beam-arm { transform-origin: 500px 500px; animation: vh-sweep 2.6s var(--ease) both; }
 .vh-beam .vh-beam-dot { fill: var(--beam); animation: vh-fade-in 1s both; }
 .vh-beam stop { stop-color: var(--beam); }
+/* Waits for the opening animation (opening.js). */
+.opening .vh-beam-arm, .opening .vh-login-card { animation-play-state: paused; }
 @keyframes vh-sweep { from { transform: rotate(-110deg); opacity: 0; } 25% { opacity: 1; } to { transform: rotate(-18deg); opacity: .75; } }
 .vh-login-card {
 	position: relative; width: min(390px, 100%); display: grid; gap: 16px; padding: 32px 30px 26px;

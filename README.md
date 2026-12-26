@@ -134,7 +134,7 @@
 ## v2.0.0 更新
 
 - **全新介面**：App、管理面板和 App 圖示改用海軍藍配色，跟隨系統深色 / 淺色模式；確認提示框不再用瀏覽器內置的對話框。
-- **連接動畫**：連接成功時波波撞冧磚牆，失敗就彈返開；iPhone 和 Android 都有震動回饋。App 和網頁開啟時用同一個開場動畫。
+- **連接動畫**：連接成功時波波撞冧磚牆，失敗就彈返開；iPhone 和 Android 都有震動回饋。App、伺服器面板、路由器網頁和首次設定頁開啟時用同一個開場動畫（網頁每個分頁播放一次）。
 - **App 首頁**：可選主機和線路；暫停期間都可以直接斷開。iOS 26 起用系統原生的 Liquid Glass 分頁列。
 - **管理面板**：用戶頁顯示每個用戶的在線狀態、正在用的協議、用量和現時上載 / 下載速度。
 - **路由器聯動**：在 App 內逐部裝置揀全局 / 分流 / 直連，以及自訂哪些網域一定經或一定不經 VPN。
@@ -585,7 +585,7 @@ UPX 壓縮的程式啟動時會先解壓到記憶體，比未壓縮版多用約 
 連續失敗的端口 / 協議自動回報伺服器換新。
 
 - **路由器網頁**：「VPN」頁查看和切換線路、加入 VPN、配對 App；「進階」有分流、多跳、DDNS 和設定。沒有加入 VPN 時不會顯示這些設定。
-- **路由器自己的 VPN**：不經 VPN-HUB 主機，直接加入 Surfshark（貼上私鑰）、NordVPN（貼上 access token）、WireGuard / OpenVPN 設定檔，或 vless、vmess、ss、hysteria2 等節點連結，可以加幾個再切換。連不上時會用回原本的。未用真的 Surfshark 和 NordVPN 帳戶測試。
+- **路由器自己的 VPN**：不經 VPN-HUB 主機，直接加入 Surfshark（貼上私鑰）、NordVPN（貼上 access token）、WireGuard / OpenVPN 設定檔，或 vless、vmess、ss、hysteria2 等節點連結，可以加幾個再切換。未加入 VPN 時，路由器網頁的選單和首頁都有「加入 VPN」；用 OpenWrt 原本的主題就在「服務 → VPN-HUB」。第一部伺服器沒有回應會自動改試另一部，仍然連不上會寫明原因並用回原本的。未用真的 Surfshark 和 NordVPN 帳戶測試。
 - **國內網站直連**：路由器偵測到自己在中國境內才可以開。在境外這個開關不能用，「國內網站」也會經 VPN；想個別網站直連，用網域規則。
 - **DDNS**：「設定」頁下方的「DDNS 動態域名」，服務商和伺服器版相同（見 [DDNS 動態域名](#ddns-動態域名)）。地址取自路由器的 WAN 介面（WAN 是內網地址時，經 WAN 介面向外查詢），不會誤報 VPN 伺服器的 IP；每 5 分鐘和 WAN 重新連線時檢查。指令：`vpnhub-client ddns`（狀態）、`vpnhub-client ddns update force`（立即更新）；設定存於 `uci show vpnhub_client.ddns`。
 - **vhOS 介面**：安裝時一併裝上（需要 OpenWrt 23.05 或更新）；不想用可加 `--no-theme`，或在「高級 → 系統 → 系統 → 語言與樣式」換回 Bootstrap。

@@ -356,6 +356,14 @@ def main():
     for p in (web / "static/passkey.html", web / "openpage.go", ROOT / "clients/openwrt/files/portal/index.html", ROOT / "clients/openwrt/luci-theme-vhos/root/usr/share/ucode/luci/template/themes/vhos/wordmark.ut"):
         replace(p, r'<svg class="word".*?</svg>', inline)
     write(ROOT / "clients/openwrt/luci-theme-vhos/root/www/luci-static/vhos/logo.svg", tab)
+    # The opening animation of the web pages.
+    js = (here / "opening.js").read_text()
+    ends = d7.bounds
+    for k, v in (("size", f"{num(s7[0])}, {num(s7[1])}"), ("dash", ", ".join(dash7)), ("dash_end", f"{num(ends[0])}, {num(ends[2])}"), ("mark", data(m7)), ("rest", data(o7))):
+        js = js.replace(f"/*{k}*/", v)
+    write(web / "static/opening.js", js)
+    write(ROOT / "clients/openwrt/luci-theme-vhos/root/www/luci-static/vhos/opening.js", js)
+    replace(ROOT / "clients/openwrt/files/portal/index.html", r'<script id="opening">.*?</script>', f'<script id="opening">\n{js}</script>')
     shot = Image.new("RGBA", (704, 220))
     for i, t in enumerate((LIGHT, DARK, ("#2A2A2E", "#FFFFFF", "#9A9A9A"))):
         shot.alpha_composite(png(icon(t, shape="tile") + ([] if i else desktop(200)[-1:]), 200), (10 + i * 242, 10))

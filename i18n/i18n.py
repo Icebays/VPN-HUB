@@ -196,7 +196,7 @@ def used():
             add(app, f, go_texts(read(f)))
     # The setup page: its own, and what the router may answer to it.
     html = re.sub(r"/\*i18n\*/.*?/\*end\*/", "", read(PORTAL), flags=re.S)
-    script = html[html.index("<script>") + 8 : html.index("</script>")]
+    script = html[html.index("<script>") + 8 : html.rindex("</script>")]
     body = html[html.index("<body>") : html.index("<script>")]
     body = re.sub(r"<select id=\"lang\".*?</select>", "", body, flags=re.S)
     add(page, PORTAL, [t.strip() for t in re.findall(r">([^<]+)<", body)] + re.findall(r'placeholder="([^"]*)"', body))

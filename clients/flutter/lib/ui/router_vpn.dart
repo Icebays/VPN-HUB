@@ -159,7 +159,7 @@ class VpnTrying extends StatelessWidget {
       children: [
         const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2)),
         const SizedBox(width: 12),
-        Expanded(child: Text(tr('路由器正在連接並測試，約半分鐘。'))),
+        Expanded(child: Text(tr('路由器正在連接並測試，最多約一分鐘。'))),
       ],
     ),
   );

@@ -377,7 +377,7 @@ class _RouterPageState extends State<RouterPage> {
       current: (v['place'] as Map?)?['id'] as String?,
       trying: () {
         setState(() => _working = true);
-        _say(tr('路由器正在連接並測試，約半分鐘。'));
+        _say(tr('路由器正在連接並測試，最多約一分鐘。'));
       },
     );
     if (!mounted) return;

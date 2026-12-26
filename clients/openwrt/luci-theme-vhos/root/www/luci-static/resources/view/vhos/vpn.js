@@ -143,7 +143,7 @@ return view.extend({
 
 	/* Sends the change and waits until the router has tried it. */
 	change(body, op) {
-		return kit.api(op || 'vpn', body).then(() => { kit.say('正在連接並測試，約半分鐘'); return kit.tried(); }).then(() => {
+		return kit.api(op || 'vpn', body).then(() => { kit.say('正在連接並測試，最多約一分鐘'); return kit.tried(); }).then(() => {
 			this.adding = false;
 			kit.say('已連接');
 			if (!kit.hasVpn()) return window.location.reload();
