@@ -158,7 +158,7 @@ return view.extend({
 			E('input', { 'id': 'vh-pass', 'class': 'cbi-input-text', 'type': 'password', 'placeholder': '密碼', 'autocomplete': 'new-password' })
 		]);
 		var place = E('select', { 'id': 'vh-place', 'class': 'cbi-input-select', 'aria-label': '地點', 'data-kind': '' });
-		var where = E('div', { 'style': 'margin-top:8px' }, [ E('label', { 'for': 'vh-place', 'style': 'margin-right:8px' }, '地點'), place ]);
+		var where = E('div', { 'style': 'margin-top:12px' }, [ E('label', { 'for': 'vh-place', 'style': 'display:block; margin-bottom:4px' }, '地點'), place ]);
 		var show = function() {
 			var k = kind.value, has = k == 'surfshark' || k == 'nordvpn';
 			where.style.display = has ? '' : 'none';
