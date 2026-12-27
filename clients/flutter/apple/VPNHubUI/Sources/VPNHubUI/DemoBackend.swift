@@ -9,7 +9,8 @@ public final class DemoBackend: Backend {
 
     private let mapData: Data?
     private var status: String
-    private var activeId = "hk"
+    /// `-active nrt`: the host in use.
+    private var activeId = UserDefaults.standard.string(forKey: "active") ?? "hk"
     private var selectedNode = "auto"
     private var settings: [String: Any] = [
         "desktop_mode": "proxy", "bypass_cn": true, "auto_report": true, "mixed_port": 2080,
@@ -64,6 +65,13 @@ public final class DemoBackend: Backend {
             ["time": now - 19 * 60_000, "text": "Hysteria2 的 UDP 端口逾時，已改用 VLESS-Reality", "warn": true],
             ["time": now - 47 * 60_000, "text": "已連接 香港 HKT", "warn": false],
         ]
+        // `-connectAfter 3`: connects by itself, to film it.
+        let wait = UserDefaults.standard.double(forKey: "connectAfter")
+        if wait > 0 {
+            DispatchQueue.main.asyncAfter(deadline: .now() + wait) { [weak self] in
+                Task { _ = try? await self?.answer("connect", nil) }
+            }
+        }
         if lateMe {
             DispatchQueue.main.asyncAfter(deadline: .now() + 4) { [weak self] in
                 self?.meKnown = true
@@ -354,6 +362,7 @@ public final class DemoBackend: Backend {
             push()
         case "connectionInfo":
             let on = status == "connected", away = hop && !hopExit.isEmpty
+            let host = activeId == "nrt" ? ("JP", "日本") : ("HK", "香港")
             func stop(_ kind: String, _ title: String, _ ip: String? = nil, _ country: String? = nil, _ place: String? = nil, leg: String? = nil, note: String? = nil) -> [String: Any] {
                 var r: [String: Any] = ["kind": kind, "title": title]
                 r["ip"] = ip
@@ -366,18 +375,18 @@ public final class DemoBackend: Backend {
             let first = on ? "sealed" : "plain"
             var path = [
                 stop("device", L("這部裝置"), "192.168.1.20", leg: first),
-                stop("network", L("本機網絡 IP"), "198.51.100.24", "TH", "泰國", leg: first, note: on ? "VLESS-Reality" : L("直連")),
+                stop("network", L("本機網絡 IP"), "198.51.100.24", restricted ? "CN" : "TH", restricted ? "中國" : "泰國", leg: first, note: on ? "VLESS-Reality" : L("直連")),
             ]
             let web = stop("web", L("互聯網"))
             if !on {
-                path += [web, stop("host", L("主機 IP"), "203.0.113.10", "HK", "香港")]
+                path += [web, stop("host", L("主機 IP"), "203.0.113.10", host.0, host.1)]
             } else if away {
                 path += [
                     stop("host", L("主機 IP"), "203.0.113.10", "HK", "香港", leg: "hop", note: L("多跳")),
                     stop("exit", L("出口 IP"), "192.0.2.77", "KR", "南韓", leg: "plain"), web,
                 ]
             } else {
-                path += [stop("host", L("主機和出口 IP"), "203.0.113.10", "HK", "香港", leg: "plain"), web]
+                path += [stop("host", L("主機和出口 IP"), "203.0.113.10", host.0, host.1, leg: "plain"), web]
             }
             var r: [String: Any] = ["path": path, "loading": false]
             if on {
