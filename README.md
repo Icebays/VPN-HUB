@@ -37,7 +37,11 @@
 </p>
 
 <!-- VIDEO 1 (ad-en.mp4): put the video link on its own line here, and delete the picture line below. -->
-<p align="center"><img src="docs/readme/en/film.jpg" width="100%" alt="VPN-HUB on Windows, Android, Mac, iPhone and iPad"></p>
+
+
+https://github.com/user-attachments/assets/932f23ae-5bf3-43b9-bffd-b7deb01d179f
+
+
 <!-- END VIDEO 1 -->
 
 ## What you get
