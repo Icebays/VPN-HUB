@@ -110,6 +110,7 @@ jobs:
           flutter-version: ${{ env.FLUTTER_VERSION }}
           cache: true
       - run: python3 ../../i18n/i18n.py check
+      - run: python3 ../../docs/readme/check.py
       - run: flutter pub get
       - run: flutter analyze
       - run: flutter test

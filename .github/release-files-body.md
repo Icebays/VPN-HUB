@@ -1,12 +1,12 @@
-這裏的檔案由安裝指令和管理面板「軟件更新」自動下載，**一般不用理會**。
+The install commands and the update buttons download these files by themselves. **You do not need them.** For the apps, go to [@TAG@](https://github.com/icebays/vpn-hub/releases/tag/@TAG@).
 
-要下載 App（客戶端），請到 [@TAG@](https://github.com/icebays/vpn-hub/releases/tag/@TAG@)。
+這裏的檔案由安裝指令和更新按鈕自動下載，**不用理會**。要下載 App，請到 [@TAG@](https://github.com/icebays/vpn-hub/releases/tag/@TAG@)。
 
-| 檔案 | 是甚麼 |
+这里的文件由安装命令和更新按钮自动下载，**不用理会**。要下载 App，请到 [@TAG@](https://github.com/icebays/vpn-hub/releases/tag/@TAG@)。
+
+| | |
 |---|---|
-| `VPN-HUB-Server-Linux-<CPU>.tar.gz` | Linux 伺服器程式（一行安裝指令、面板自動更新會下載） |
-| `VPN-HUB-OpenWrt-<CPU>.tar.gz` | 路由器安裝包，客戶端（全屋翻牆）和伺服器都在內，可離線安裝，內附 `使用方法.txt` |
-| `VPN-HUB-Client-OpenWrt-<CPU>.tar.gz` | 和上面一樣的檔案，給 v3.6.2 或之前的路由器自動更新用 |
-| `SHA256SUMS` | 所有檔案（包括 App）的 SHA-256 |
-
-路由器 CPU 對照：`x86_64` → amd64，`aarch64_` → arm64，`arm_cortex-a*` → armv7，`mipsel_` → mipsle-softfloat，`mips_` → mips-softfloat（在路由器執行 `. /etc/openwrt_release; echo $DISTRIB_ARCH` 查看）。
+| `VPN-HUB-Server-Linux-<CPU>.tar.gz` | Linux server · Linux 伺服器 · Linux 服务器 |
+| `VPN-HUB-OpenWrt-<CPU>.tar.gz` | OpenWrt router, client and server · OpenWrt 路由器，客戶端和伺服器 · OpenWrt 路由器，客户端和服务器 |
+| `VPN-HUB-Client-OpenWrt-<CPU>.tar.gz` | The same file under its old name · 同一個檔案，用舊檔名 · 同一个文件，用旧文件名 |
+| `SHA256SUMS` | SHA-256 |
