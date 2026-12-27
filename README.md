@@ -39,7 +39,11 @@
 <!-- VIDEO 1 (ad-en.mp4): put the video link on its own line here, and delete the picture line below. -->
 
 
-https://github.com/user-attachments/assets/932f23ae-5bf3-43b9-bffd-b7deb01d179f
+
+
+https://github.com/user-attachments/assets/1ea9e56a-46ee-4804-9e10-b5dd60461ec0
+
+
 
 
 <!-- END VIDEO 1 -->
@@ -109,7 +113,11 @@ docker run -d --name vpnhub --network host --cap-add NET_ADMIN --restart unless-
 3. Scan the code with the other phone and tap **Connect**.
 
 <!-- VIDEO 2 (setup-en.mp4): put the video link on its own line here, and delete the picture line below. -->
-<p align="center"><img src="docs/readme/en/tutorial.jpg" width="100%" alt="Set up VPN-HUB in six steps"></p>
+
+
+https://github.com/user-attachments/assets/c1c4d897-4aef-40b2-b44b-9987288a04ad
+
+
 <!-- END VIDEO 2 -->
 
 <a id="router"></a>
