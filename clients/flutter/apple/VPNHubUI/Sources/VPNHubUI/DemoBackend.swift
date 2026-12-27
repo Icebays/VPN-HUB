@@ -18,7 +18,7 @@ public final class DemoBackend: Backend {
     ]
     private var connectedSince: Double?
     private var events: [[String: Any]] = []
-    private var lanRouter = true
+    private var lanRouter = !UserDefaults.standard.bool(forKey: "noRouter")
     /// `-setup YES`: the router is new.
     private let setup = UserDefaults.standard.bool(forKey: "setup")
     /// `-routerMode server`: the router is a server.

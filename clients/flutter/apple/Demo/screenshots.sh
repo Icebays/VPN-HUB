@@ -143,16 +143,30 @@ duo_panels() { # sets outer and inner: the iPhone Duo's displays
 if [ "${ONLY:-}" = film ]; then
   iphone=$(find_sim '^ +iPhone [0-9]+ Pro \(' head)
   use "$iphone" || exit 1
-  for mode in dark light; do
-    shoot "film-cn-off-$mode" "$mode" stopped home small -restricted YES -active nrt
-    shoot "film-cn-on-$mode" "$mode" connected home small -restricted YES -active nrt
-    shoot "film-cn-status-$mode" "$mode" connected home small -restricted YES -active nrt -statusCard YES
-    shoot "film-hop-off-$mode" "$mode" stopped home small -hop YES
-    shoot "film-hop-status-$mode" "$mode" connected home small -hop YES -statusCard YES
-    film "cn-$mode" "$mode" 13 -status stopped -VPNHubDetent small -restricted YES -active nrt -connectAfter 4
-    film "hop-$mode" "$mode" 15 -status stopped -VPNHubDetent small -hop YES -connectAfter 4
-    film "opening-$mode" "$mode" 7 -status stopped -VPNHubDetent medium -opening play
-  done
+  # In English, with the sample names too. `-noRouter`: nothing but the map
+  # and the button on the home page.
+  lang=en
+  mode=light
+  cn=(-restricted YES -active nrt -store YES -noRouter YES)
+  hop=(-hop YES -store YES -noRouter YES)
+  shoot "film-cn-off" "$mode" stopped home small "${cn[@]}"
+  film "cn" "$mode" 13 -status stopped -VPNHubDetent small "${cn[@]}" -connectAfter 4
+  film "hop" "$mode" 15 -status stopped -VPNHubDetent small "${hop[@]}" -connectAfter 4
+  shoot "film-cn-on" "$mode" connected home small "${cn[@]}"
+  shoot "film-cn-status" "$mode" connected home small "${cn[@]}" -statusCard YES
+  shoot "film-hop-off" "$mode" stopped home small "${hop[@]}"
+  shoot "film-hop-on" "$mode" connected home small "${hop[@]}"
+  shoot "film-hop-status" "$mode" connected home small "${hop[@]}" -statusCard YES
+  shoot "film-exits" "$mode" connected home medium "${hop[@]}" -VPNHubSheet exits
+  shoot "film-lines" "$mode" connected home medium "${hop[@]}" -VPNHubSheet lines
+  shoot "film-profiles" "$mode" stopped profiles medium -store YES
+  shoot "film-server" "$mode" stopped manage medium -server s1 -store YES
+  shoot "film-user" "$mode" stopped manage medium -server s1 -user u1 -store YES
+  shoot "film-router" "$mode" stopped manage medium -router r1 -store YES
+  shoot "film-router-devices" "$mode" stopped manage medium -router r1 -routerSpot 0 -store YES
+  shoot "film-router-general" "$mode" stopped manage medium -router r1 -routerTab 1 -store YES
+  shoot "film-router-vpns" "$mode" stopped manage medium -router r1 -routerPage vpns -store YES
+  film "opening" "$mode" 7 -status stopped -VPNHubDetent small "${cn[@]}" -opening play
   done_with
   step "finished"
   exit 0
