@@ -37,7 +37,9 @@
 </p>
 
 <!-- VIDEO 1 (ad-tc.mp4): put the video link on its own line here, and delete the picture line below. -->
-<p align="center"><img src="docs/readme/zh-Hant/film.jpg" width="100%" alt="Windows、Android、Mac、iPhone 和 iPad 上的 VPN-HUB"></p>
+
+https://github.com/user-attachments/assets/22635bee-cc8c-49e9-954e-09c5157778f3
+
 <!-- END VIDEO 1 -->
 
 ## 有甚麼功能
@@ -105,7 +107,9 @@ docker run -d --name vpnhub --network host --cap-add NET_ADMIN --restart unless-
 3. 用對方的手機掃描二維碼，按「連接」。
 
 <!-- VIDEO 2 (setup-tc.mp4): put the video link on its own line here, and delete the picture line below. -->
-<p align="center"><img src="docs/readme/zh-Hant/tutorial.jpg" width="100%" alt="六步設定 VPN-HUB"></p>
+
+https://github.com/user-attachments/assets/cd6fb19f-6139-44c7-a946-6d9ce4aa00f5
+
 <!-- END VIDEO 2 -->
 
 <a id="router"></a>
