@@ -1057,6 +1057,17 @@ def own_vpn():
     rt('for i in 1 2; do ucode /usr/share/vpnhub-client/router.uc tick; echo 0 > /tmp/vpnhub-client/next; vpnhub-client check quiet; vpnhub-client update; done >/dev/null 2>&1')
     eq((current(), rt('pidof sing-box'), sharks()[-1]), ('Surfshark Hong Kong', pid, (True, False)), 'still there')
 
+    # The HTTPS test gets no answer at all, but pages come through the VPN: it
+    # stays, as on the hub, which makes no such test.
+    ns(WAN, 'nft', 'table inet mute { chain i { type filter hook input priority 0; tcp dport 8443 drop; }; }')
+    try:
+        vpn({'use': j['list'][-1]['id']})
+        eq(tried(), {'state': 'done', 'error': ''}, 'pages, but no HTTPS test')
+        eq((current(), surf()), ('Surfshark Hong Kong', True), 'pages, but no HTTPS test')
+    finally:
+        ns(WAN, 'nft', 'delete table inet mute')
+    assert '但經它打開網頁成功' in rt('tail -3 /etc/vpnhub-client/events')
+
     # A router without certificates cannot make the HTTPS test, but the VPN works.
     rt('mv /etc/ssl /etc/ssl.off')
     try:

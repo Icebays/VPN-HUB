@@ -184,13 +184,15 @@ delay() {
 	# page, no matter who signed for it, in full-size packets.
 	if ! grep -qi timeout "$RUN/delay.why" && [ "$(grep -c . "$RUN/lines.core" 2>/dev/null)" = 1 ]; then
 		for u in "$PROBE_URL" "$PLAIN_URL"; do
-			d=$(through 4 "$u" -k -H "X-Pad: $(printf '%2000s' | tr ' ' 0)" -w '%{time_total}') || continue
+			d=$(through 4 "$u" -k -H "$(padding)" -w '%{time_total}') || continue
 			echo "$d" | awk '{ printf "%d\n", $1 * 1000 + 1 }'
 			return
 		done
 	fi
 	echo "-"
 }
+# A header that fills more than one packet.
+padding() { echo "X-Pad: $(printf '%2000s' | tr ' ' 0)"; }
 # through <seconds> <url> [curl arguments]: fetched through the VPN.
 through() { t_m=$1 t_u=$2; shift 2; curl -sf -o /dev/null --noproxy "" -x http://127.0.0.1:2080 -m "$t_m" "$@" "$t_u"; }
 
@@ -375,6 +377,15 @@ own_again() {
 	try_lines "這個 VPN 連不到，請檢查金鑰、檔案或者連結"
 }
 
+# page_comes: the hub uses such an exit without any test of its own; so a VPN
+# through which a page comes back is kept here too, whatever the test said.
+page_comes() {
+	[ "$(watched data)" -gt 0 ] 2>/dev/null && through 6 "$PLAIN_URL" -H "$(padding)" || return 1
+	event info "VPN 的 HTTPS 測試不成功（$(cat "$RUN/delay.why" 2>/dev/null)），但經它打開網頁成功，繼續使用"
+	rm -f "$RUN/delay.why"
+	err=""
+}
+
 # own-try: own.uc has written another VPN; keep it if it works.
 cmd_own_try() {
 	import_state running ""
@@ -389,7 +400,7 @@ cmd_own_try() {
 		if unanswered && [ "$(watched got)" -gt 0 ] 2>/dev/null && ucode "$OWN_UC" smaller; then
 			own_again "伺服器有回應但上不到網，改用較小的封包（MTU 1280）再試"
 		fi
-		if unanswered && ucode "$OWN_UC" other; then
+		if unanswered && ! page_comes && ucode "$OWN_UC" other; then
 			own_again "這部伺服器用不到，改試另一部"
 		fi
 		[ -z "$err" ] || why_not
