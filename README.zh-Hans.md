@@ -18,8 +18,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/icebays/vpn-hub/releases/latest"><img src="https://img.shields.io/github/v/release/icebays/vpn-hub?style=flat-square&color=0f2466&label=版本" alt="最新版本"></a>
-  <a href="https://github.com/icebays/vpn-hub/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/icebays/vpn-hub/ci.yml?branch=main&style=flat-square&label=测试" alt="测试"></a>
+  <a href="https://github.com/icebays/vpn-hub/releases/latest"><img src="https://img.shields.io/github/v/release/icebays/vpn-hub?style=flat-square&color=0f2466&label=%E7%89%88%E6%9C%AC" alt="最新版本"></a>
 </p>
 
 <p align="center">
@@ -163,7 +162,7 @@ App 会自动选择，也可以自己选。
 
 ## 更多
 
-| | |
+| 页面 | 内容 |
 |---|---|
 | [使用说明](docs/guide.zh-Hans.md) | 全部选项和命令、DDNS、证书、多跳、从源码编译 |
 | [更新记录](CHANGELOG.md) | 每个版本的改动 |

@@ -4,7 +4,7 @@ The install commands and the update buttons download these files by themselves. 
 
 这里的文件由安装命令和更新按钮自动下载，**不用理会**。要下载 App，请到 [@TAG@](https://github.com/icebays/vpn-hub/releases/tag/@TAG@)。
 
-| | |
+| File · 檔案 · 文件 | |
 |---|---|
 | `VPN-HUB-Server-Linux-<CPU>.tar.gz` | Linux server · Linux 伺服器 · Linux 服务器 |
 | `VPN-HUB-OpenWrt-<CPU>.tar.gz` | OpenWrt router, client and server · OpenWrt 路由器，客戶端和伺服器 · OpenWrt 路由器，客户端和服务器 |

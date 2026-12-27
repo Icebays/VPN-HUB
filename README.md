@@ -19,7 +19,6 @@
 
 <p align="center">
   <a href="https://github.com/icebays/vpn-hub/releases/latest"><img src="https://img.shields.io/github/v/release/icebays/vpn-hub?style=flat-square&color=0f2466&label=version" alt="Latest version"></a>
-  <a href="https://github.com/icebays/vpn-hub/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/icebays/vpn-hub/ci.yml?branch=main&style=flat-square&label=tests" alt="Tests"></a>
 </p>
 
 <p align="center">
@@ -163,7 +162,7 @@ Other apps work too: Shadowrocket, Clash, sing-box, v2rayN and more can use the 
 
 ## More
 
-| | |
+| Page | What is in it |
 |---|---|
 | [Guide](docs/guide.md) | Every option and command, DDNS, certificates, Multi Hop, building from source |
 | [Changelog](CHANGELOG.md) | What changed in each version (Traditional Chinese) |

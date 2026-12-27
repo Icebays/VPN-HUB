@@ -26,7 +26,7 @@
 
 ## Download · 下載 · 下载
 
-| | |
+| Device · 裝置 · 设备 | App |
 |---|---|
 | Android | [VPN-HUB-Client-Android.apk](https://github.com/icebays/vpn-hub/releases/download/@TAG@/VPN-HUB-Client-Android.apk) |
 | Mac | [VPN-HUB-Client-macOS.dmg](https://github.com/icebays/vpn-hub/releases/download/@TAG@/VPN-HUB-Client-macOS.dmg) |
@@ -44,7 +44,7 @@ Find your processor with this command, then download the matching file. · 用�
 . /etc/openwrt_release; echo $DISTRIB_ARCH
 ```
 
-| `DISTRIB_ARCH` | |
+| `DISTRIB_ARCH` | File · 檔案 · 文件 |
 |---|---|
 | `x86_64` | [VPN-HUB-OpenWrt-amd64](https://github.com/icebays/vpn-hub/releases/download/files-@TAG@/VPN-HUB-OpenWrt-amd64.tar.gz) |
 | `aarch64_…` | [VPN-HUB-OpenWrt-arm64](https://github.com/icebays/vpn-hub/releases/download/files-@TAG@/VPN-HUB-OpenWrt-arm64.tar.gz) |
