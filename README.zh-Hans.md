@@ -37,7 +37,9 @@
 </p>
 
 <!-- VIDEO 1 (ad-sc.mp4): put the video link on its own line here, and delete the picture line below. -->
-<p align="center"><img src="docs/readme/zh-Hans/film.jpg" width="100%" alt="Windows、Android、Mac、iPhone 和 iPad 上的 VPN-HUB"></p>
+
+https://github.com/user-attachments/assets/86464278-c45d-459b-a58f-470bb1664dc1
+
 <!-- END VIDEO 1 -->
 
 ## 有什么功能
@@ -105,7 +107,9 @@ docker run -d --name vpnhub --network host --cap-add NET_ADMIN --restart unless-
 3. 用对方的手机扫描二维码，按“连接”。
 
 <!-- VIDEO 2 (setup-sc.mp4): put the video link on its own line here, and delete the picture line below. -->
-<p align="center"><img src="docs/readme/zh-Hans/tutorial.jpg" width="100%" alt="六步设置 VPN-HUB"></p>
+
+https://github.com/user-attachments/assets/ec882433-9e85-4865-abc3-40dfd248c7f1
+
 <!-- END VIDEO 2 -->
 
 <a id="router"></a>
