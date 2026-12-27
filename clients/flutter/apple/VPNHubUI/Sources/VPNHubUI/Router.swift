@@ -695,6 +695,7 @@ struct RouterMainView: View {
     private func condition(_ s: [String: Any]) -> (String, Color) {
         if s["enabled"] as? Bool == false { return (L("已關閉"), .secondary) }
         if s["running"] as? Bool != true { return (L("沒有運行"), .red) }
+        if s["trying"] as? Bool == true { return (L("測試中"), .orange) }
         return routerCondition((s["state"] as? [String: Any])?["condition"] as? String)
     }
 

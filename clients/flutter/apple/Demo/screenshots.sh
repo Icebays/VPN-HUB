@@ -4,7 +4,7 @@
 # xcodegen (brew install xcodegen). ONLY=duo: just the iPhone Duo shots
 # (needs Xcode 27.1 or later, and hinge or duoctl to open it). ONLY=store:
 # just the App Store screenshots of iPhone and iPad; ONLY=store-duo: those
-# of iPhone Duo.
+# of iPhone Duo. ONLY=film: material for the promotional films.
 set -euo pipefail
 cd "$(dirname "$0")"
 out=$(mkdir -p "${1:-out}" && cd "${1:-out}" && pwd)
@@ -110,6 +110,22 @@ shoot() { # name appearance status tab detent [extra args]; a failure skips the 
   step "ios-$1.png"
 }
 
+film() { # name appearance seconds [launch args]: a video of the app moving
+  w 300 xcrun simctl ui "$udid" appearance "$2" || true
+  w 300 xcrun simctl terminate "$udid" "$id" 2>/dev/null || true
+  rm -f "$out/film-$1.mp4"
+  xcrun simctl io "$udid" recordVideo --codec=h264 --force "$out/film-$1.mp4" >/dev/null 2>&1 &
+  local pid=$!
+  sleep 3
+  w 600 xcrun simctl launch "$udid" "$id" -tab home -AppleLanguages "($lang)" "${@:4}" >/dev/null || step "launch failed: film-$1"
+  sleep "$3"
+  # An interrupt ends the file properly.
+  kill -INT "$pid" 2>/dev/null || true
+  for _ in $(seq 40); do kill -0 "$pid" 2>/dev/null || break; sleep 0.5; done
+  kill -9 "$pid" 2>/dev/null || true
+  step "film-$1.mp4 $(wc -c < "$out/film-$1.mp4" 2>/dev/null)"
+}
+
 duo_panels() { # sets outer and inner: the iPhone Duo's displays
   # Its screens: simctl needs one named. The device's own panels are
   # display class 0 (the others are for capture and TV out): the larger
@@ -121,6 +137,40 @@ duo_panels() { # sets outer and inner: the iPhone Duo's displays
   outer=$(echo "$panels" | head -1 | cut -d' ' -f2)
   inner=$(echo "$panels" | tail -1 | cut -d' ' -f2)
 }
+
+# ONLY=film: pictures and videos for the promotional films: from China to
+# Tokyo, and from Bangkok by way of Hong Kong to Seoul.
+if [ "${ONLY:-}" = film ]; then
+  iphone=$(find_sim '^ +iPhone [0-9]+ Pro \(' head)
+  use "$iphone" || exit 1
+  # In English, with the sample names too. `-noRouter`: nothing but the map
+  # and the button on the home page.
+  lang=en
+  mode=light
+  cn=(-restricted YES -active nrt -store YES -noRouter YES)
+  hop=(-hop YES -store YES -noRouter YES)
+  shoot "film-cn-off" "$mode" stopped home small "${cn[@]}"
+  film "cn" "$mode" 13 -status stopped -VPNHubDetent small "${cn[@]}" -connectAfter 4
+  film "hop" "$mode" 15 -status stopped -VPNHubDetent small "${hop[@]}" -connectAfter 4
+  shoot "film-cn-on" "$mode" connected home small "${cn[@]}"
+  shoot "film-cn-status" "$mode" connected home small "${cn[@]}" -statusCard YES
+  shoot "film-hop-off" "$mode" stopped home small "${hop[@]}"
+  shoot "film-hop-on" "$mode" connected home small "${hop[@]}"
+  shoot "film-hop-status" "$mode" connected home small "${hop[@]}" -statusCard YES
+  shoot "film-exits" "$mode" connected home medium "${hop[@]}" -VPNHubSheet exits
+  shoot "film-lines" "$mode" connected home medium "${hop[@]}" -VPNHubSheet lines
+  shoot "film-profiles" "$mode" stopped profiles medium -store YES
+  shoot "film-server" "$mode" stopped manage medium -server s1 -store YES
+  shoot "film-user" "$mode" stopped manage medium -server s1 -user u1 -store YES
+  shoot "film-router" "$mode" stopped manage medium -router r1 -store YES
+  shoot "film-router-devices" "$mode" stopped manage medium -router r1 -routerSpot 0 -store YES
+  shoot "film-router-general" "$mode" stopped manage medium -router r1 -routerTab 1 -store YES
+  shoot "film-router-vpns" "$mode" stopped manage medium -router r1 -routerPage vpns -store YES
+  film "opening" "$mode" 7 -status stopped -VPNHubDetent small "${cn[@]}" -opening play
+  done_with
+  step "finished"
+  exit 0
+fi
 
 # ONLY=store: App Store screenshots at the sizes App Store Connect asks
 # for: iPhone 6.9" (Pro Max, 1320 x 2868) and iPad 13" (2064 x 2752),

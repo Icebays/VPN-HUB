@@ -818,7 +818,7 @@ def hub(cmd, check=True):
 
 
 def vc(*a, check=True):
-    return rt(f"VPNHUB_PROBE_URL={SITE} VPNHUB_LOCAL_PROBES=http://198.51.100.7/ VPNHUB_REGION_LOOKUP=http://198.51.100.7/trace "
+    return rt(f"VPNHUB_PROBE_URL={SITE} VPNHUB_PLAIN_URL=http://198.51.100.7/ VPNHUB_LOCAL_PROBES=http://198.51.100.7/ VPNHUB_REGION_LOOKUP=http://198.51.100.7/trace "
               f"VPNHUB_SURFSHARK_API=http://198.51.100.7 vpnhub-client {' '.join(a)}", check=check)
 
 
@@ -986,11 +986,20 @@ def own_vpn():
     # Someone else's key: back to the one before.
     key = re.search(r'PrivateKey = (\S+)', wg)[1]
     vpn({'add': {'text': wg.replace(key, 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA='), 'name': 'Wrong'}})
+    eq(json.loads(vc('status --json'))['trying'], True, 'not called connected while it is tried')
     j = tried()
+    eq(json.loads(vc('status --json'))['trying'], False, 'tried')
     eq((j['state'], '已還原' in j['error']), ('failed', True), 'wrong key')
     wait(lambda: current() == 'Office' and surf(), 30, 'the VPN before')
     v = vpn(None, '200')
-    eq([x['name'] for x in v['list']], ['My links', 'Home WG', 'Office'], 'what is kept')
+    eq([(x['name'], x['active'], bool(x['failed'])) for x in v['list']],
+       [('My links', False, False), ('Home WG', False, False), ('Office', True, False), ('Wrong', False, True)], 'what is kept')
+    eq(v['list'][3]['failed'] + '，已還原之前的 VPN', j['error'], 'and why')
+    # The server still sends to the connection of the right key before it.
+    assert '沒有回應這組金鑰' in j['error'], j
+    vpn({'use': v['list'][3]['id']})
+    eq(tried()['state'], 'failed', 'once more')
+    eq([x['name'] for x in vpn(None, '200')['list'] if x['active']], ['Office'], 'the VPN before')
 
     # Surfshark: near this router, or the place picked.
     pub = re.search(r'PublicKey = (\S+)', wg)[1]
@@ -1026,12 +1035,15 @@ def own_vpn():
     vpn({'add': {'kind': 'surfshark', 'text': known[0]}})
     j = tried()
     assert '有回應，但經它上不到網' in j['error'], j
+    sharks = lambda: [(x['active'], bool(x['failed'])) for x in vpn(None, '200')['list'] if x['kind'] == 'surfshark']
+    eq(sharks(), [(False, True)] * 3, 'the three keys that did not work')
 
     # The broadband loses big packets without a word.
     sh('docker', 'exec', '-i', WAN, 'sh', '-c', serve, inp=json.dumps(srv).encode())
     ns(WAN, 'nft', 'table inet narrow { chain i { type filter hook prerouting priority -400; udp dport 51820 udp length > 1430 drop; }; chain o { type filter hook output priority 0; udp sport 51820 udp length > 1430 drop; }; }')
     j = vpn({'add': {'kind': 'surfshark', 'text': known[0], 'place': '203.0.113.9'}})
     eq(tried(), {'state': 'done', 'error': ''}, 'Surfshark over a narrow line')
+    eq(sharks(), [(False, True)] * 2 + [(True, False)], 'in place of the one that did not work')
     eq(json.loads(rt('cat /tmp/vpnhub-client/run.json'))['endpoints'][0]['mtu'], 1280, 'smaller packets')
     eq(surf(), True, 'Surfshark over a narrow line')
     ns(WAN, 'nft', 'delete table inet narrow')
@@ -1040,6 +1052,40 @@ def own_vpn():
     j = vpn({'add': {'kind': 'surfshark', 'text': known[0]}})
     eq(tried(), {'state': 'done', 'error': ''}, 'Surfshark')
     eq((current(), surf()), ('Surfshark Hong Kong', True), 'Surfshark')
+    # It stays through what cron does.
+    pid = rt('pidof sing-box')
+    rt('for i in 1 2; do ucode /usr/share/vpnhub-client/router.uc tick; echo 0 > /tmp/vpnhub-client/next; vpnhub-client check quiet; vpnhub-client update; done >/dev/null 2>&1')
+    eq((current(), rt('pidof sing-box'), sharks()[-1]), ('Surfshark Hong Kong', pid, (True, False)), 'still there')
+
+    # The HTTPS test gets no answer at all, but pages come through the VPN: it
+    # stays, as on the hub, which makes no such test.
+    ns(WAN, 'nft', 'table inet mute { chain i { type filter hook input priority 0; tcp dport 8443 drop; }; }')
+    try:
+        vpn({'use': j['list'][-1]['id']})
+        eq(tried(), {'state': 'done', 'error': ''}, 'pages, but no HTTPS test')
+        eq((current(), surf()), ('Surfshark Hong Kong', True), 'pages, but no HTTPS test')
+    finally:
+        ns(WAN, 'nft', 'delete table inet mute')
+    assert '但經它打開網頁成功' in rt('tail -3 /etc/vpnhub-client/events')
+
+    # A router without certificates cannot make the HTTPS test, but the VPN works.
+    rt('mv /etc/ssl /etc/ssl.off')
+    try:
+        vpn({'use': j['list'][-1]['id']})
+        eq(tried(), {'state': 'done', 'error': ''}, 'without certificates')
+        eq((current(), surf(), json.loads(vc('status --json'))['state']['condition']), ('Surfshark Hong Kong', True, 'normal'), 'without certificates')
+        eq(json.loads(rt('cat /tmp/vpnhub-client/run.json'))['certificate'], {'store': 'mozilla'}, "the core's own list")
+    finally:
+        rt('mv /etc/ssl.off /etc/ssl')
+
+    # No room on the flash: the list stays as it was.
+    before = rt('cat /etc/vpnhub-client/own.json')
+    rt('mkdir -p /tmp/keepconf; cp -a /etc/vpnhub-client/. /tmp/keepconf/; mount -t tmpfs -o size=64k tmpfs /etc/vpnhub-client; cp -a /tmp/keepconf/own.json /etc/vpnhub-client/; dd if=/dev/zero of=/etc/vpnhub-client/fill bs=4k 2>/dev/null; true')
+    try:
+        assert '空間' in vpn({'use': v['list'][2]['id']}, '507')['error']
+        eq(rt('cat /etc/vpnhub-client/own.json'), before, 'the list on a full router')
+    finally:
+        rt('umount /etc/vpnhub-client')
     vpn({'use': v['list'][2]['id']})
     eq(tried()['state'], 'done', 'back to the file')
     vpn({'remove': j['list'][-1]['id']}, '200')
@@ -1061,8 +1107,9 @@ def own_vpn():
     eq(tried()['state'], 'done', 'another one')
     eq(current(), 'Home WG', 'another one')
     b = good('backup')
-    eq(len(b['client']['own']['list']), 3, 'in the backup')
-    for x in v['list']:
+    have = vpn(None, '200')['list']
+    eq(len(b['client']['own']['list']), len(have), 'in the backup')
+    for x in have:
         vpn({'remove': x['id']}, '200')
     wait(lambda: not rt('pidof sing-box', check=False).strip() and online(), 20, 'the internet without a VPN')
     eq(json.loads(vc('status --json'))['configured'], False, 'none left')
@@ -1205,6 +1252,16 @@ def through_the_hub():
     u = update()
     eq((u['current'], u['error']), (version, ''), 'updated')
     wait(lambda: current() and surf(), 40, 'the VPN after it')
+
+    # The button of the web pages: rpcd runs it, with a umask of its own.
+    rt('echo v3.0.0 > /usr/share/vpnhub-client/version')
+    rt('''ubus call file exec '{"command":"/usr/bin/vpnhub-client","params":["upgrade","now"]}' ''')
+    wait(lambda: json.loads(vc('upgrade state'))['state'] == 'idle', 240, 'the update')
+    eq(json.loads(vc('upgrade state'))['current'], version, 'updated from the web pages')
+    served = rt('''cd /www; for f in $(find luci-static -path '*vhos*' -type f; find luci-static -path '*vpnhub*' -type f); do
+        echo "$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1/$f") $f"; done''').splitlines()
+    eq((len(served) > 25, [x for x in served if not x.startswith('200 ')]), (True, []), 'the web server hands out every file')
+    wait(lambda: current() and surf(), 40, 'the VPN after that')
 
     hub(f'printf x >> {at}/VPN-HUB-OpenWrt-amd64.tar.gz')
     u = update()

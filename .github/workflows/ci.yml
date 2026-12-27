@@ -110,6 +110,7 @@ jobs:
           flutter-version: ${{ env.FLUTTER_VERSION }}
           cache: true
       - run: python3 ../../i18n/i18n.py check
+      - run: python3 ../../docs/readme/check.py
       - run: flutter pub get
       - run: flutter analyze
       - run: flutter test
@@ -178,6 +179,43 @@ jobs:
           name: apple-screenshots
           path: |
             apple-shots/*.png
+            apple-shots/log.txt
+          if-no-files-found: ignore
+
+  # Material for the promotional films, only when a commit asks for it.
+  film:
+    name: Promotional film material (iPhone simulator)
+    if: github.event_name == 'push' && contains(github.event.head_commit.message, '[film]')
+    runs-on: macos-26
+    timeout-minutes: 45
+    steps:
+      # This repository uses SHA-256 object IDs, which actions/checkout
+      # does not support yet, so check out with plain git.
+      - name: Checkout
+        shell: bash
+        working-directory: .
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          git init -q --object-format=sha256 .
+          git remote add origin "https://github.com/${GITHUB_REPOSITORY}.git"
+          auth="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$TOKEN" | base64 | tr -d '\n')"
+          git -c http.extraheader="$auth" fetch -q --depth 1 origin "${GITHUB_SHA}"
+          git checkout -q --detach FETCH_HEAD
+      - run: clients/flutter/apple/select-xcode.sh
+      - run: brew install xcodegen
+      - run: clients/flutter/apple/Demo/screenshots.sh "$PWD/apple-shots"
+        env:
+          ONLY: film
+        # Stop this step, not the job, so the shots and log still upload.
+        timeout-minutes: 40
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: film-material
+          path: |
+            apple-shots/*.png
+            apple-shots/*.mp4
             apple-shots/log.txt
           if-no-files-found: ignore
 

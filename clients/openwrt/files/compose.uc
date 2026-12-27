@@ -29,7 +29,7 @@
 //
 //   ucode compose.uc <hub profile> <output> [quiet]
 
-import { readfile, writefile } from 'fs';
+import { readfile, writefile, lsdir, stat } from 'fs';
 import { cursor } from 'uci';
 
 const src = ARGV[0], out = ARGV[1];
@@ -260,6 +260,11 @@ if (length(around)) for (let i in as_list(profile.inbounds)) if (i.type == 'tun'
 
 profile.inbounds = [...as_list(profile.inbounds), { type: 'mixed', tag: 'around', listen: '127.0.0.1', listen_port: 2082 }];
 splice(rules, 0, 0, { inbound: ['around'], action: 'route', outbound: direct_tag });
+
+// No certificates on this router: the core's own list.
+let have_ca = false;
+for (let f in [...map(lsdir('/etc/ssl/certs') ?? [], (n) => '/etc/ssl/certs/' + n), '/etc/ssl/cert.pem']) if (stat(f)?.size > 0) have_ca = true;
+if (!have_ca) profile.certificate ??= { store: 'mozilla' };
 
 writefile(out, sprintf('%.J\n', profile));
 print(sprintf('%d device rule(s), %d direct, %d proxy and %d hop target(s)%s\n',

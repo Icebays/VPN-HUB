@@ -15,6 +15,8 @@ struct RouterVpnItem: Identifiable, Equatable {
     /// It has places to choose from.
     var places: Bool
     var place: HopExitItem?
+    /// It did not work the last time it was tried.
+    var failed: Bool
 
     init?(_ any: Any?) {
         guard let d = any as? [String: Any], let i = d["id"] as? String else { return nil }
@@ -25,6 +27,7 @@ struct RouterVpnItem: Identifiable, Equatable {
         active = d["active"] as? Bool ?? false
         places = d["places"] as? Bool ?? false
         place = HopExitItem.one(d["place"])
+        failed = !(d["failed"] as? String ?? "").isEmpty
     }
 
     var kindLabel: String {
@@ -36,6 +39,7 @@ struct RouterVpnItem: Identifiable, Equatable {
         if kindLabel != name { l.append(kindLabel) }
         if let place { l.append(place.label) }
         if lines > 1 { l.append(L("\(lines) 條線路")) }
+        if failed { l.append(L("上次連不到")) }
         return l.filter { !$0.isEmpty }.joined(separator: "  ")
     }
 }
@@ -101,7 +105,7 @@ struct RouterVpnView: View {
             .disabled(task.busy)
         }
         .onAppear { if list == nil { task.run { try await load() } } }
-        .sheet(isPresented: $adding) {
+        .sheet(isPresented: $adding, onDismiss: { Task { try? await load() } }) {
             AddVpnSheet(routerID: routerID) { task.run { try await load() } }
                 .environmentObject(model)
         }
@@ -167,7 +171,13 @@ struct RouterVpnView: View {
         task.run {
             trying = true
             defer { trying = false }
-            try await model.changeVpn(routerID, body)
+            do {
+                try await model.changeVpn(routerID, body)
+            } catch {
+                // What did not work is in the list, marked.
+                try? await load()
+                throw error
+            }
             model.say(done)
             try await load()
         }

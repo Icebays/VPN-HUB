@@ -1467,4 +1467,8 @@ DHCP 開始地址要小過結束地址	DHCP 起始地址要小于结束地址	DH
 路由器名稱只可以用英文字母、數字和連字號	路由器名称只可以用英文字母、数字和连字符	路由器名稱淨係可以用英文字母、數字同連字號	The router's name can only have letters, digits and hyphens
 按時間表重新啟動	按时间表重新启动	按時間表重新啟動	Scheduled restart
 路由器約兩分鐘後恢復	路由器约两分钟后恢复	路由器大約兩分鐘後恢復	The router is back in about two minutes
+測試中	测试中	測試緊	Testing
+上次連不到	上次连不上	上次連唔到	Did not connect last time
+路由器的儲存空間不足，儲存不到。請先移除不需要的套件	路由器的存储空间不足，无法保存。请先移除不需要的软件包	路由器嘅儲存空間唔夠，儲存唔到。請先移除唔需要嘅套件	The router is out of storage, so this was not saved. Remove packages you do not need first
+VPN 已連上，但經它查不到網址（DNS），請換一個地點再試	VPN 已连上，但通过它查不到网址（DNS），请换一个地点再试	VPN 已經連到，但經佢查唔到網址（DNS），請換過個地點再試	The VPN is connected, but names cannot be looked up through it (DNS). Try another place
 """#

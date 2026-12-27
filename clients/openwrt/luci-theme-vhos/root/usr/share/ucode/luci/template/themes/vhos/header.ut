@@ -10,6 +10,7 @@
 {%
 	import { getuid, getspnam } from 'luci.core';
 	import { cursor } from 'uci';
+	import { readfile } from 'fs';
 
 	const boardinfo = ubus.call('system', 'board');
 	const hostname = striptags(boardinfo?.hostname ?? '?');
@@ -19,6 +20,9 @@
 	/* No subscription: nothing about a VPN is shown, until one is added. */
 	const mode = cursor().get('vpnhub_client', 'main', 'mode') ?? 'client';
 	const vpn = mode != 'server' && (length(cursor().get('vpnhub_client', 'main', 'sub_url') ?? '') > 0 || cursor().get('vpnhub_client', 'main', 'source') == 'own');
+
+	/* A browser keeps the style sheet: a new release has a new address. */
+	const release = replace(trim(readfile('/usr/share/vpnhub-client/version') ?? ''), /[^0-9A-Za-z.]/g, '') || '0';
 
 	http.prepare_content('text/html; charset=UTF-8');
 -%}
@@ -41,8 +45,8 @@
 		<meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)">
 		<meta name="theme-color" content="#F1F3F8" media="(prefers-color-scheme: light)">
 		<link rel="preload" href="{{ media }}/fonts/barlow-sc-500.woff2" as="font" type="font/woff2" crossorigin>
-		<link rel="stylesheet" href="{{ media }}/cascade.css?v=2.0.0">
-		<script src="{{ media }}/opening.js"></script>
+		<link rel="stylesheet" href="{{ media }}/cascade.css?v={{ release }}">
+		<script src="{{ media }}/opening.js?v={{ release }}"></script>
 		<link rel="icon" href="{{ media }}/logo.svg" sizes="any">
 		<link rel="apple-touch-icon" href="{{ media }}/logo.svg">
 		{% if (node?.css): %}

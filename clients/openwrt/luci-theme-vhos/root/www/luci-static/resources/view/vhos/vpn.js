@@ -27,7 +27,9 @@ return view.extend({
 		/* asks the server, which may be slow: the page does not wait for it */
 		if (this.d[0].configured) kit.api('hop').then(j => { this.hop = this.d[1] = j; this.draw(); }).catch(() => {});
 		kit.every(8, () => kit.api('status').then(s => {
+			const tried = this.d[0].trying && !s.trying;
 			this.d[0] = s;
+			if (tried) return this.refresh();
 			if (!this.box.contains(document.activeElement) || document.activeElement.tagName == 'BUTTON') this.draw();
 		}));
 		return this.box;
@@ -80,12 +82,9 @@ return view.extend({
 		]);
 	},
 
-	/* One server at a place of the person's choice, or a list of lines. */
-	where(s) {
-		const v = s.source == 'own' ? s.vpn : null;
-		if (!v || !v.places) return ((s.state || {}).nodes || []).length > 1 || !v ? this.lines(s) : null;
-		const box = h('div'), l = kit.line(s);
-		const list = () => kit.api('vpn', { places: v.id }).then(j => {
+	/* The places of a VPN, to move it to one of them. */
+	places(v, box) {
+		return kit.api('vpn', { places: v.id }).then(j => {
 			const find = kit.input('', { type: 'search', placeholder: '搜尋國家或城市', 'aria-label': '搜尋國家或城市' });
 			const ul = h('ul.vh-list.pick.vh-scroll', { role: 'radiogroup', 'aria-label': '地點' });
 			const all = j.places.map(p => ({ p, name: kit.place(p), key: (kit.place(p) + ' ' + p.country_name + ' ' + p.country).toLowerCase() }))
@@ -104,14 +103,21 @@ return view.extend({
 			this.adding = true;
 			box.replaceChildren(h('div.vh-form', {}, find), ul, kit.button('取消', () => { this.adding = false; this.draw(); }, 'wide'));
 		});
-		box.append(kit.button('更換地點', list, 'wide'));
+	},
+
+	/* One server at a place of the person's choice, or a list of lines. */
+	where(s) {
+		const v = s.source == 'own' ? s.vpn : null;
+		if (!v || !v.places) return ((s.state || {}).nodes || []).length > 1 || !v ? this.lines(s) : null;
+		const box = h('div'), l = kit.line(s);
+		box.append(kit.button('更換地點', () => this.places(v, box), 'wide'));
 		return kit.card('地點', [ h('div.vh-state', {}, kit.place(v.place) || v.name), h('p.vh-sub', {}, KIND[v.kind] + (l && l.delay != null ? '，' + l.delay + ' 毫秒' : '')), box ]);
 	},
 
 	/* Every VPN of this router; one is in use. */
 	vpns(s) {
 		const o = this.own, all = (o.hub ? [ { id: 'hub', name: 'VPN-HUB', detail: o.hub, active: o.source == 'hub' } ] : [])
-			.concat(o.list.map(v => ({ id: v.id, name: v.name, active: v.active, detail: [ KIND[v.kind] == v.name ? '' : KIND[v.kind], kit.place(v.place), v.lines > 1 ? v.lines + ' 條線路' : '' ].filter(x => x).join('，') })));
+			.concat(o.list.map(v => ({ id: v.id, name: v.name, active: v.active, failed: v.failed, places: v.places, detail: [ KIND[v.kind] == v.name ? '' : KIND[v.kind], kit.place(v.place), v.lines > 1 ? v.lines + ' 條線路' : '' ].filter(x => x).join('，') })));
 		const box = h('div');
 		const open = () => { this.adding = true; box.replaceChildren(...this.form(s)); };
 		if (!s.configured && !all.length) {
@@ -121,13 +127,13 @@ return view.extend({
 		box.append(kit.button('加入另一個 VPN', open, 'wide'));
 		return kit.card('這部路由器的 VPN', [
 			h('ul.vh-list.pick', { role: 'radiogroup', 'aria-label': '用哪個 VPN' }, all.map(v => {
-				const b = h('button', { type: 'button', role: 'radio', 'aria-checked': v.active }, h('span', {}, [ h('b', {}, v.name), h('small', {}, v.detail) ]));
+				const b = h('button', { type: 'button', role: 'radio', 'aria-checked': v.active }, h('span', {}, [ h('b', {}, v.name), h('small', {}, v.detail), v.failed ? h('small.vh-failed', {}, '上次連不到：' + v.failed.split('。')[0]) : null ].filter(x => x)));
 				b.addEventListener('click', () => {
 					if (v.active) return;
 					b.classList.add('wait');
-					this.change({ use: v.id }).catch(e => { b.classList.remove('wait'); kit.fail(e); });
+					this.change({ use: v.id }).catch(e => { kit.fail(e); return this.refresh(); });
 				});
-				return h('li.vh-with', {}, [ b, h('button.vh-del', { type: 'button', 'aria-label': '移除 ' + v.name, on: { click: () => this.remove(v) } }, '移除') ]);
+				return h('li.vh-with', {}, [ b, v.failed && v.places ? h('button.vh-del', { type: 'button', on: { click: () => this.places(v, box).catch(e => kit.fail(e)) } }, '換地點') : null, h('button.vh-del', { type: 'button', 'aria-label': '移除 ' + v.name, on: { click: () => this.remove(v) } }, '移除') ].filter(x => x));
 			})),
 			h('a.vh-row', { href: L.url('admin/services/vpnhub-client/overview') }, [ h('span', {}, '配對手機 App'), h('span.vh-val', {}, s.paired_devices ? s.paired_devices + ' 部' : '未配對') ]),
 			o.source == 'hub' ? kit.button('更新訂閱', () => kit.api('update', {}).then(() => { kit.say('正在更新'); return this.refresh(6000); }), 'wide') : null,
@@ -158,7 +164,7 @@ return view.extend({
 			out.replaceChildren(...this.fields(k));
 		};
 		list.append(...ADD.map(([ k, name, detail ]) => h('li', {}, h('button', { type: 'button', role: 'radio', 'aria-checked': false, on: { click: () => pick(k) } }, h('span', {}, [ h('b', {}, name), h('small', {}, detail) ])))));
-		return [ list, out, s.configured ? kit.button('取消', () => { this.adding = false; this.draw(); }, 'wide') : null ].filter(x => x);
+		return [ list, out, s.configured || this.own.list.length ? kit.button('取消', () => { this.adding = false; this.refresh(); }, 'wide') : null ].filter(x => x);
 	},
 
 	fields(k) {
