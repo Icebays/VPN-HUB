@@ -26,6 +26,11 @@ class AppDelegate: FlutterAppDelegate {
     let e = FlutterEngine(name: "vpnhub", project: nil, allowHeadlessExecution: true)
     e.run(withEntrypoint: "nativeMain")
     RegisterGeneratedPlugins(registry: e)
+    // TestFlight: the VPN is a system extension, as on the iPhone
+    // (macos/scripts/setup_packet_tunnel.rb). The DMG runs sing-box itself.
+    #if PACKET_TUNNEL
+    VpnCorePlugin.register(with: e.registrar(forPlugin: "VpnCorePlugin"))
+    #endif
     return e
   }()
 

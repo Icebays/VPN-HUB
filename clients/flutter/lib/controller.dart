@@ -347,7 +347,7 @@ class AppController extends ChangeNotifier {
     _updateTimer = Timer(_updateUntil!.difference(DateTime.now()) + const Duration(seconds: 1), () => unawaited(_checkVersion()));
   }
 
-  /// iPhone: tells what the tunnel noted when it last ended on its own.
+  /// iPhone, Mac: tells what the tunnel noted when it last ended on its own.
   Future<void> _noteDeaths() async {
     final text = await ChannelCore.deaths();
     if (text == null) return;
@@ -370,7 +370,7 @@ class AppController extends ChangeNotifier {
             final why = crash.isNotEmpty
                 ? tr('核心錯誤：{}', [crash])
                 : (d['reason'] as num).toInt() == 17
-                ? tr('iPhone 系統停止了 VPN')
+                ? tr('系統停止了 VPN')
                 : tr('原因不明');
             return tr('{}。{}；運行了 {} 分鐘，記憶體 {} MB（最高 {} MB）。', [head, why, d['minutes'], d['mem'], d['peak']]);
           }(),

@@ -10,7 +10,7 @@ import '../i18n.dart';
 /// Runs the sing-box core on the current platform.
 abstract class VpnCore {
   factory VpnCore() {
-    if (Platform.isAndroid || Platform.isIOS) return ChannelCore();
+    if (Platform.isAndroid || Platform.isIOS || ChannelCore.macTunnel) return ChannelCore();
     return DesktopCore();
   }
 
@@ -35,8 +35,9 @@ abstract class VpnCore {
   Future<void> pause({DateTime? until, List<String> routerHosts = const []});
 }
 
-/// Android (VpnService) and iOS (NetworkExtension) are implemented natively:
-/// both run sing-box with a local SOCKS inbound and feed it packets from the
+/// Android (VpnService), iOS and the Mac app from TestFlight (both
+/// NetworkExtension) are implemented natively:
+/// they run sing-box with a local SOCKS inbound and feed it packets from the
 /// TUN device with hev-socks5-tunnel; this side only passes the profile.
 class ChannelCore implements VpnCore {
   ChannelCore() {
@@ -57,13 +58,21 @@ class ChannelCore implements VpnCore {
         .catchError((_) {});
   }
 
-  /// `system:<code>`: iOS ended the tunnel, `start:<code>`: it did not come
-  /// up; iOS does not say why.
+  /// `system:<code>`: iOS or macOS ended the tunnel, `start:<code>`: it did
+  /// not come up; they do not say why.
   static String errorText(String e) => switch (e.split(':')) {
-    ['system', final code] => tr('VPN 意外停止（iPhone 系統代號 {}），會自動重新連接。', [code]),
-    ['start', final code] => tr('VPN 啟動失敗（iPhone 系統代號 {}），請再試一次。', [code]),
+    ['system', final code] => tr('VPN 意外停止（系統代號 {}），會自動重新連接。', [code]),
+    ['start', final code] => tr('VPN 啟動失敗（系統代號 {}），請再試一次。', [code]),
     _ => trAny(e),
   };
+
+  /// The Mac app from TestFlight carries the iPhone app's packet tunnel; the
+  /// one in the DMG has none and runs the sing-box binary (DesktopCore).
+  static final macTunnel = Platform.isMacOS && Directory('${File(Platform.resolvedExecutable).parent.path}/../PlugIns/PacketTunnel.appex').existsSync();
+
+  /// Runs and updates the way Apple's stores have it: iPhone, and the Mac
+  /// app from TestFlight.
+  static final apple = Platform.isIOS || macTunnel;
 
   static const _method = MethodChannel('vpnhub/core');
   static const _events = EventChannel('vpnhub/core/status');
@@ -77,10 +86,10 @@ class ChannelCore implements VpnCore {
     if (Platform.isAndroid) _method.invokeMethod('language', {'code': code}).ignore();
   }
 
-  /// iPhone: Cloudflare's trace, asked around the tunnel; null elsewhere
+  /// iPhone, Mac: Cloudflare's trace, asked around the tunnel; null elsewhere
   /// or without an answer.
   static Future<String?> directTrace() async {
-    if (!Platform.isIOS) return null;
+    if (!apple) return null;
     try {
       return await _method.invokeMethod<String>('directTrace').timeout(const Duration(seconds: 12));
     } catch (_) {
@@ -91,10 +100,10 @@ class ChannelCore implements VpnCore {
   /// Android: has the system install the APK at [path] (it asks first).
   static Future<void> install(String path) => _method.invokeMethod<void>('install', {'path': path});
 
-  /// iPhone: what the tunnel noted about runs that ended on their own,
+  /// iPhone, Mac: what the tunnel noted about runs that ended on their own,
   /// told once (JSON; see TunnelDiary in PacketTunnelProvider.swift).
   static Future<String?> deaths() async {
-    if (!Platform.isIOS) return null;
+    if (!apple) return null;
     try {
       return await _method.invokeMethod<String>('deaths');
     } catch (_) {
@@ -108,7 +117,7 @@ class ChannelCore implements VpnCore {
   }
 
   @override
-  String get platform => Platform.isAndroid ? 'android' : 'ios';
+  String get platform => Platform.isAndroid ? 'android' : (Platform.isIOS ? 'ios' : 'macos');
 
   @override
   String profileMode(AppSettings s) => 'socks';
@@ -141,7 +150,7 @@ class ChannelCore implements VpnCore {
 
   @override
   Future<void> pause({DateTime? until, List<String> routerHosts = const []}) async {
-    if (Platform.isIOS) {
+    if (apple) {
       // The tunnel stays up and goes direct (it resumes by itself at
       // [until]); an older extension that cannot pause is stopped instead.
       try {

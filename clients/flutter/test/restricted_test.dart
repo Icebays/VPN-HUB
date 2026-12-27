@@ -109,7 +109,7 @@ void main() {
     expect(notes[0], 'VPN 在 12/23 09:05 左右意外停止，已自動重新連接。原因不明；運行了 190 分鐘，記憶體 41 MB（最高 49 MB）。');
     expect(notes[1], contains('核心錯誤：fatal error: x'));
     expect(AppController.deathNotes('?'), isEmpty);
-    expect(ChannelCore.errorText('system:12'), contains('（iPhone 系統代號 12）'));
+    expect(ChannelCore.errorText('system:12'), contains('（系統代號 12）'));
     expect(ChannelCore.errorText('start:3'), startsWith('VPN 啟動失敗'));
   });
 }

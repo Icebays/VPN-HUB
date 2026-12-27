@@ -258,12 +258,12 @@ Future<Spot?> ownSpot(
   Future<Spot?> Function({int? proxyPort}) trace = traceSpot,
   Future<String?> Function() direct = ChannelCore.directTrace,
 }) async {
-  // On iPhone the app's own traffic goes through the tunnel, so the
+  // With Apple's tunnel the app's own traffic goes through it, so the
   // native side asks on the Wi-Fi or mobile connection itself.
   final around = await direct();
   if (around != null) return parseTrace(around);
   final inside = switch (c.core.platform) {
-    'ios' => c.status != CoreStatus.stopped && c.status != CoreStatus.error,
+    'ios' || 'macos' when c.core.platform == 'ios' || ChannelCore.macTunnel => c.status != CoreStatus.stopped && c.status != CoreStatus.error,
     'android' => false, // The app is left out of its own VPN.
     _ => c.connected && c.settings.desktopMode == DesktopMode.tun,
   };

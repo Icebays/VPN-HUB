@@ -1157,11 +1157,11 @@ App 會顯示「找到新路由器」，按「開始設定」。	App 会显示�
 收起	收起	收起	Close
 顯示連接資料	显示连接信息	睇連線資料	Show connection details
 主機和出口 IP	主机和出口 IP	主機和出口 IP	Host and exit IP
-VPN 意外停止（iPhone 系統代號 {}），會自動重新連接。	VPN 意外停止（iPhone 系统代码 {}），会自动重新连接。	VPN 意外停咗（iPhone 系統代號 {}），會自動連返。	The VPN stopped unexpectedly (iPhone system code {}) and will reconnect by itself.
-VPN 啟動失敗（iPhone 系統代號 {}），請再試一次。	VPN 启动失败（iPhone 系统代码 {}），请再试一次。	VPN 開唔到（iPhone 系統代號 {}），請再試一次。	The VPN could not start (iPhone system code {}). Try again.
+VPN 意外停止（系統代號 {}），會自動重新連接。	VPN 意外停止（系统代码 {}），会自动重新连接。	VPN 意外停咗（系統代號 {}），會自動連返。	The VPN stopped unexpectedly (system code {}) and will reconnect by itself.
+VPN 啟動失敗（系統代號 {}），請再試一次。	VPN 启动失败（系统代码 {}），请再试一次。	VPN 開唔到（系統代號 {}），請再試一次。	The VPN could not start (system code {}). Try again.
 VPN 在 {} 左右意外停止，已自動重新連接	VPN 在 {} 左右意外停止，已自动重新连接	VPN 喺 {} 左右意外停咗，已經自動連返	The VPN stopped unexpectedly around {} and reconnected by itself
 核心錯誤：{}	核心错误：{}	核心錯誤：{}	Core error: {}
-iPhone 系統停止了 VPN	iPhone 系统停止了 VPN	iPhone 系統停咗個 VPN	iPhone's system stopped the VPN
+系統停止了 VPN	系统停止了 VPN	系統停咗個 VPN	The system stopped the VPN
 原因不明	原因不明	原因不明	Cause unknown
 {}。{}；運行了 {} 分鐘，記憶體 {} MB（最高 {} MB）。	{}。{}；运行了 {} 分钟，内存 {} MB（最高 {} MB）。	{}。{}；行咗 {} 分鐘，記憶體 {} MB（最高 {} MB）。	{}. {}; it had run for {} minutes, with {} MB of memory (at most {} MB).
 App 版本太舊，{} 會斷開，請更新	App 版本太旧，{} 会断开，请更新	App 版本太舊，{} 會斷開，請更新	This version of the app is too old and disconnects at {}. Please update

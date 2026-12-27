@@ -1,11 +1,17 @@
+#if os(macOS)
+import AppKit
+import FlutterMacOS
+#else
 import Flutter
+import UIKit
+#endif
 import Network
 import NetworkExtension
-import UIKit
 
 /// Bridges the Dart `vpnhub/core` channels to NETunnelProviderManager.
 /// The profile is written into the App Group container, where the
-/// PacketTunnel extension reads it (also on on-demand restarts).
+/// PacketTunnel extension reads it (also on on-demand restarts). Shared
+/// with the Mac app for TestFlight (macos/scripts/setup_packet_tunnel.rb).
 final class VpnCorePlugin: NSObject, FlutterPlugin, FlutterStreamHandler {
   static var appGroup: String {
     Bundle.main.object(forInfoDictionaryKey: "VPNHubAppGroup") as? String ?? "group.com.icebays.vpnhub"
@@ -23,9 +29,14 @@ final class VpnCorePlugin: NSObject, FlutterPlugin, FlutterStreamHandler {
 
   static func register(with registrar: FlutterPluginRegistrar) {
     let instance = VpnCorePlugin()
-    let methods = FlutterMethodChannel(name: "vpnhub/core", binaryMessenger: registrar.messenger())
+    #if os(macOS)
+    let messenger = registrar.messenger
+    #else
+    let messenger = registrar.messenger()
+    #endif
+    let methods = FlutterMethodChannel(name: "vpnhub/core", binaryMessenger: messenger)
     registrar.addMethodCallDelegate(instance, channel: methods)
-    let events = FlutterEventChannel(name: "vpnhub/core/status", binaryMessenger: registrar.messenger())
+    let events = FlutterEventChannel(name: "vpnhub/core/status", binaryMessenger: messenger)
     events.setStreamHandler(instance)
     instance.observe()
     instance.loadManager { _ in }

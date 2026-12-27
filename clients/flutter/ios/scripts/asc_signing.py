@@ -8,8 +8,12 @@ setup makes the app's bundle IDs (with their capabilities) when they are
 missing, a new Apple Distribution certificate from a key made here, and
 one App Store profile each for the app and its PacketTunnel extension. It
 writes OUT/dist.p12, OUT/<uuid>.mobileprovision and OUT/state.json, and
-prints the profile names as GitHub step outputs. cleanup revokes the
-certificate and deletes the profiles again, so a build never leaves one
+prints the profile names as GitHub step outputs. With PLATFORM=mac the
+profiles are the Mac App Store's (<uuid>.provisionprofile), there is a
+second certificate for the installer package (OUT/installer.p12), and
+the app gets a macOS version (VERSION) in App Store Connect when it has
+none, or there would be nowhere to upload to. cleanup revokes the
+certificates and deletes the profiles again, so a build never leaves one
 behind (an account holds only a few distribution certificates). Builds
 already uploaded keep working: Apple signs them again for TestFlight and
 the App Store.
@@ -125,25 +129,27 @@ def profile_plist(content):
     return plistlib.loads(content[start:end])
 
 
-def setup(out):
-    os.makedirs(out, exist_ok=True)
-    app_id = os.environ["APP_ID"]
-    group = os.environ["APP_GROUP"]
-    name = os.environ["NAME"]
-    state = {"profiles": []}
+def mac_version(app, version):
+    """TestFlight takes Mac builds once the app has a macOS version."""
+    have = must("GET", f"/apps/{app}/appStoreVersions?filter[platform]=MAC_OS&limit=1")["data"]
+    if have:
+        return
+    print(f"Adding macOS to the app in App Store Connect (version {version})")
+    must(
+        "POST",
+        "/appStoreVersions",
+        {
+            "data": {
+                "type": "appStoreVersions",
+                "attributes": {"platform": "MAC_OS", "versionString": version},
+                "relationships": {"app": {"data": {"type": "apps", "id": app}}},
+            }
+        },
+    )
 
-    ids = {
-        "app": bundle_id(app_id, "VPN-HUB", CAPS["app"]),
-        "tunnel": bundle_id(app_id + ".PacketTunnel", "VPN-HUB PacketTunnel", CAPS["tunnel"]),
-    }
 
-    apps = must("GET", f"/apps?filter[bundleId]={app_id}")["data"]
-    if not [x for x in apps if x["attributes"]["bundleId"] == app_id]:
-        sys.exit(
-            f"There is no app for {app_id} in App Store Connect yet, so there is nowhere to upload to.\n"
-            f"At appstoreconnect.apple.com > Apps > + > New App, pick iOS and the bundle ID {app_id}, then run this again."
-        )
-
+def certificate(out, state, kind, file):
+    """A new certificate with a key made here, into OUT/file; its ID."""
     key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
     csr = (
         x509.CertificateSigningRequestBuilder()
@@ -157,7 +163,7 @@ def setup(out):
             "data": {
                 "type": "certificates",
                 "attributes": {
-                    "certificateType": "DISTRIBUTION",
+                    "certificateType": kind,
                     "csrContent": csr.public_bytes(serialization.Encoding.PEM).decode(),
                 },
             }
@@ -166,12 +172,12 @@ def setup(out):
     if code not in (200, 201):
         errs = "; ".join(f"{x.get('title')}: {x.get('detail')}" for x in data.get("errors", []))
         sys.exit(
-            f"Could not make a distribution certificate (HTTP {code}): {errs}\n"
-            "If the account already has the most distribution certificates it may hold, revoke an "
+            f"Could not make a {kind} certificate (HTTP {code}): {errs}\n"
+            "If the account already has the most certificates of this kind it may hold, revoke an "
             "unused one at developer.apple.com > Certificates and run this again."
         )
     cert_id = data["data"]["id"]
-    state["certificate"] = cert_id
+    state["certificates"].append(cert_id)
     json.dump(state, open(os.path.join(out, "state.json"), "w"))
     cert = x509.load_der_x509_certificate(base64.b64decode(data["data"]["attributes"]["certificateContent"]))
 
@@ -183,8 +189,36 @@ def setup(out):
         .hmac_hash(hashes.SHA1())
         .build(password)
     )
-    with open(os.path.join(out, "dist.p12"), "wb") as f:
+    with open(os.path.join(out, file), "wb") as f:
         f.write(pkcs12.serialize_key_and_certificates(b"VPN-HUB CI", key, cert, None, enc))
+    return cert_id
+
+
+def setup(out):
+    os.makedirs(out, exist_ok=True)
+    app_id = os.environ["APP_ID"]
+    group = os.environ["APP_GROUP"]
+    name = os.environ["NAME"]
+    state = {"profiles": [], "certificates": []}
+
+    ids = {
+        "app": bundle_id(app_id, "VPN-HUB", CAPS["app"]),
+        "tunnel": bundle_id(app_id + ".PacketTunnel", "VPN-HUB PacketTunnel", CAPS["tunnel"]),
+    }
+
+    apps = must("GET", f"/apps?filter[bundleId]={app_id}")["data"]
+    if not [x for x in apps if x["attributes"]["bundleId"] == app_id]:
+        sys.exit(
+            f"There is no app for {app_id} in App Store Connect yet, so there is nowhere to upload to.\n"
+            f"At appstoreconnect.apple.com > Apps > + > New App, pick iOS and the bundle ID {app_id}, then run this again."
+        )
+
+    mac = os.environ.get("PLATFORM") == "mac"
+    if mac:
+        mac_version([x for x in apps if x["attributes"]["bundleId"] == app_id][0]["id"], os.environ["VERSION"])
+    cert_id = certificate(out, state, "DISTRIBUTION", "dist.p12")
+    if mac:
+        certificate(out, state, "MAC_INSTALLER_DISTRIBUTION", "installer.p12")
 
     outputs = {}
     for part, bid in ids.items():
@@ -195,7 +229,7 @@ def setup(out):
             {
                 "data": {
                     "type": "profiles",
-                    "attributes": {"name": pname, "profileType": "IOS_APP_STORE"},
+                    "attributes": {"name": pname, "profileType": "MAC_APP_STORE" if mac else "IOS_APP_STORE"},
                     "relationships": {
                         "bundleId": {"data": {"type": "bundleIds", "id": bid}},
                         "certificates": {"data": [{"type": "certificates", "id": cert_id}]},
@@ -208,14 +242,15 @@ def setup(out):
         content = base64.b64decode(prof["attributes"]["profileContent"])
         info = profile_plist(content)
         groups = info.get("Entitlements", {}).get("com.apple.security.application-groups", [])
-        if group not in groups:
+        # A Mac group starts with the team's ID and needs no registration.
+        if not mac and group not in groups:
             sys.exit(
                 f"The App Store profile for {part} does not include the App Group {group} "
                 f"(it has: {groups or 'none'}).\n"
                 f"At developer.apple.com > Identifiers, make the App Group {group}, then open "
                 f"{app_id} and {app_id}.PacketTunnel, tick App Groups > Configure > {group}, and save."
             )
-        with open(os.path.join(out, info["UUID"] + ".mobileprovision"), "wb") as f:
+        with open(os.path.join(out, info["UUID"] + (".provisionprofile" if mac else ".mobileprovision")), "wb") as f:
             f.write(content)
         outputs[f"{part}_profile"] = pname
         outputs["team"] = info["TeamIdentifier"][0]
@@ -236,9 +271,9 @@ def cleanup(out):
     for pid in state.get("profiles", []):
         code, _ = call("DELETE", f"/profiles/{pid}")
         print(f"Deleted profile {pid}: HTTP {code}")
-    if state.get("certificate"):
-        code, _ = call("DELETE", f"/certificates/{state['certificate']}")
-        print(f"Revoked certificate {state['certificate']}: HTTP {code}")
+    for cid in state.get("certificates", []):
+        code, _ = call("DELETE", f"/certificates/{cid}")
+        print(f"Revoked certificate {cid}: HTTP {code}")
 
 
 if __name__ == "__main__":

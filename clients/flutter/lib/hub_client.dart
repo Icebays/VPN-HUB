@@ -5,6 +5,7 @@ import 'dart:io';
 import 'package:crypto/crypto.dart';
 
 import 'app_version.dart';
+import 'core/vpn_core.dart';
 import 'geo.dart';
 import 'models.dart';
 import 'i18n.dart';
@@ -198,10 +199,10 @@ class HubClient {
     _readHop(j['hop']);
     final a = j['app'] is Map ? j['app'] as Map : const {};
     String? entry(String key) => a[key] is String && (a[key] as String).isNotEmpty ? a[key] as String : null;
-    final url = entry(Platform.isIOS ? 'ios' : (Platform.isAndroid ? 'android' : 'desktop'));
+    final url = entry(ChannelCore.apple ? 'ios' : (Platform.isAndroid ? 'android' : 'desktop'));
     profile
       ..appLatest = entry('latest')
-      ..appMin = entry(Platform.isIOS ? 'min_ios' : 'min')
+      ..appMin = entry(ChannelCore.apple ? 'min_ios' : 'min')
       ..appUrl = url != null && url.startsWith('https://') ? url : null
       ..appDirect = Platform.isAndroid && a['direct'] == true;
   }

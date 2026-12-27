@@ -5779,15 +5779,15 @@
 "",
 "Host and exit IP"
 ],
-"VPN 意外停止（iPhone 系統代號 {}），會自動重新連接。": [
-"VPN 意外停止（iPhone 系统代码 {}），会自动重新连接。",
-"VPN 意外停咗（iPhone 系統代號 {}），會自動連返。",
-"The VPN stopped unexpectedly (iPhone system code {}) and will reconnect by itself."
+"VPN 意外停止（系統代號 {}），會自動重新連接。": [
+"VPN 意外停止（系统代码 {}），会自动重新连接。",
+"VPN 意外停咗（系統代號 {}），會自動連返。",
+"The VPN stopped unexpectedly (system code {}) and will reconnect by itself."
 ],
-"VPN 啟動失敗（iPhone 系統代號 {}），請再試一次。": [
-"VPN 启动失败（iPhone 系统代码 {}），请再试一次。",
-"VPN 開唔到（iPhone 系統代號 {}），請再試一次。",
-"The VPN could not start (iPhone system code {}). Try again."
+"VPN 啟動失敗（系統代號 {}），請再試一次。": [
+"VPN 启动失败（系统代码 {}），请再试一次。",
+"VPN 開唔到（系統代號 {}），請再試一次。",
+"The VPN could not start (system code {}). Try again."
 ],
 "VPN 在 {} 左右意外停止，已自動重新連接": [
 "VPN 在 {} 左右意外停止，已自动重新连接",
@@ -5799,10 +5799,10 @@
 "核心錯誤：{}",
 "Core error: {}"
 ],
-"iPhone 系統停止了 VPN": [
-"iPhone 系统停止了 VPN",
-"iPhone 系統停咗個 VPN",
-"iPhone's system stopped the VPN"
+"系統停止了 VPN": [
+"系统停止了 VPN",
+"系統停咗個 VPN",
+"The system stopped the VPN"
 ],
 "原因不明": [
 "原因不明",

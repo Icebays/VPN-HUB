@@ -74,21 +74,24 @@ struct SettingsView: View {
             }
 
             #if os(macOS)
-            Section(L("連接方式")) {
-                Picker(L("連接方式"), selection: bind(s.desktopMode, "desktop_mode")) {
-                    VStack(alignment: .leading) {
-                        Text(L("系統代理模式"))
-                        Text(L("不需要管理員權限；瀏覽器和大部分應用可用")).font(.caption).foregroundStyle(.secondary)
+            // The app from TestFlight has the system's own VPN instead.
+            if !Self.hasTunnel {
+                Section(L("連接方式")) {
+                    Picker(L("連接方式"), selection: bind(s.desktopMode, "desktop_mode")) {
+                        VStack(alignment: .leading) {
+                            Text(L("系統代理模式"))
+                            Text(L("不需要管理員權限；瀏覽器和大部分應用可用")).font(.caption).foregroundStyle(.secondary)
+                        }
+                        .tag("proxy")
+                        VStack(alignment: .leading) {
+                            Text(L("TUN 全局模式"))
+                            Text(L("接管所有流量；連接時會要求輸入管理員密碼")).font(.caption).foregroundStyle(.secondary)
+                        }
+                        .tag("tun")
                     }
-                    .tag("proxy")
-                    VStack(alignment: .leading) {
-                        Text(L("TUN 全局模式"))
-                        Text(L("接管所有流量；連接時會要求輸入管理員密碼")).font(.caption).foregroundStyle(.secondary)
-                    }
-                    .tag("tun")
+                    .pickerStyle(.radioGroup)
+                    .labelsHidden()
                 }
-                .pickerStyle(.radioGroup)
-                .labelsHidden()
             }
             #endif
 
@@ -99,6 +102,11 @@ struct SettingsView: View {
         .formStyle(.grouped)
         .navigationTitle(L("設定"))
     }
+
+    #if os(macOS)
+    private static let hasTunnel = Bundle.main.builtInPlugInsURL
+        .map { FileManager.default.fileExists(atPath: $0.appendingPathComponent("PacketTunnel.appex").path) } ?? false
+    #endif
 
     /// A binding to one setting that saves through the Dart side.
     private func bind<T>(_ value: T, _ key: String) -> Binding<T> {

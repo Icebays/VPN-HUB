@@ -1,5 +1,5 @@
 // Package vpnhubcore is a small gomobile wrapper around sing-box for the
-// iOS Network Extension. The extension runs sing-box with a local SOCKS
+// iOS (and Mac App Store) Network Extension. The extension runs sing-box with a local SOCKS
 // inbound and moves packets from the utun device into it with
 // hev-socks5-tunnel — the same design as the Android client.
 //
@@ -11,6 +11,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"runtime/debug"
 	"sync"
 
@@ -40,9 +41,11 @@ func Start(configJSON string, workDir string) error {
 	if instance != nil {
 		return errors.New("already running")
 	}
-	// Network Extensions are limited to about 50 MB.
-	debug.SetMemoryLimit(30 << 20)
-	debug.SetGCPercent(10)
+	// Network Extensions are limited to about 50 MB, but not on the Mac.
+	if runtime.GOOS != "darwin" {
+		debug.SetMemoryLimit(30 << 20)
+		debug.SetGCPercent(10)
+	}
 	if workDir != "" {
 		keepCrash(workDir)
 		if err := os.MkdirAll(workDir, 0o755); err != nil {
